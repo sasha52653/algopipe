@@ -1,0 +1,46 @@
+{
+ "listing": {
+  "selected": {
+   "universe.min_age_days": 1,
+   "universe.max_age_days": 30,
+   "portfolio.hedge.instrument": "factor",
+   "portfolio.exclude_after_rise": {
+    "pct": 0.4,
+    "bars": 18
+   }
+  },
+  "net": {
+   "dev": 76.8,
+   "binance_2024_2026": 58.2,
+   "hyperliquid_2025_2026": 123.4
+  },
+  "verdict": "fail",
+  "reasons": [
+   "run from uncommitted code (dev): it cannot pass"
+  ],
+  "deflated_sharpe": {
+   "dsr": 0.950951,
+   "trials": 24,
+   "sharpe_ann": 1.5693,
+   "sharpe_expected_max_ann": 0.7293,
+   "days": 1472,
+   "skew": -0.2924,
+   "kurtosis": 10.067
+  },
+  "trials": {
+   "this_strategy_family": 24,
+   "registry_total": 24
+  },
+  "robustness_delay1_net": [
+   46.1,
+   101.0
+  ],
+  "seconds": 29.0
+ },
+ "checks": {
+  "listing_selected": true,
+  "listing_numbers": true
+ },
+ "passed": true,
+ "summary": "2/2"
+}

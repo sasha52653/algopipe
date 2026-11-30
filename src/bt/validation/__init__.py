@@ -87,6 +87,15 @@ class Session:
         if pk in self.preds:
             return self.preds[pk]
         pn = self.panel(key); mv = pn.main_view(); bar_ns = BAR_NS[pn.bar]
+        cache_key = hash_obj({"ms": ms, "universe": s["universe"], "refit": refit, "test": self.datas[key],
+                              "train": {src["data"]: self.datas[src["data"]] for src in ms["train"]}, "v": 1})[:16]
+        cpath = os.path.join(self.store.root, "cache", "predictions", f"{cache_key}.json")
+        if os.path.exists(cpath):                             # walk-forward predictions are a pure function of their inputs
+            c = json.load(open(cpath)); sc = SC.get(self.store, c["scores_id"])
+            self.log(f"walk-forward predictions on {key} from cache ({c['scores_id']})")
+            wide = SC.wide(sc, mv.times, mv.instruments)
+            self.preds[pk] = wide; self.refits[key] = {"scores_id": c["scores_id"], "blocks": c["blocks"], "cached": True}
+            return wide
         cols = TR.columns(ms["features"]); lab = ms["label"]
         parts = []
         for src in ms["train"]:
@@ -110,6 +119,10 @@ class Session:
         wide[ti[ok], ii[ok]] = pred[ok]
         sid = SC.put(self.store, pd.DataFrame({"time": test["t"][ok], "instrument": test["ins"][ok], "score": pred[ok]}))
         self.preds[pk] = wide; self.refits[key] = {"scores_id": sid, "blocks": info}
+        os.makedirs(os.path.dirname(cpath), exist_ok=True)
+        with open(cpath + ".tmp", "w") as f:
+            json.dump({"scores_id": sid, "blocks": info}, f)
+        os.replace(cpath + ".tmp", cpath)
         return wide
 
 
