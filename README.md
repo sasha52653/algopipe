@@ -78,7 +78,10 @@ uncommitted code cannot pass.
 
 `scripts/accept_phase4.py`: the listing study from one strategy file and one scheme selects the research setting
 (age 1-30 days, BTC hedge, 40% guard) and gives 76.8 / 58.2 / 123.4 %/yr; the training rows equal the research rows
-(1,345,725 Binance and 345,203 HL rows, difference 0); walk-forward refits of model C reproduce the research predictions.
+(1,345,725 Binance and 345,203 HL rows, difference 0); 21 monthly walk-forward refits of model C reproduce the research
+predictions bit for bit (269,044 rows; the last three bars differ because the research flow files end earlier) and the
+top-5 book's 98.6 %/yr. Both validations pass from committed code; the walk-forward one reruns in seconds from the
+prediction cache.
 
 ## Agreed decisions for version 1
 

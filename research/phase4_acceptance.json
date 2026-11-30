@@ -39,8 +39,62 @@
  },
  "checks": {
   "listing_selected": true,
-  "listing_numbers": true
+  "listing_numbers": true,
+  "training_rows": true,
+  "refit_predictions": true,
+  "refit_top5": true
  },
  "passed": true,
- "summary": "2/2"
+ "summary": "5/5",
+ "rows": {
+  "binance": {
+   "rows": 1345725,
+   "keys_equal": true,
+   "X": [
+    0.0,
+    0
+   ],
+   "y": [
+    0.0,
+    0
+   ]
+  },
+  "hyperliquid": {
+   "rows": 345203,
+   "keys_equal": true,
+   "X_through_flow_end": [
+    0.0,
+    0
+   ],
+   "y": [
+    0.0,
+    0
+   ]
+  }
+ },
+ "refit": {
+  "blocks": 21,
+  "predictions": 269220,
+  "research_predictions": 269220,
+  "only_one_side": 0,
+  "max_abs_diff_through_flow_end": 0.0,
+  "max_abs_diff_last_3_bars": 0.31564108353594506,
+  "top5_net": 98.6,
+  "top5_sharpe": 3.15,
+  "verdict": "fail",
+  "reasons": [
+   "run from uncommitted code (dev): it cannot pass"
+  ],
+  "deflated_sharpe": {
+   "dsr": 0.999989,
+   "trials": 1,
+   "sharpe_ann": 3.23,
+   "sharpe_expected_max_ann": 0.0,
+   "days": 621,
+   "skew": 0.3447,
+   "kurtosis": 6.42
+  },
+  "robust_delay1_net": 96.3,
+  "seconds": 931.8
+ }
 }
