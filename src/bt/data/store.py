@@ -109,10 +109,12 @@ class Store:
         return {"added": added, "conflicts": conflicts, "files": files}
 
     # ------------------------------------------------------------------ read
-    def read(self, rels: list[str], columns: list[str] | None = None) -> pd.DataFrame:
+    def read(self, rels: list[str], columns: list[str] | None = None, absolute: bool = False) -> pd.DataFrame:
+        """Concatenate files given relative to the store root (or as absolute paths), in the order given if absolute."""
         if not rels:
             return pd.DataFrame(columns=columns or [])
-        tabs = [pq.read_table(os.path.join(self.root, r), columns=columns) for r in sorted(rels)]
+        paths = list(rels) if absolute else [os.path.join(self.root, r) for r in sorted(rels)]
+        tabs = [pq.read_table(p, columns=columns) for p in paths]
         return pa.concat_tables(tabs).to_pandas()
 
     def last_times(self, source: str, table: str, bar: str | None, lookback: int | None = None) -> dict:

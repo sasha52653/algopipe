@@ -1,0 +1,256 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "bt strategy",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema",
+  "name",
+  "universe",
+  "bar",
+  "signal",
+  "portfolio"
+ ],
+ "properties": {
+  "schema": {
+   "const": "strategy/1"
+  },
+  "name": {
+   "type": "string"
+  },
+  "universe": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "venue": {
+     "enum": [
+      "hyperliquid",
+      "binance"
+     ]
+    },
+    "kind": {
+     "enum": [
+      "perp",
+      "spot",
+      "hip3"
+     ]
+    },
+    "min_adv_usd": {
+     "type": "number",
+     "minimum": 0
+    },
+    "adv_days": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "min_history_days": {
+     "type": "number",
+     "minimum": 0
+    },
+    "min_active_share": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "active_days": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "top_n_by_adv": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "include": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "exclude": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "max_age_days": {
+     "type": "number"
+    },
+    "min_age_days": {
+     "type": "number"
+    }
+   }
+  },
+  "bar": {
+   "enum": [
+    "1m",
+    "5m",
+    "15m",
+    "1h",
+    "4h",
+    "1d"
+   ]
+  },
+  "signal": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "expression",
+      "model",
+      "plugin",
+      "external"
+     ]
+    },
+    "scores_id": {
+     "type": "string"
+    },
+    "expr": {
+     "type": "string"
+    },
+    "model_id": {
+     "type": "string"
+    },
+    "model_spec": {
+     "type": "object"
+    },
+    "plugin": {
+     "type": "string"
+    },
+    "version": {
+     "type": "integer"
+    },
+    "params": {
+     "type": "object"
+    },
+    "post": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "op"
+      ],
+      "properties": {
+       "op": {
+        "enum": [
+         "demean_within",
+         "demean",
+         "rank",
+         "zscore",
+         "clip",
+         "neutralize"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "external"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "scores_id"
+      ]
+     }
+    }
+   ]
+  },
+  "portfolio": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "top_bottom",
+      "bucket_neutral",
+      "basket",
+      "pair",
+      "fixed_weights"
+     ]
+    },
+    "n_long": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "n_short": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "gross": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "weight": {
+     "enum": [
+      "equal",
+      "inverse_vol",
+      "signal"
+     ]
+    },
+    "hold_bars": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "min_names": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "share_per_side": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 0.5
+    },
+    "neutral_to": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "dollar",
+       "btc",
+       "alt"
+      ]
+     }
+    },
+    "buckets": {
+     "type": "object"
+    },
+    "min_per_bucket": {
+     "type": "integer"
+    },
+    "min_held": {
+     "type": "integer"
+    }
+   }
+  },
+  "risk": {
+   "type": "array"
+  },
+  "schedule": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "decide": {
+     "const": "bar_close"
+    },
+    "every_bars": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "delay_bars": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ }
+}

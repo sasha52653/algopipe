@@ -1,0 +1,79 @@
+import json, os, shutil
+import numpy as np, pandas as pd, pytest
+from bt.engine import overlap, simulate
+from bt.strategy import portfolio as PF
+from bt import metrics as M, execution as EX, registry as R
+
+T0 = pd.Timestamp("2026-01-01 04:00", tz="UTC").value; B4 = 4 * 3600 * 10**9
+
+
+def test_overlap_is_mean_of_last_h_books():
+    Wt = np.array([[1.0], [0.0], [2.0], [0.0]])
+    assert np.allclose(overlap(Wt, 2)[:, 0], [0.5, 0.5, 1.0, 1.0])
+
+
+def test_top_bottom_picks_and_weights():
+    s = np.array([[1, 5, 3, 2, np.nan, 4.0]])
+    w = PF.top_bottom(s, n_long=2, n_short=1, gross=1.0, min_names=5)[0]
+    assert np.allclose(w, [-0.5, 0.25, 0, 0, 0, 0.25])
+    assert not PF.top_bottom(s, n_long=2, n_short=1, min_names=6).any()          # too few scored names: no book
+
+
+def test_bucket_neutral_is_neutral_and_scaled():
+    rng = np.random.default_rng(1); T, N = 3, 30
+    s = rng.normal(size=(T, N)); bk = np.tile(np.arange(N) % 3, (T, 1)).astype(float); sig = rng.uniform(0.01, 0.05, (T, N))
+    bf, ba = rng.uniform(0.5, 1.5, (T, N)), rng.uniform(-0.5, 1.0, (T, N))
+    w = PF.bucket_neutral(s, bk, sig, {"btc": bf, "alt": ba}, share_per_side=0.2)
+    for t in range(T):
+        assert abs(np.abs(w[t]).sum() - 1) < 1e-12
+        for e in (np.ones(N), bf[t], ba[t]):
+            assert abs(w[t] @ e) < 1e-12
+
+
+def test_simulate_timing_costs_funding_and_delay():
+    times = T0 + B4 * np.arange(6); close = np.array([[100.0], [110.0], [99.0], [99.0], [99.0], [99.0]])
+    ret = pd.DataFrame(close).pct_change().to_numpy(); fund = np.full((6, 1), 0.001)
+    Wt = np.zeros((6, 1)); Wt[0, 0] = 1.0                                         # decide long at the close of bar 0
+    L = simulate(Wt, 1, times, ["x"], close, ret, fund, np.array([5e-4]), np.array([0.0]), 0, 6)
+    b = L.bars
+    assert np.isclose(b["gross"][1], 0.10) and np.isclose(b["fees"][1], -5e-4) and np.isclose(b["funding"][1], -0.001)   # held over (0, 1]
+    assert np.isclose(b["gross"][2], 0.0) and np.isclose(b["fees"][2], -5e-4)    # book expired after 1 bar: sold at close 1
+    assert list(b["phase"]) == ["build"] + ["measure"] * 5
+    assert list(L.fills["qty"]) == [1.0, -1.0] and list(L.fills["price"]) == [100.0, 110.0]
+    Ld = simulate(Wt, 1, times, ["x"], close, ret, fund, np.array([5e-4]), np.array([0.0]), 0, 6, delay=1)
+    assert np.isclose(Ld.bars["gross"][2], -0.1) and list(Ld.fills["price"]) == [110.0, 99.0]     # filled one bar later
+
+
+def test_metrics_and_alarms():
+    n = 6 * 400; rng = np.random.default_rng(0)
+    bars = pd.DataFrame({"time": T0 + B4 * np.arange(n), "gross": rng.normal(0.001, 0.01, n), "fees": -1e-4, "slippage": 0.0, "funding": 0.0,
+                         "turnover": 0.1, "funding_cov": 1.0, "gross_exposure": 1.0})
+    bars["net"] = bars["gross"] + bars["fees"]
+    m = M.compute(bars, "4h")
+    assert np.isclose(m["net"], bars["net"].sum() / (n / 2190) * 100, atol=1e-5) and np.isclose(m["turn_day"], 0.6)
+    bi = pd.DataFrame({"instrument": ["a", "b"], "net": [bars["net"].sum() * 0.9, bars["net"].sum() * 0.1]})
+    assert any("made 90%" in a for a in M.alarms(m, bi, bars))
+
+
+def test_cost_rates_by_venue_and_multiplier():
+    spec = {"schema": "execution/1", "fill": {"type": "taker_flat", "slippage_bps": 3}, "fees": {"hl:perp": {"taker_bps": 4.5}, "default": {"taker_bps": 5.0}},
+            "cost_multiplier": 2}
+    f, s = EX.cost_rates(EX.load(spec), ["hl:perp:BTC", "binance:perp:X"])
+    assert np.allclose(f, [9e-4, 1e-3]) and np.allclose(s, [6e-4, 6e-4])
+    with pytest.raises(ValueError):
+        EX.load(dict(spec, fill={"type": "maker"}))
+
+
+def test_family_and_run_id():
+    a = {"schema": "strategy/1", "name": "a", "portfolio": {"type": "top_bottom", "n_long": 5}}
+    b = {"schema": "strategy/1", "name": "b", "portfolio": {"type": "top_bottom", "n_long": 7}}
+    c = {"schema": "strategy/1", "name": "a", "portfolio": {"type": "bucket_neutral", "n_long": 5}}
+    assert R.family_id(a) == R.family_id(b) != R.family_id(c)
+    assert R.run_id({"s": a}, "h", "c1") == R.run_id({"s": dict(a)}, "h", "c1") != R.run_id({"s": a}, "h", "c2")
+
+
+def test_registry_counts_distinct_runs(tmp_path):
+    reg = R.Registry(str(tmp_path))
+    for rid, trial in (("r1", True), ("r1", True), ("r2", True), (None, False)):
+        reg.append({"run_id": rid, "family": "f", "trial": trial})
+    assert reg.trials("f") == {"this_strategy_family": 2, "registry_total": 2}

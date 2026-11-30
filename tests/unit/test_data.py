@@ -60,9 +60,16 @@ def test_store_rejects_wrong_time_unit(tmp_path):
         Store(str(tmp_path / "s")).write("hyperliquid_api", "bars", "4h", d)
 
 
-def test_snapshot_detects_changed_file(tmp_path):
+def test_snapshot_survives_new_rows_and_detects_tampering(tmp_path):
     st = make_store(tmp_path, [bars("hl:perp:AAA", 20)])
-    st.write("hyperliquid_api", "bars", "4h", bars("hl:perp:AAA", 30))
+    before = P.build(st, spec(20))["close"].copy()
+    st.write("hyperliquid_api", "bars", "4h", bars("hl:perp:AAA", 30))                 # the collector moves on
+    assert st.read(st.files()).shape[0] == 30
+    assert np.array_equal(P.build(st, spec(20))["close"], before, equal_nan=True)     # the snapshot still sees its own files
+    man = snap.load(st, "s1"); rel = next(iter(man["files"]))
+    fz = snap.frozen(st, man, rel); os.chmod(fz, 0o644)
+    with open(fz, "ab") as f:
+        f.write(b"x")
     with pytest.raises(ValueError):
         P.build(st, spec(20))
 

@@ -1,0 +1,158 @@
+"""Run reports: one self-contained report.html (inline SVG charts with hover, light and dark), plus CSV files.
+
+Charts: cumulative net P&L (fixed capital, so the curve is the sum of returns), drawdown from the running peak, and net
+P&L per calendar month. A metrics table and the monthly table give the same figures as text.
+"""
+from __future__ import annotations
+import html, json, os
+import numpy as np, pandas as pd
+import pyarrow.parquet as pq
+from . import metrics as M
+
+DAY_NS = 86400 * 10**9
+
+CSS = """
+.viz-root{color-scheme:light;--surface-1:#ffffff;--surface-2:#f6f6f6;--text-primary:#191919;--text-secondary:#666666;--grid:#e6e6e6;
+ --series-1:#257de0;--neg:#ec4647;--mid:#efefef;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--surface-1);color:var(--text-primary)}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;--surface-1:#191919;--surface-2:#222222;
+ --text-primary:#efefef;--text-secondary:#9c9c9c;--grid:#333333;--series-1:#338ced;--neg:#eb6263;--mid:#383838}}
+:root[data-theme="dark"] .viz-root{color-scheme:dark;--surface-1:#191919;--surface-2:#222222;--text-primary:#efefef;--text-secondary:#9c9c9c;
+ --grid:#333333;--series-1:#338ced;--neg:#eb6263;--mid:#383838}
+body{margin:0}.viz-root{min-height:100vh;padding:24px 16px;box-sizing:border-box}.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 8px}.sub{color:var(--text-secondary);margin:0 0 16px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}@media (max-width:600px){.kpis{grid-template-columns:repeat(2,1fr)}}.kpi{background:var(--surface-2);border-radius:8px;padding:10px 12px}
+.kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.kpi span{color:var(--text-secondary);font-size:12px}
+.chart{position:relative}.chart svg{width:100%;height:auto;display:block}.tip{position:absolute;pointer-events:none;background:var(--surface-1);
+ border:1px solid var(--grid);border-radius:6px;padding:4px 8px;font-size:12px;display:none;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}td,th{padding:3px 10px;text-align:right;border-bottom:1px solid var(--grid)}
+th:first-child,td:first-child{text-align:left}.scroll{overflow-x:auto}.alarm{color:var(--neg)}
+"""
+
+JS = """
+document.querySelectorAll('.chart').forEach(function(box){
+  var d=JSON.parse(box.dataset.series), svg=box.querySelector('svg'), tip=box.querySelector('.tip'), x0=+box.dataset.x0, x1=+box.dataset.x1, W=+box.dataset.w;
+  var cross=svg.querySelector('.cross');
+  svg.addEventListener('mousemove',function(e){
+    var r=svg.getBoundingClientRect(), px=(e.clientX-r.left)/r.width*W; if(px<x0||px>x1){tip.style.display='none';cross.style.display='none';return}
+    var i=Math.round((px-x0)/(x1-x0)*(d.length-1)); i=Math.max(0,Math.min(d.length-1,i)); var p=d[i];
+    tip.textContent=p[0]+'  '+p[1]; tip.style.display='block';
+    var cx=(x0+(x1-x0)*i/Math.max(d.length-1,1)); cross.setAttribute('x1',cx); cross.setAttribute('x2',cx); cross.style.display='block';
+    var left=cx/W*r.width; tip.style.left=Math.min(left+10,r.width-tip.offsetWidth-4)+'px'; tip.style.top='8px';
+  });
+  svg.addEventListener('mouseleave',function(){tip.style.display='none';cross.style.display='none'});
+});
+"""
+
+
+def _ticks(lo, hi, n=5):
+    if hi <= lo:
+        hi = lo + 1
+    raw = (hi - lo) / n; mag = 10 ** np.floor(np.log10(raw)); step = min((m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw), default=raw)
+    a, b = np.floor(lo / step + 1e-9), np.ceil(hi / step - 1e-9)
+    return np.arange(a, b + 1) * step
+
+
+MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _xlabels(dates):
+    """(index, label) at period starts: every quarter (year on January) for spans up to 3 years, else every January."""
+    span_years = len({d[:4] for d in dates})
+    out, prev = [], None
+    for i, d in enumerate(dates):
+        ym = d[:7]
+        if ym == prev:
+            continue
+        first = prev is None; prev = ym; m = int(d[5:7])
+        if first:
+            continue
+        if span_years <= 3 and m in (1, 4, 7, 10):
+            out.append((i, d[:4] if m == 1 else MON[m - 1]))
+        elif span_years > 3 and m == 1:
+            out.append((i, d[:4]))
+    return out
+
+
+def _line_chart(dates, values, kind, title, fmt="{:+.1f}%"):
+    W, H, L, R, T, B = 960, 260, 56, 12, 12, 28
+    v = np.asarray(values, float); n = len(v)
+    lo, hi = min(0.0, v.min()), max(0.0, v.max()); ts = _ticks(lo, hi); lo, hi = ts[0], ts[-1]
+    X = lambda i: L + (W - L - R) * i / max(n - 1, 1); Y = lambda y: T + (H - T - B) * (hi - y) / (hi - lo)
+    g = [f'<line x1="{L}" x2="{W-R}" y1="{Y(t):.1f}" y2="{Y(t):.1f}" stroke="var(--grid)" stroke-width="1"/>'
+         f'<text x="{L-6}" y="{Y(t)+4:.1f}" text-anchor="end" font-size="11" fill="var(--text-secondary)">{t:g}%</text>' for t in ts]
+    for i, lab in _xlabels(dates):
+        g.append(f'<text x="{X(i):.1f}" y="{H-8}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">{lab}</text>')
+    pts = " ".join(f"{X(i):.1f},{Y(y):.1f}" for i, y in enumerate(v))
+    color = "var(--series-1)" if kind == "line" else "var(--neg)"
+    mark = (f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="2" stroke-linejoin="round"/>' if kind == "line" else
+            f'<polygon points="{X(0):.1f},{Y(0):.1f} {pts} {X(n-1):.1f},{Y(0):.1f}" fill="{color}" fill-opacity="0.25" stroke="{color}" stroke-width="1.5"/>')
+    zero = f'<line x1="{L}" x2="{W-R}" y1="{Y(0):.1f}" y2="{Y(0):.1f}" stroke="var(--text-secondary)" stroke-width="1"/>'
+    series = json.dumps([[d, fmt.format(y)] for d, y in zip(dates, v)])
+    return (f'<h2>{html.escape(title)}</h2><div class="chart" data-series=\'{html.escape(series)}\' data-x0="{L}" data-x1="{W-R}" data-w="{W}">'
+            f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(title)}">{"".join(g)}{zero}{mark}'
+            f'<line class="cross" y1="{T}" y2="{H-B}" stroke="var(--text-secondary)" stroke-width="1" stroke-dasharray="3 3" style="display:none"/></svg>'
+            f'<div class="tip"></div></div>')
+
+
+def _bar_chart(labels, values, title):
+    W, H, L, R, T, B = 960, 240, 56, 12, 12, 28
+    v = np.asarray(values, float); n = len(v)
+    ts = _ticks(min(0.0, v.min()), max(0.0, v.max())); lo, hi = ts[0], ts[-1]
+    Y = lambda y: T + (H - T - B) * (hi - y) / (hi - lo)
+    slot = (W - L - R) / max(n, 1); bw = max(1.0, slot - 2)                         # 2px surface gap between bars
+    g = [f'<line x1="{L}" x2="{W-R}" y1="{Y(t):.1f}" y2="{Y(t):.1f}" stroke="var(--grid)"/>'
+         f'<text x="{L-6}" y="{Y(t)+4:.1f}" text-anchor="end" font-size="11" fill="var(--text-secondary)">{t:g}%</text>' for t in ts]
+    for i, (lab, y) in enumerate(zip(labels, v)):
+        x = L + slot * i + 1; y0, y1 = sorted((Y(0), Y(y)))
+        g.append(f'<rect x="{x:.1f}" y="{y0:.1f}" width="{bw:.1f}" height="{max(y1-y0, 0.5):.1f}" rx="{min(2, bw/2):.1f}" '
+                 f'fill="{"var(--series-1)" if y >= 0 else "var(--neg)"}"/>')
+    for i, lab in _xlabels([l + "-01" for l in labels]):
+        g.append(f'<text x="{L + slot * i + 1 + bw / 2:.1f}" y="{H-8}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">{lab}</text>')
+    g.append(f'<line x1="{L}" x2="{W-R}" y1="{Y(0):.1f}" y2="{Y(0):.1f}" stroke="var(--text-secondary)"/>')
+    series = json.dumps([[a, f"{y:+.1f}%"] for a, y in zip(labels, v)])
+    return (f'<h2>{html.escape(title)}</h2><div class="chart" data-series=\'{html.escape(series)}\' data-x0="{L}" data-x1="{W-R}" data-w="{W}">'
+            f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(title)}">{"".join(g)}'
+            f'<line class="cross" y1="{T}" y2="{H-B}" stroke="var(--text-secondary)" stroke-dasharray="3 3" style="display:none"/></svg><div class="tip"></div></div>')
+
+
+def render(run_dir: str) -> dict:
+    res = json.load(open(os.path.join(run_dir, "result.json"))); man = json.load(open(os.path.join(run_dir, "manifest.json")))
+    bars = pq.read_table(os.path.join(run_dir, "ledger", "bars.parquet")).to_pandas()
+    bars = bars[bars["phase"] == "measure"]
+    bi = pq.read_table(os.path.join(run_dir, "ledger", "by_instrument.parquet")).to_pandas()
+    day = pd.to_datetime((bars["time"].to_numpy() - 1) // DAY_NS * DAY_NS, unit="ns", utc=True).strftime("%Y-%m-%d")
+    daily = bars.groupby(day)[["gross", "fees", "slippage", "funding", "net"]].sum()
+    eq = daily["net"].cumsum() * 100; dd = eq - eq.cummax()
+    monthly = M.by_month(bars) * 100
+    out = os.path.join(run_dir, "report"); os.makedirs(out, exist_ok=True)
+    daily.assign(cum_net=eq / 100).to_csv(os.path.join(out, "daily.csv"), float_format="%.8g")
+    monthly.rename("net_pct").to_csv(os.path.join(out, "monthly.csv"), float_format="%.6g")
+    m = res["metrics"]; s = man["inputs"]["strategy"]
+    kp = [("Net", f"{m['net']:+.1f}%/yr"), ("Sharpe", f"{m['sharpe']:.2f}"), ("Max drawdown", f"{m['maxdd']:.1f}%"), ("Worst day", f"{m['worst_day']:.1f}%"),
+          ("Gross", f"{m['gross']:+.1f}%/yr"), ("Costs", f"{m['cost']:.1f}%/yr"), ("Funding", f"{m['funding']:+.1f}%/yr"), ("Turnover", f"{m['turn_day']:.2f}/day")]
+    kpis = "".join(f'<div class="kpi"><b>{v}</b><span>{k}</span></div>' for k, v in kp)
+    al = "".join(f'<li class="alarm">{html.escape(a)}</li>' for a in res["alarms"]) or "<li>none</li>"
+    top = bi.sort_values("net", ascending=False)
+    inst_rows = "".join(f"<tr><td>{html.escape(r.instrument)}</td><td>{r.net*100:+.2f}</td><td>{r.gross*100:+.2f}</td><td>{r.cost*100:.2f}</td><td>{r.funding*100:+.2f}</td></tr>"
+                        for r in pd.concat([top.head(8), top.tail(5)]).drop_duplicates("instrument").itertuples())
+    yrs = sorted({k[:4] for k in monthly.index}); months = [f"{i:02d}" for i in range(1, 13)]
+    mt = "".join("<tr><td>" + y + "</td>" + "".join(f"<td>{monthly.get(f'{y}-{mm}', float('nan')):+.1f}</td>" if f"{y}-{mm}" in monthly else "<td></td>" for mm in months)
+                 + f"<td><b>{monthly[[k for k in monthly.index if k.startswith(y)]].sum():+.1f}</b></td></tr>" for y in yrs)
+    w = res["window"]; dev = " · dev run (uncommitted code)" if res.get("dev") else ""
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run {res['run_id']}</title><style>{CSS}</style></head><body><div class="viz-root"><div class="wrap">
+<h1>{html.escape(s.get('name', 'strategy'))}</h1>
+<p class="sub">Run {res['run_id']} · {w['first_measured'][:10]} to {w['last_measured'][:10]} · {man['inputs']['execution'].get('name', 'execution')} costs · snapshot {man['snapshot']['id']}{dev}</p>
+<div class="kpis">{kpis}</div>
+{_line_chart(list(eq.index), eq.to_numpy(), "line", "Cumulative net P&L, % of capital")}
+{_line_chart(list(dd.index), dd.to_numpy(), "area", "Drawdown from peak, % of capital")}
+{_bar_chart(list(monthly.index), monthly.to_numpy(), "Net P&L per month, % of capital")}
+<h2>Alarms</h2><ul>{al}</ul>
+<h2>Monthly net P&L, %</h2><div class="scroll"><table><tr><th>Year</th>{''.join(f'<th>{x}</th>' for x in months)}<th>Year</th></tr>{mt}</table></div>
+<h2>Instruments, % of capital over the window</h2><div class="scroll"><table><tr><th>Instrument</th><th>Net</th><th>Gross</th><th>Costs</th><th>Funding</th></tr>{inst_rows}</table></div>
+<h2>All metrics</h2><div class="scroll"><table>{''.join(f'<tr><td>{k}</td><td>{v}</td></tr>' for k, v in m.items())}</table></div>
+</div></div><script>{JS}</script></body></html>"""
+    p = os.path.join(out, "report.html")
+    with open(p, "w") as f:
+        f.write(page)
+    return {"report": p, "files": sorted(os.listdir(out))}

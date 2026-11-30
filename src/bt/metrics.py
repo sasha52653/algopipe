@@ -1,0 +1,67 @@
+"""Metrics of a ledger. Returns, costs and funding are in percent per year of capital; maxdd and worst_day in percent.
+
+Daily figures (worst_day, factor betas, alpha) use UTC calendar days of the bar close (T - 1 ns), so a 4h day holds
+the bars closing 04:00 .. 24:00. The research code grouped consecutive blocks of bars from the window start instead;
+the two differ only in daily metrics (see the phase-2 acceptance notes).
+"""
+from __future__ import annotations
+import numpy as np, pandas as pd
+from .util import BAR_NS
+
+DAY_NS = 86400 * 10**9
+ALARMS = {"sharpe_above": 4.0, "one_instrument_share": 0.30, "one_month_share": 0.50}
+
+
+def compute(bars: pd.DataFrame, bar: str, factor_ret: np.ndarray | None = None, alt_ret: np.ndarray | None = None) -> dict:
+    """bars: measured ledger rows. factor_ret / alt_ret: per-bar factor returns aligned with bars (optional)."""
+    bpd = DAY_NS // BAR_NS[bar]; ann = bpd * 365
+    n = len(bars)
+    if n < 2:
+        return {"bars": n}
+    yrs = n / ann
+    nf = bars["net"].to_numpy(); g = bars["gross"].to_numpy()
+    pct = lambda x: round(float(np.sum(x) / yrs * 100), 6)
+    sd = nf.std()
+    down = np.sqrt(np.mean(np.minimum(nf, 0) ** 2))
+    eq = np.cumsum(nf); dd = float((np.maximum.accumulate(eq) - eq).max() * 100)
+    day = (bars["time"].to_numpy() - 1) // DAY_NS
+    d = pd.Series(nf).groupby(day).sum()
+    net = float(nf.sum() / yrs * 100)
+    out = {"bars": n, "years": round(yrs, 6), "net": round(net, 6), "gross": pct(g),
+           "cost": pct(bars["fees"] + bars["slippage"]), "fees": pct(bars["fees"]), "slippage": pct(bars["slippage"]), "funding": pct(bars["funding"]),
+           "sharpe": round(float(nf.mean() / sd * np.sqrt(ann)), 6) if sd > 0 else 0.0,
+           "sortino": round(float(nf.mean() / down * np.sqrt(ann)), 6) if down > 0 else 0.0,
+           "maxdd": round(dd, 6), "calmar": round(net / dd, 6) if dd > 0 else None, "worst_day": round(float(d.min() * 100), 6),
+           "turn_day": round(float(bars["turnover"].mean() * bpd), 6),
+           "fund_cov": round(float(np.nanmean(bars["funding_cov"])), 6) if np.isfinite(bars["funding_cov"]).any() else None,
+           "gross_exposure": round(float(bars["gross_exposure"].mean()), 6)}
+    if factor_ret is not None and alt_ret is not None:
+        y = pd.Series(g).groupby(day).sum().to_numpy()
+        X = np.column_stack([np.ones(len(y)), pd.Series(factor_ret).groupby(day).sum().to_numpy(), pd.Series(alt_ret).groupby(day).sum().to_numpy()])
+        co, *_ = np.linalg.lstsq(X, y, rcond=None); e = y - X @ co
+        se = np.sqrt(np.diag(np.linalg.pinv(X.T @ X) * e.var(ddof=3))) if len(y) > 3 else np.full(3, np.nan)
+        out.update({"alpha": round(float(co[0] * 365 * 100), 6), "alpha_t": round(float(co[0] / se[0]), 6) if se[0] > 0 else None,
+                    "beta_btc": round(float(co[1]), 6), "beta_alt": round(float(co[2]), 6)})
+    return out
+
+
+def by_month(bars: pd.DataFrame) -> pd.Series:
+    """Net P&L (fraction of capital) per calendar month of the bar close."""
+    t = pd.to_datetime(bars["time"].to_numpy() - 1, unit="ns", utc=True)
+    return bars["net"].groupby(t.strftime("%Y-%m")).sum()
+
+
+def alarms(metrics: dict, by_instrument: pd.DataFrame, bars: pd.DataFrame, th: dict = ALARMS) -> list[str]:
+    out = []
+    if metrics.get("sharpe", 0) > th["sharpe_above"]:
+        out.append(f"sharpe {metrics['sharpe']} above {th['sharpe_above']}")
+    total = float(bars["net"].sum())
+    if total > 0 and len(by_instrument):
+        top = by_instrument.sort_values("net", ascending=False).iloc[0]
+        if top["net"] / total > th["one_instrument_share"]:
+            out.append(f"{top['instrument']} made {top['net'] / total:.0%} of the profit")
+    if total > 0:
+        m = by_month(bars)
+        if m.max() / total > th["one_month_share"]:
+            out.append(f"{m.idxmax()} made {m.max() / total:.0%} of the profit")
+    return out

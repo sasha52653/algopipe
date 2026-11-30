@@ -1,0 +1,38 @@
+{
+ "content_hash": "fc1bbb8efc2e311306247093d28eb210f8fe1e92128dc3a9a619936e0ed64642",
+ "files": {
+  "raw/hyperliquid_api/bars/4h/2026-03.parquet": {
+   "rows": 2232,
+   "sha256": "8c48682ac89f00fdf7818697e4f57291b1d28ba3c9e1e436f052c60adb50c908"
+  },
+  "raw/hyperliquid_api/bars/4h/2026-04.parquet": {
+   "rows": 2160,
+   "sha256": "9ffaeb719825d5fe598575246c85751e2c845877b1796499341cfdd18aba661f"
+  },
+  "raw/hyperliquid_api/bars/4h/2026-05.parquet": {
+   "rows": 2100,
+   "sha256": "41b1767b3c267336107dbe4a814be3580ac49c2de362c29eca62eb58676e721b"
+  },
+  "raw/hyperliquid_api/funding/-/2026-02.parquet": {
+   "rows": 36,
+   "sha256": "85e0b29521c84ad64dcdb658b45dea9a8f549be88e1018d9d401890484a2d959"
+  },
+  "raw/hyperliquid_api/funding/-/2026-03.parquet": {
+   "rows": 8928,
+   "sha256": "90a66aa73e412bd9a5927774009fa1617f0dac06f8286f12bdc7226968846780"
+  },
+  "raw/hyperliquid_api/funding/-/2026-04.parquet": {
+   "rows": 8640,
+   "sha256": "7928a25273daaee44ff87e91da65840f8ed85678ade9ac7b7778f9b3eafd683d"
+  },
+  "raw/hyperliquid_api/funding/-/2026-05.parquet": {
+   "rows": 8364,
+   "sha256": "cca86a5ac07738c114971b999264a8d26f883339c6180f657c03234a3963e573"
+  }
+ },
+ "id": "golden",
+ "n_files": 7,
+ "n_rows": 32460,
+ "note": "golden test dataset",
+ "schema": "snapshot/1"
+}

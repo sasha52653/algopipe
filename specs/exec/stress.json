@@ -1,0 +1,2 @@
+{"schema": "execution/1", "name": "stress", "fill": {"type": "taker_flat", "slippage_bps": 3.0, "delay_bars": 1},
+ "fees": {"default": {"taker_bps": 4.5, "maker_bps": 1.5}}, "funding": {"enabled": true}, "cost_multiplier": 2.0}

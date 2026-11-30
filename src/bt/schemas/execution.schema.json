@@ -1,0 +1,83 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "bt execution spec",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema",
+  "fill"
+ ],
+ "properties": {
+  "schema": {
+   "const": "execution/1"
+  },
+  "name": {
+   "type": "string"
+  },
+  "fill": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "taker_flat",
+      "taker_impact",
+      "maker"
+     ]
+    },
+    "slippage_bps": {
+     "type": "number",
+     "minimum": 0
+    },
+    "delay_bars": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "fees": {
+   "type": "object",
+   "description": "keyed by '<venue>:<kind>' or 'default'",
+   "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "taker_bps"
+    ],
+    "properties": {
+     "taker_bps": {
+      "type": "number"
+     },
+     "maker_bps": {
+      "type": "number"
+     }
+    }
+   }
+  },
+  "funding": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    }
+   }
+  },
+  "cost_multiplier": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  },
+  "margin": {
+   "type": "object"
+  },
+  "constraints": {
+   "type": "object"
+  },
+  "capital_usd": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  }
+ }
+}

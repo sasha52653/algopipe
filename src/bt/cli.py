@@ -4,8 +4,6 @@ from __future__ import annotations
 import argparse, json, os, sys, time
 import jsonschema
 
-SCHEMA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "schemas")
-
 
 def _store(a):
     from .data.store import Store
@@ -37,14 +35,9 @@ def status(st, now_ns: int, max_age_hours: float | None) -> dict:
 
 
 def validate_file(path: str) -> dict:
+    from .schemas import validate
     obj = json.load(open(path))
-    kind = str(obj.get("schema", "")).split("/")[0]
-    sp = os.path.join(SCHEMA_DIR, f"{kind}.schema.json")
-    if not os.path.exists(sp):
-        raise ValueError(f"unknown schema {obj.get('schema')!r}")
-    errs = sorted(jsonschema.Draft202012Validator(json.load(open(sp))).iter_errors(obj), key=lambda e: list(e.path))
-    if errs:
-        raise ValueError("; ".join(f"{'/'.join(map(str, e.path)) or '.'}: {e.message}" for e in errs))
+    validate(obj)
     return obj
 
 
@@ -87,6 +80,61 @@ def cmd_data(a) -> dict:
     raise ValueError(a.action)
 
 
+def _runs(a) -> str:
+    return a.runs or os.environ.get("BT_RUNS", "runs")
+
+
+def cmd_run(a) -> dict:
+    from . import api, registry as R
+    from .util import hash_obj
+    try:
+        res = api.run(a.strategy, a.data, a.exec, _store(a), a.frm, a.to, runs=_runs(a))
+    except (ValueError, FileNotFoundError, json.JSONDecodeError) as e:
+        try:
+            raw = json.load(open(a.strategy))
+            R.Registry(_runs(a)).append({"run_id": None, "family": R.family_id(raw) if isinstance(raw, dict) else None, "kind": "run",
+                                         "status": "invalid", "trial": False, "detail": str(e)[:300], "strategy_hash": hash_obj(raw)[:16]})
+        except Exception:                                        # noqa: BLE001  (unreadable file: nothing to attribute)
+            pass
+        raise
+    out = {k: res[k] for k in ("run_id", "run_dir", "family", "trials", "dev", "metrics", "alarms", "window")}
+    if a.report:
+        from .report import render
+        out["report"] = render(res["run_dir"])["report"]
+    return out
+
+
+def cmd_report(a) -> dict:
+    from .report import render
+    return render(os.path.join(_runs(a), a.run_id))
+
+
+def cmd_registry(a) -> dict:
+    from . import registry as R
+    reg = R.Registry(_runs(a))
+    if a.action == "list":
+        rows = reg.lines()[-a.limit:]
+        return {"runs": rows, "total_lines": len(reg.lines())}
+    if a.action == "show":
+        d = reg.run_dir(a.run_id)
+        return {"result": json.load(open(os.path.join(d, "result.json"))), "manifest": json.load(open(os.path.join(d, "manifest.json")))}
+    if a.action == "trials":
+        return reg.trials(a.run_id)
+    raise ValueError(a.action)
+
+
+def cmd_scores(a) -> dict:
+    import numpy as np, pandas as pd
+    from .data import scores as SC
+    if a.file.endswith(".npz"):
+        z = np.load(a.file, allow_pickle=False)
+        df = pd.DataFrame({"time": z["t"].astype("int64"), "instrument": [a.prefix + str(x) for x in z["sym"]], "score": z[a.column]})
+    else:
+        df = pd.read_parquet(a.file)
+    h = SC.put(_store(a), df)
+    return {"scores_id": h, "rows": len(df), "instruments": int(df["instrument"].nunique())}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="bt")
     p.add_argument("--store", default=None, help="store directory (default: $BT_STORE or ./store)")
@@ -99,10 +147,27 @@ def main(argv=None) -> int:
     d.add_argument("--kinds", default="perp,hip3,spot"); d.add_argument("--since"); d.add_argument("--max-age-hours", type=float)
     d.add_argument("--venue", default="hyperliquid"); d.add_argument("--detail", action="store_true")
     c = sub.add_parser("check"); c.add_argument("file")
+    r = sub.add_parser("run", help="one backtest on one decision window [--from, --to)")
+    r.add_argument("strategy"); r.add_argument("--data", required=True); r.add_argument("--exec", required=True)
+    r.add_argument("--from", dest="frm", required=True); r.add_argument("--to", default=None)
+    r.add_argument("--runs", default=None, help="runs directory (default: $BT_RUNS or ./runs)"); r.add_argument("--report", action="store_true")
+    rp = sub.add_parser("report"); rp.add_argument("run_id"); rp.add_argument("--runs", default=None)
+    rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials"]); rg.add_argument("run_id", nargs="?")
+    rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20)
+    sc = sub.add_parser("scores", help="import external predictions"); sc.add_argument("action", choices=["import"]); sc.add_argument("file")
+    sc.add_argument("--prefix", default="", help="prepended to symbols in an .npz (e.g. hl:perp:)"); sc.add_argument("--column", default="pred")
     a = p.parse_args(argv)
     try:
         if a.cmd == "check":
             validate_file(a.file); out = {"valid": True, "file": a.file}
+        elif a.cmd == "run":
+            out = cmd_run(a)
+        elif a.cmd == "report":
+            out = cmd_report(a)
+        elif a.cmd == "registry":
+            out = cmd_registry(a)
+        elif a.cmd == "scores":
+            out = cmd_scores(a)
         else:
             out = cmd_data(a)
         print(json.dumps(out, sort_keys=True, default=str))

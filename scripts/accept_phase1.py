@@ -22,7 +22,7 @@ def cmp(a, b, tol=0.0):
 # ---------------------------------------------------------------- Hyperliquid
 RP = S.Panel("native", "4h")
 spec = {"schema": "data/1", "snapshot": SNAP, "venue": "hyperliquid", "bar": "4h", "tables": ["bars", "funding"],
-        "from": str(RP.idx[0]), "to": str(RP.idx[-1])}
+        "from": str(RP.idx[0]), "to": str(RP.idx[-1]), "funding_time_round": "none"}       # research convention (phase 2 default rounds to the minute)
 pn = P.build(store, spec)
 names = [f"hl:perp:{a}" for a in RP.assets]; col = {n: i for i, n in enumerate(pn.instruments)}
 miss = [n for n in names if n not in col]; ix = [col[n] for n in names if n in col]
@@ -38,7 +38,8 @@ out["hyperliquid"] = h
 
 # ---------------------------------------------------------------- Binance (research keeps float32)
 W = B.load_binance(); idx = W["close"].index
-spec = {"schema": "data/1", "snapshot": SNAP, "venue": "binance", "bar": "4h", "tables": ["bars", "funding"], "from": str(idx[0]), "to": str(idx[-1])}
+spec = {"schema": "data/1", "snapshot": SNAP, "venue": "binance", "bar": "4h", "tables": ["bars", "funding"], "from": str(idx[0]), "to": str(idx[-1]),
+        "funding_time_round": "none"}
 pb = P.build(store, spec)
 names = [f"binance:perp:{a}" for a in W["close"].columns]; col = {n: i for i, n in enumerate(pb.instruments)}; ix = [col[n] for n in names]
 b = {"research_instruments": len(names), "store_instruments": len(pb.instruments), "times_equal": bool((pb.times == idx.as_unit("ns").asi8).all())}

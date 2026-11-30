@@ -1,4 +1,9 @@
-"""Snapshots: a manifest of store files with checksums. A run names its snapshot; that is what makes it reproducible."""
+"""Snapshots: a manifest of store files with checksums, plus a frozen copy of each file.
+
+The store replaces a file whenever new rows arrive (write to a temporary file, then rename), so a snapshot keeps a hard
+link to every file as it was: <store>/snapshots/<id>/<relative path>. A hard link costs no space and keeps the old
+content after the store moves on. Where hard links are impossible (another file system) the file is copied.
+A run names its snapshot; that is what makes it reproducible."""
 from __future__ import annotations
 import json, os
 import pyarrow.parquet as pq
@@ -19,9 +24,29 @@ def create(store: Store, snapshot_id: str | None = None, note: str = "") -> dict
     path = os.path.join(d, f"{sid}.json")
     if os.path.exists(path) and json.load(open(path))["content_hash"] != content_hash:
         raise ValueError(f"snapshot id {sid!r} already exists with different content")
+    for rel in files:
+        _freeze(store, sid, rel)
     with open(path, "w") as f:
         f.write(json.dumps(man, sort_keys=True, indent=1))
     return man
+
+
+def _freeze(store: Store, sid: str, rel: str) -> None:
+    import shutil
+    dst = os.path.join(store.root, "snapshots", sid, rel)
+    if os.path.exists(dst):
+        return
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        os.link(os.path.join(store.root, rel), dst)
+    except OSError:
+        shutil.copy2(os.path.join(store.root, rel), dst)
+
+
+def frozen(store: Store, man: dict, rel: str) -> str:
+    """Path of the file as the snapshot saw it: the frozen copy, or the live file for snapshots made before freezing."""
+    p = os.path.join(store.root, "snapshots", man["id"], rel)
+    return p if os.path.exists(p) else os.path.join(store.root, rel)
 
 
 def load(store: Store, snapshot_id: str) -> dict:
@@ -40,7 +65,7 @@ def select(man: dict, source: str, table: str, bar: str | None, months: set[str]
 def verify(store: Store, man: dict, rels: list[str]) -> None:
     """Raise if any listed file is missing or differs from the manifest."""
     for r in rels:
-        p = os.path.join(store.root, r)
+        p = frozen(store, man, r)
         if not os.path.exists(p):
             raise FileNotFoundError(f"snapshot {man['id']}: missing file {r}")
         if sha256_file(p) != man["files"][r]["sha256"]:

@@ -3,7 +3,7 @@
 Strategy research pipeline. The first module is `bt`, a deterministic backtester that runs strategies given as JSON files,
 for both historical tests and paper trading.
 
-Status: phase 1 (data layer) built and accepted on 2026-11-30. Phases 2-4 next.
+Status: phases 1 (data layer) and 2 (core engine) built and accepted on 2026-11-30. Phase 3 (strategy JSON) next.
 
 ## Quick start
 
@@ -15,6 +15,12 @@ bt data sync --source binance_archive --tables bars,funding --bar 4h --instrumen
 bt data snapshot my-snapshot                          # freeze the store; runs name a snapshot
 bt data check my-snapshot --venue hyperliquid --bar 4h
 bt check specs/hl_4h.json                             # validate a spec file against its schema
+
+bt scores import preds.npz --prefix hl:perp:          # external predictions -> scores_id for a strategy file
+bt run specs/strategies/hl_top5_modelC.json --data specs/hl_4h.json --exec specs/exec/research.json \
+       --from "2025-03-12 04:00" --report             # one backtest; writes runs/<run_id>/ and a line in runs/registry.jsonl
+bt report <run_id>                                    # runs/<run_id>/report/report.html (+ daily.csv, monthly.csv)
+bt registry list | show <run_id> | trials <family>
 ```
 
 Every command prints one JSON object. Exit codes: 0 ok, 1 pass rule failed, 2 invalid input, 3 refused by governance,
@@ -26,14 +32,25 @@ Every command prints one JSON object. Exit codes: 0 ok, 1 pass rule failed, 2 in
 panels: 17/17 checks hold with zero difference (HL: 226 instruments x 5,000 bars; Binance: 911 x 15,115 bars; prices,
 volumes, funding, eligibility). Live downloads from both adapters equal the imported history on every overlapping row.
 
+## Phase 2 acceptance
+
+`scripts/accept_phase2.py` runs the top-5 and neutral books from the stored research predictions through the engine.
+With research conventions every per-bar net return equals the research code to 1e-16, and all figures match:
+top-5 74.7 / 55.8 / 98.6 %/yr, neutral 27.0 / 9.7 / 21.2 %/yr (Binance 2021-24, Binance 2024-26, HL 2025-26).
+With the module's default of rounding funding settlement times to the minute, Binance top-5 becomes 75.0 and 57.5
+(funding stamped a few ms after the hour had been charged one bar late); Hyperliquid is unchanged.
+`tests/` holds golden ledgers on a fixed 12-instrument, 90-day dataset, determinism (rerun and shuffled load), lookahead
+(poison) and truncation tests, and adapter tests on recorded API responses. `scripts/bench_engine.py`: five years of 4h
+bars x 100 instruments in 0.5 s (top-5) and 1.5 s (neutral) after the panel is built; the target is 10 s.
+
 ## Agreed decisions for version 1
 
 - Strategy JSON holds formulas and model references; Python plugins need manual registration.
 - Bars from 1 minute upward; no tick or order-book engine yet.
 - Crypto perps and spot on Binance and Hyperliquid.
 - Model training inside the module only as walk-forward refits of registered model types.
-- pandas in the engine, Polars only in the data layer.
-- Static P&L charts and an HTML report per run (`bt report`).
+- pandas and PyArrow throughout; Polars was not needed.
+- P&L charts and an HTML report per run (`bt report`): cumulative net, drawdown, monthly bars, tables.
 
 ## Build phases
 

@@ -1,0 +1,142 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "bt data spec",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema",
+  "snapshot",
+  "venue",
+  "bar",
+  "from",
+  "to"
+ ],
+ "properties": {
+  "schema": {
+   "const": "data/1"
+  },
+  "snapshot": {
+   "type": "string",
+   "minLength": 1
+  },
+  "venue": {
+   "enum": [
+    "hyperliquid",
+    "binance"
+   ]
+  },
+  "kind": {
+   "enum": [
+    "perp",
+    "spot",
+    "hip3"
+   ],
+   "default": "perp"
+  },
+  "bar": {
+   "enum": [
+    "1m",
+    "5m",
+    "15m",
+    "1h",
+    "4h",
+    "1d"
+   ]
+  },
+  "tables": {
+   "type": "array",
+   "items": {
+    "enum": [
+     "bars",
+     "funding",
+     "spot",
+     "premium"
+    ]
+   },
+   "uniqueItems": true
+  },
+  "instruments": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "uniqueItems": true
+  },
+  "from": {
+   "type": "string"
+  },
+  "to": {
+   "type": "string"
+  },
+  "extra": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "venue",
+     "tables",
+     "join"
+    ],
+    "properties": {
+     "venue": {
+      "enum": [
+       "hyperliquid",
+       "binance"
+      ]
+     },
+     "kind": {
+      "enum": [
+       "perp",
+       "spot"
+      ]
+     },
+     "tables": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "bars",
+        "funding",
+        "spot",
+        "premium"
+       ]
+      }
+     },
+     "join": {
+      "const": "asset"
+     }
+    }
+   }
+  },
+  "factor": {
+   "type": "string",
+   "description": "instrument id of the market factor (hedge leg, factor metrics)"
+  },
+  "sources": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "minItems": 1,
+   "uniqueItems": true,
+   "description": "source priority: a (time, instrument) row is taken from the first source that has it; default is the venue's standard source"
+  },
+  "funding_time_round": {
+   "enum": [
+    "none",
+    "1s",
+    "1m"
+   ],
+   "default": "1m",
+   "description": "round settlement times before assigning payments to bars; venues stamp funding a few ms after the hour"
+  },
+  "precision": {
+   "enum": [
+    "float64",
+    "float32"
+   ],
+   "default": "float64",
+   "description": "float32 reproduces research panels that were held as float32"
+  }
+ }
+}

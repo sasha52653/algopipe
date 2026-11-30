@@ -1,0 +1,361 @@
+{
+ "binance_2021_2024": {
+  "decision_window": [
+   "2021-06-01 00:00",
+   "2024-08-01 00:00"
+  ],
+  "top5": {
+   "compat": {
+    "bars": [
+     6924,
+     6924
+    ],
+    "max_abs_diff_per_bar_net": 6.938893903907228e-18,
+    "module": {
+     "net": 74.7,
+     "gross": 95.1,
+     "cost": -14.3,
+     "fund": -6.1,
+     "sharpe": 2.97,
+     "maxdd": 16.1,
+     "turn_day": 0.52,
+     "fund_cov": 0.98,
+     "worst_day_research_days": -4.3
+    },
+    "research": {
+     "net": 74.7,
+     "gross": 95.1,
+     "cost": -14.3,
+     "fund": -6.1,
+     "sharpe": 2.97,
+     "maxdd": 16.1,
+     "turn_day": 0.52,
+     "fund_cov": 0.98,
+     "worst_day": -4.3
+    },
+    "equal": true,
+    "calendar_day_metrics": {
+     "worst_day": -7.690662,
+     "beta_btc": 0.072011,
+     "beta_alt": -0.100634
+    }
+   },
+   "production": {
+    "module": {
+     "net": 75.0,
+     "gross": 95.1,
+     "cost": -14.3,
+     "fund": -5.8,
+     "sharpe": 2.98,
+     "maxdd": 16.1,
+     "turn_day": 0.52,
+     "fund_cov": 0.98,
+     "worst_day_research_days": -4.2
+    },
+    "max_abs_diff_per_bar_net": 0.0022777806238428316,
+    "calendar_day_metrics": {
+     "worst_day": -7.714837,
+     "beta_btc": 0.072011,
+     "beta_alt": -0.100634
+    }
+   }
+  },
+  "neutral": {
+   "compat": {
+    "bars": [
+     6924,
+     6924
+    ],
+    "max_abs_diff_per_bar_net": 5.811323644522304e-17,
+    "module": {
+     "net": 27.0,
+     "gross": 41.0,
+     "cost": -12.2,
+     "fund": -1.8,
+     "sharpe": 2.67,
+     "maxdd": 6.0,
+     "turn_day": 0.45,
+     "fund_cov": 0.99,
+     "worst_day_research_days": -2.4
+    },
+    "research": {
+     "net": 27.0,
+     "gross": 41.0,
+     "cost": -12.2,
+     "fund": -1.8,
+     "sharpe": 2.67,
+     "maxdd": 6.0,
+     "turn_day": 0.45,
+     "fund_cov": 0.99,
+     "worst_day": -2.4
+    },
+    "equal": true,
+    "calendar_day_metrics": {
+     "worst_day": -3.1267,
+     "beta_btc": 0.025303,
+     "beta_alt": -0.037944
+    }
+   },
+   "production": {
+    "module": {
+     "net": 27.1,
+     "gross": 41.0,
+     "cost": -12.2,
+     "fund": -1.7,
+     "sharpe": 2.68,
+     "maxdd": 6.0,
+     "turn_day": 0.45,
+     "fund_cov": 0.99,
+     "worst_day_research_days": -2.4
+    },
+    "max_abs_diff_per_bar_net": 0.0009229306516391739,
+    "calendar_day_metrics": {
+     "worst_day": -3.132745,
+     "beta_btc": 0.025303,
+     "beta_alt": -0.037944
+    }
+   }
+  },
+  "seconds": 16.3
+ },
+ "binance_2024_2026": {
+  "decision_window": [
+   "2024-08-01 00:00",
+   null
+  ],
+  "top5": {
+   "compat": {
+    "bars": [
+     5065,
+     5065
+    ],
+    "max_abs_diff_per_bar_net": 1.3877787807814457e-17,
+    "module": {
+     "net": 55.8,
+     "gross": 130.1,
+     "cost": -14.1,
+     "fund": -60.1,
+     "sharpe": 1.03,
+     "maxdd": 72.9,
+     "turn_day": 0.52,
+     "fund_cov": 0.97,
+     "worst_day_research_days": -13.3
+    },
+    "research": {
+     "net": 55.8,
+     "gross": 130.1,
+     "cost": -14.1,
+     "fund": -60.1,
+     "sharpe": 1.03,
+     "maxdd": 72.9,
+     "turn_day": 0.52,
+     "fund_cov": 0.97,
+     "worst_day": -13.3
+    },
+    "equal": true,
+    "calendar_day_metrics": {
+     "worst_day": -17.405819,
+     "beta_btc": 0.275063,
+     "beta_alt": -0.138056
+    }
+   },
+   "production": {
+    "module": {
+     "net": 57.5,
+     "gross": 130.1,
+     "cost": -14.1,
+     "fund": -58.4,
+     "sharpe": 1.06,
+     "maxdd": 71.8,
+     "turn_day": 0.52,
+     "fund_cov": 0.97,
+     "worst_day_research_days": -13.3
+    },
+    "max_abs_diff_per_bar_net": 0.002133833040841346,
+    "calendar_day_metrics": {
+     "worst_day": -17.37051,
+     "beta_btc": 0.275063,
+     "beta_alt": -0.138056
+    }
+   }
+  },
+  "neutral": {
+   "compat": {
+    "bars": [
+     5065,
+     5065
+    ],
+    "max_abs_diff_per_bar_net": 5.551115123125783e-17,
+    "module": {
+     "net": 9.7,
+     "gross": 31.4,
+     "cost": -11.7,
+     "fund": -10.0,
+     "sharpe": 0.8,
+     "maxdd": 16.4,
+     "turn_day": 0.43,
+     "fund_cov": 0.97,
+     "worst_day_research_days": -3.2
+    },
+    "research": {
+     "net": 9.7,
+     "gross": 31.4,
+     "cost": -11.7,
+     "fund": -10.0,
+     "sharpe": 0.8,
+     "maxdd": 16.4,
+     "turn_day": 0.43,
+     "fund_cov": 0.97,
+     "worst_day": -3.2
+    },
+    "equal": true,
+    "calendar_day_metrics": {
+     "worst_day": -2.995,
+     "beta_btc": -0.007573,
+     "beta_alt": -0.022124
+    }
+   },
+   "production": {
+    "module": {
+     "net": 10.0,
+     "gross": 31.4,
+     "cost": -11.7,
+     "fund": -9.7,
+     "sharpe": 0.82,
+     "maxdd": 16.3,
+     "turn_day": 0.43,
+     "fund_cov": 0.97,
+     "worst_day_research_days": -3.2
+    },
+    "max_abs_diff_per_bar_net": 0.0007024117102612615,
+    "calendar_day_metrics": {
+     "worst_day": -2.968568,
+     "beta_btc": -0.0076,
+     "beta_alt": -0.022131
+    }
+   }
+  },
+  "seconds": 37.7
+ },
+ "hyperliquid_2025_2026": {
+  "decision_window": [
+   "2025-03-12 04:00",
+   null
+  ],
+  "top5": {
+   "compat": {
+    "bars": [
+     3723,
+     3723
+    ],
+    "max_abs_diff_per_bar_net": 1.3877787807814457e-17,
+    "module": {
+     "net": 98.6,
+     "gross": 135.4,
+     "cost": -11.8,
+     "fund": -24.9,
+     "sharpe": 3.15,
+     "maxdd": 21.8,
+     "turn_day": 0.43,
+     "fund_cov": 1.0,
+     "worst_day_research_days": -6.4
+    },
+    "research": {
+     "net": 98.6,
+     "gross": 135.4,
+     "cost": -11.8,
+     "fund": -24.9,
+     "sharpe": 3.15,
+     "maxdd": 21.8,
+     "turn_day": 0.43,
+     "fund_cov": 1.0,
+     "worst_day": -6.4
+    },
+    "equal": true,
+    "calendar_day_metrics": {
+     "worst_day": -6.357652,
+     "beta_btc": 0.092279,
+     "beta_alt": -0.062972
+    }
+   },
+   "production": {
+    "module": {
+     "net": 98.6,
+     "gross": 135.4,
+     "cost": -11.8,
+     "fund": -24.9,
+     "sharpe": 3.15,
+     "maxdd": 21.8,
+     "turn_day": 0.43,
+     "fund_cov": 1.0,
+     "worst_day_research_days": -6.4
+    },
+    "max_abs_diff_per_bar_net": 1.3877787807814457e-17,
+    "calendar_day_metrics": {
+     "worst_day": -6.357652,
+     "beta_btc": 0.092279,
+     "beta_alt": -0.062972
+    }
+   }
+  },
+  "neutral": {
+   "compat": {
+    "bars": [
+     3723,
+     3723
+    ],
+    "max_abs_diff_per_bar_net": 7.632783294297951e-17,
+    "module": {
+     "net": 21.2,
+     "gross": 37.9,
+     "cost": -11.5,
+     "fund": -5.2,
+     "sharpe": 1.72,
+     "maxdd": 7.7,
+     "turn_day": 0.42,
+     "fund_cov": 1.0,
+     "worst_day_research_days": -2.8
+    },
+    "research": {
+     "net": 21.2,
+     "gross": 37.9,
+     "cost": -11.5,
+     "fund": -5.2,
+     "sharpe": 1.72,
+     "maxdd": 7.7,
+     "turn_day": 0.42,
+     "fund_cov": 1.0,
+     "worst_day": -2.8
+    },
+    "equal": true,
+    "calendar_day_metrics": {
+     "worst_day": -2.847581,
+     "beta_btc": 0.004154,
+     "beta_alt": -0.0251
+    }
+   },
+   "production": {
+    "module": {
+     "net": 21.2,
+     "gross": 37.9,
+     "cost": -11.5,
+     "fund": -5.2,
+     "sharpe": 1.72,
+     "maxdd": 7.7,
+     "turn_day": 0.42,
+     "fund_cov": 1.0,
+     "worst_day_research_days": -2.8
+    },
+    "max_abs_diff_per_bar_net": 7.632783294297951e-17,
+    "calendar_day_metrics": {
+     "worst_day": -2.847581,
+     "beta_btc": 0.004154,
+     "beta_alt": -0.0251
+    }
+   }
+  },
+  "seconds": 11.8
+ },
+ "passed": true,
+ "checks": "6/6"
+}
