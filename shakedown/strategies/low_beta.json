@@ -1,0 +1,43 @@
+{
+ "schema": "strategy/1",
+ "name": "low_beta",
+ "bar": "4h",
+ "universe": {
+  "venue": "binance",
+  "kind": "perp",
+  "min_adv_usd": 1000000.0,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 30,
+  "top_n_by_adv": 100,
+  "exclude": [
+   "binance:perp:BTCUSDT"
+  ]
+ },
+ "signal": {
+  "type": "expression",
+  "expr": "-beta",
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "bucket_neutral",
+  "share_per_side": 0.2,
+  "weight": "inverse_vol",
+  "neutral_to": [
+   "dollar",
+   "btc",
+   "alt"
+  ],
+  "gross": 1.0,
+  "hold_bars": 18
+ }
+}

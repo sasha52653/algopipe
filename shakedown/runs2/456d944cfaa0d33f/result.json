@@ -1,0 +1,196 @@
+{
+ "alarms": [],
+ "baseline": null,
+ "campaign": "ideas-1",
+ "candidates": [],
+ "deflated_sharpe": {
+  "days": 1467,
+  "dsr": 6.8e-05,
+  "kurtosis": 9.7779,
+  "sharpe_ann": -1.0251,
+  "sharpe_expected_max_ann": 0.8565,
+  "skew": -0.5536,
+  "trials": 7
+ },
+ "dev": true,
+ "exit_code": 1,
+ "family": "9a64b93c4525a5c9",
+ "governance": {
+  "prior_results": [],
+  "spec_registered": "2026-11-30T15:48:42Z",
+  "spec_registry_line": 24,
+  "vault_releases": []
+ },
+ "pass": {
+  "rule": "dev.net > 0 and all(confirm, net > 0 and sharpe >= 1) and robust(delay_bars=1).net > 0",
+  "value": false
+ },
+ "reasons": [
+  "pass rule did not hold"
+ ],
+ "refits": {},
+ "robustness": {
+  "delay_bars=1": [
+   {
+    "metrics": {
+     "alpha": -28.113302,
+     "alpha_t": -0.509255,
+     "bars": 5066,
+     "beta_alt": -0.108861,
+     "beta_btc": 0.254897,
+     "calmar": -0.313605,
+     "cost": -33.52762,
+     "fees": -20.116572,
+     "fund_cov": 0.967937,
+     "funding": -52.92711,
+     "gross": -18.934038,
+     "gross_exposure": 0.997059,
+     "maxdd": 336.056171,
+     "net": -105.388769,
+     "sharpe": -1.319169,
+     "sharpe_daily": -1.233797,
+     "slippage": -13.411048,
+     "sortino": -1.775257,
+     "turn_day": 1.224753,
+     "worst_day": -26.845684,
+     "years": 2.313242
+    },
+    "window": "binance_2024_2026"
+   },
+   {
+    "metrics": {
+     "alpha": 7.659078,
+     "alpha_t": 0.222601,
+     "bars": 3723,
+     "beta_alt": -0.09398,
+     "beta_btc": 0.212816,
+     "calmar": -0.215572,
+     "cost": -31.920588,
+     "fees": -19.152353,
+     "fund_cov": 1.0,
+     "funding": -8.619825,
+     "gross": 8.166203,
+     "gross_exposure": 0.995819,
+     "maxdd": 150.178407,
+     "net": -32.37421,
+     "sharpe": -0.685084,
+     "sharpe_daily": -0.714483,
+     "slippage": -12.768235,
+     "sortino": -0.993914,
+     "turn_day": 1.166049,
+     "worst_day": -9.736552,
+     "years": 1.7
+    },
+    "window": "hyperliquid_2025_2026"
+   }
+  ]
+ },
+ "run_id": "456d944cfaa0d33f",
+ "schema": "validation-result/1",
+ "selected": {},
+ "spec_id": "99673df3ee51dc94",
+ "trials": {
+  "campaign": 7,
+  "registry_total": 7,
+  "this_strategy_family": 1
+ },
+ "verdict": "fail",
+ "windows": [
+  {
+   "data": "binance_dev",
+   "from": "2021-06-04 00:00",
+   "groups": [
+    "dev"
+   ],
+   "metrics": {
+    "alpha": -50.382217,
+    "alpha_t": -1.837192,
+    "bars": 6924,
+    "beta_alt": 0.076168,
+    "beta_btc": 0.0217,
+    "calmar": -0.281345,
+    "cost": -34.293869,
+    "fees": -20.576321,
+    "fund_cov": 0.987309,
+    "funding": -9.768941,
+    "gross": -49.817211,
+    "gross_exposure": 0.997347,
+    "maxdd": 333.683427,
+    "net": -93.880022,
+    "sharpe": -2.105404,
+    "sharpe_daily": -1.902438,
+    "slippage": -13.717548,
+    "sortino": -2.704182,
+    "turn_day": 1.252744,
+    "worst_day": -32.983561,
+    "years": 3.161644
+   },
+   "name": "dev",
+   "to": "2024-08-01 00:00"
+  },
+  {
+   "data": "binance_confirm",
+   "from": "2024-08-04 00:00",
+   "groups": [
+    "confirm"
+   ],
+   "metrics": {
+    "alpha": -33.152689,
+    "alpha_t": -0.584717,
+    "bars": 5066,
+    "beta_alt": -0.156551,
+    "beta_btc": 0.312656,
+    "calmar": -0.310245,
+    "cost": -33.530863,
+    "fees": -20.118518,
+    "fund_cov": 0.968095,
+    "funding": -58.924015,
+    "gross": -20.494451,
+    "gross_exposure": 0.997059,
+    "maxdd": 364.065232,
+    "net": -112.949329,
+    "sharpe": -1.369631,
+    "sharpe_daily": -1.283939,
+    "slippage": -13.412345,
+    "sortino": -1.82492,
+    "turn_day": 1.224872,
+    "worst_day": -28.112805,
+    "years": 2.313242
+   },
+   "name": "binance_2024_2026",
+   "to": null
+  },
+  {
+   "data": "hl",
+   "from": "2025-03-15 04:00",
+   "groups": [
+    "confirm"
+   ],
+   "metrics": {
+    "alpha": 17.941838,
+    "alpha_t": 0.505794,
+    "bars": 3723,
+    "beta_alt": -0.124192,
+    "beta_btc": 0.263454,
+    "calmar": -0.17058,
+    "cost": -31.919118,
+    "fees": -19.151471,
+    "fund_cov": 1.0,
+    "funding": -10.863327,
+    "gross": 18.844789,
+    "gross_exposure": 0.995819,
+    "maxdd": 140.331081,
+    "net": -23.937656,
+    "sharpe": -0.492134,
+    "sharpe_daily": -0.510819,
+    "slippage": -12.767647,
+    "sortino": -0.708671,
+    "turn_day": 1.165995,
+    "worst_day": -13.24084,
+    "years": 1.7
+   },
+   "name": "hyperliquid_2025_2026",
+   "to": null
+  }
+ ]
+}

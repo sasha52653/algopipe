@@ -1,0 +1,752 @@
+{
+ "alarms": [],
+ "baseline": null,
+ "campaign": "default",
+ "candidates": [
+  {
+   "metrics": {
+    "cost": -3.863871,
+    "funding": -12.511883,
+    "gross": 81.022264,
+    "maxdd": 58.800594,
+    "net": 64.64651,
+    "sharpe": 0.995427,
+    "sharpe_daily": 0.966073
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -4.24226,
+    "funding": -7.849757,
+    "gross": 89.501455,
+    "maxdd": 59.17398,
+    "net": 77.409438,
+    "sharpe": 1.322415,
+    "sharpe_daily": 1.28387
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.610255,
+    "funding": -6.113112,
+    "gross": 69.47197,
+    "maxdd": 59.043188,
+    "net": 57.748603,
+    "sharpe": 0.958376,
+    "sharpe_daily": 0.91548
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.856127,
+    "funding": -1.77757,
+    "gross": 81.265144,
+    "maxdd": 53.308391,
+    "net": 73.631448,
+    "sharpe": 1.344539,
+    "sharpe_daily": 1.285867
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -2.561635,
+    "funding": -7.483639,
+    "gross": 66.827829,
+    "maxdd": 43.906551,
+    "net": 56.782555,
+    "sharpe": 1.054795,
+    "sharpe_daily": 1.06273
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -3.295408,
+    "funding": -5.611864,
+    "gross": 85.709041,
+    "maxdd": 41.077352,
+    "net": 76.801769,
+    "sharpe": 1.460118,
+    "sharpe_daily": 1.452525
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -4.67875,
+    "funding": 3.172615,
+    "gross": 49.191894,
+    "maxdd": 62.240847,
+    "net": 47.685759,
+    "sharpe": 0.997877,
+    "sharpe_daily": 0.967764
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.34942,
+    "funding": 4.679443,
+    "gross": 68.852813,
+    "maxdd": 62.125013,
+    "net": 68.182836,
+    "sharpe": 1.411405,
+    "sharpe_daily": 1.364457
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -2.178123,
+    "funding": -5.583087,
+    "gross": 26.328639,
+    "maxdd": 78.39655,
+    "net": 18.567429,
+    "sharpe": 0.433518,
+    "sharpe_daily": 0.421927
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -3.021038,
+    "funding": -4.708164,
+    "gross": 56.020087,
+    "maxdd": 35.660126,
+    "net": 48.290884,
+    "sharpe": 1.129896,
+    "sharpe_daily": 1.141292
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -4.396546,
+    "funding": 5.490096,
+    "gross": 8.097546,
+    "maxdd": 100.969067,
+    "net": 9.191097,
+    "sharpe": 0.256705,
+    "sharpe_daily": 0.239739
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.235964,
+    "funding": 6.330916,
+    "gross": 35.833754,
+    "maxdd": 47.389137,
+    "net": 36.928706,
+    "sharpe": 0.961,
+    "sharpe_daily": 0.945145
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 1
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -4.190117,
+    "funding": -9.3472,
+    "gross": 60.44499,
+    "maxdd": 58.800594,
+    "net": 46.907673,
+    "sharpe": 0.762833,
+    "sharpe_daily": 0.739061
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -4.451985,
+    "funding": -4.228863,
+    "gross": 62.4215,
+    "maxdd": 42.38244,
+    "net": 53.740653,
+    "sharpe": 0.976351,
+    "sharpe_daily": 0.956843
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.794519,
+    "funding": -3.535239,
+    "gross": 51.663795,
+    "maxdd": 59.043188,
+    "net": 42.334037,
+    "sharpe": 0.739914,
+    "sharpe_daily": 0.707661
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.91677,
+    "funding": 1.247983,
+    "gross": 55.799143,
+    "maxdd": 50.542207,
+    "net": 51.130357,
+    "sharpe": 0.985929,
+    "sharpe_daily": 0.959877
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 14,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -2.700942,
+    "funding": -5.155729,
+    "gross": 49.847795,
+    "maxdd": 52.390693,
+    "net": 41.991123,
+    "sharpe": 0.787663,
+    "sharpe_daily": 0.797077
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -3.386198,
+    "funding": -3.057604,
+    "gross": 61.490927,
+    "maxdd": 41.16575,
+    "net": 55.047126,
+    "sharpe": 1.084682,
+    "sharpe_daily": 1.077566
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -4.808198,
+    "funding": 5.478276,
+    "gross": 33.705537,
+    "maxdd": 66.613567,
+    "net": 34.375615,
+    "sharpe": 0.722609,
+    "sharpe_daily": 0.705199
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.404715,
+    "funding": 6.865483,
+    "gross": 44.924589,
+    "maxdd": 68.352709,
+    "net": 46.385357,
+    "sharpe": 0.990664,
+    "sharpe_daily": 0.95756
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 30,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -2.246718,
+    "funding": -4.291987,
+    "gross": 16.574836,
+    "maxdd": 82.476013,
+    "net": 10.036132,
+    "sharpe": 0.237001,
+    "sharpe_daily": 0.231185
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -3.07602,
+    "funding": -3.181019,
+    "gross": 42.129203,
+    "maxdd": 36.452157,
+    "net": 35.872164,
+    "sharpe": 0.854786,
+    "sharpe_daily": 0.867693
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "factor",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -4.4602,
+    "funding": 6.762048,
+    "gross": -0.712569,
+    "maxdd": 110.094134,
+    "net": 1.589279,
+    "sharpe": 0.044821,
+    "sharpe_daily": 0.041916
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": null,
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  },
+  {
+   "metrics": {
+    "cost": -5.286213,
+    "funding": 7.838913,
+    "gross": 22.886557,
+    "maxdd": 60.186947,
+    "net": 25.439257,
+    "sharpe": 0.671514,
+    "sharpe_daily": 0.662879
+   },
+   "overrides": {
+    "portfolio.exclude_after_rise": {
+     "bars": 18,
+     "pct": 0.4
+    },
+    "portfolio.hedge.instrument": "majors",
+    "universe.max_age_days": 60,
+    "universe.min_age_days": 3
+   },
+   "scope": "all"
+  }
+ ],
+ "deflated_sharpe": {
+  "days": 1472,
+  "dsr": 0.950951,
+  "kurtosis": 10.067,
+  "sharpe_ann": 1.5693,
+  "sharpe_expected_max_ann": 0.7293,
+  "skew": -0.2924,
+  "trials": 24
+ },
+ "dev": true,
+ "exit_code": 1,
+ "family": "abe2f60eec6ea1e7",
+ "governance": {
+  "prior_results": [],
+  "spec_registered": "2026-11-30T15:51:52Z",
+  "spec_registry_line": 0,
+  "vault_releases": []
+ },
+ "pass": {
+  "rule": "all(confirm, net > 0 and sharpe >= 1)",
+  "value": true
+ },
+ "reasons": [
+  "run from uncommitted code (dev): it cannot pass"
+ ],
+ "refits": {},
+ "robustness": {
+  "bootstrap=500,seed=1": [
+   {
+    "metrics": {
+     "net_p05": 6.2215,
+     "net_p50": 58.1779,
+     "share_net_positive": 0.974,
+     "sharpe_p05": 0.1299,
+     "sharpe_p50": 1.2156,
+     "sharpe_p95": 2.3073
+    },
+    "window": "binance_2024_2026"
+   },
+   {
+    "metrics": {
+     "net_p05": 49.0004,
+     "net_p50": 122.313,
+     "share_net_positive": 0.998,
+     "sharpe_p05": 0.7933,
+     "sharpe_p50": 1.98,
+     "sharpe_p95": 3.1173
+    },
+    "window": "hyperliquid_2025_2026"
+   }
+  ],
+  "cost_multiplier=2": [
+   {
+    "metrics": {
+     "alpha": 23.043252,
+     "alpha_t": 1.214812,
+     "bars": 5083,
+     "beta_alt": -0.389424,
+     "beta_btc": 0.37583,
+     "calmar": 0.747767,
+     "cost": -15.297409,
+     "fees": -9.178445,
+     "fund_cov": 0.993621,
+     "funding": -9.362644,
+     "gross": 75.194453,
+     "gross_exposure": 0.956128,
+     "maxdd": 67.580366,
+     "net": 50.5344,
+     "sharpe": 1.048701,
+     "sharpe_daily": 1.057411,
+     "slippage": -6.118964,
+     "sortino": 1.469007,
+     "turn_day": 0.279405,
+     "worst_day": -14.015068,
+     "years": 2.321005
+    },
+    "window": "binance_2024_2026"
+   },
+   {
+    "metrics": {
+     "alpha": 75.502095,
+     "alpha_t": 2.194056,
+     "bars": 3740,
+     "beta_alt": -0.278601,
+     "beta_btc": 0.278845,
+     "calmar": 2.043169,
+     "cost": -8.587259,
+     "fees": -5.152356,
+     "fund_cov": 0.992577,
+     "funding": -6.86774,
+     "gross": 134.534249,
+     "gross_exposure": 0.504278,
+     "maxdd": 58.281652,
+     "net": 119.079249,
+     "sharpe": 1.8472,
+     "sharpe_daily": 1.891596,
+     "slippage": -3.434904,
+     "sortino": 2.599296,
+     "turn_day": 0.156845,
+     "worst_day": -22.515673,
+     "years": 1.707763
+    },
+    "window": "hyperliquid_2025_2026"
+   }
+  ],
+  "delay_bars=1": [
+   {
+    "metrics": {
+     "alpha": 11.521018,
+     "alpha_t": 0.614098,
+     "bars": 5083,
+     "beta_alt": -0.386659,
+     "beta_btc": 0.373091,
+     "calmar": 0.722901,
+     "cost": -7.648704,
+     "fees": -4.589223,
+     "fund_cov": 0.993623,
+     "funding": -9.496947,
+     "gross": 63.290299,
+     "gross_exposure": 0.956325,
+     "maxdd": 63.832564,
+     "net": 46.144647,
+     "sharpe": 0.961704,
+     "sharpe_daily": 0.973836,
+     "slippage": -3.059482,
+     "sortino": 1.340021,
+     "turn_day": 0.279405,
+     "worst_day": -13.689168,
+     "years": 2.321005
+    },
+    "window": "binance_2024_2026"
+   },
+   {
+    "metrics": {
+     "alpha": 56.883805,
+     "alpha_t": 1.607153,
+     "bars": 3740,
+     "beta_alt": -0.26349,
+     "beta_btc": 0.276202,
+     "calmar": 2.026912,
+     "cost": -4.29363,
+     "fees": -2.576178,
+     "fund_cov": 0.992581,
+     "funding": -7.216315,
+     "gross": 112.557093,
+     "gross_exposure": 0.504545,
+     "maxdd": 49.852762,
+     "net": 101.047148,
+     "sharpe": 1.549032,
+     "sharpe_daily": 1.611868,
+     "slippage": -1.717452,
+     "sortino": 2.114844,
+     "turn_day": 0.156845,
+     "worst_day": -22.515673,
+     "years": 1.707763
+    },
+    "window": "hyperliquid_2025_2026"
+   }
+  ]
+ },
+ "run_id": "fc70f7392a95b96f",
+ "schema": "validation-result/1",
+ "selected": {
+  "portfolio.exclude_after_rise": {
+   "bars": 18,
+   "pct": 0.4
+  },
+  "portfolio.hedge.instrument": "factor",
+  "universe.max_age_days": 30,
+  "universe.min_age_days": 1
+ },
+ "spec_id": "4d59113fb28cc90d",
+ "strategy_name": "Listing short (base for the listing study)",
+ "trials": {
+  "campaign": 24,
+  "registry_total": 24,
+  "this_strategy_family": 24
+ },
+ "verdict": "fail",
+ "windows": [
+  {
+   "data": "binance_dev",
+   "from": "2021-06-01 04:00",
+   "groups": [
+    "dev"
+   ],
+   "metrics": {
+    "alpha": 26.049685,
+    "alpha_t": 1.599928,
+    "bars": 6941,
+    "beta_alt": -0.406898,
+    "beta_btc": 0.373116,
+    "calmar": 1.869686,
+    "cost": -3.295408,
+    "fees": -1.977245,
+    "fund_cov": 0.99279,
+    "funding": -5.611864,
+    "gross": 85.709041,
+    "gross_exposure": 0.869183,
+    "maxdd": 41.077352,
+    "net": 76.801769,
+    "sharpe": 1.460118,
+    "sharpe_daily": 1.452525,
+    "slippage": -1.318163,
+    "sortino": 1.998116,
+    "turn_day": 0.12038,
+    "worst_day": -14.000649,
+    "years": 3.169406
+   },
+   "name": "dev",
+   "to": "2024-08-01 00:00"
+  },
+  {
+   "data": "binance_confirm",
+   "from": "2024-08-01 04:00",
+   "groups": [
+    "confirm"
+   ],
+   "metrics": {
+    "alpha": 23.043252,
+    "alpha_t": 1.214812,
+    "bars": 5083,
+    "beta_alt": -0.389424,
+    "beta_btc": 0.37583,
+    "calmar": 0.982819,
+    "cost": -7.648704,
+    "fees": -4.589223,
+    "fund_cov": 0.993621,
+    "funding": -9.362644,
+    "gross": 75.194453,
+    "gross_exposure": 0.956128,
+    "maxdd": 59.200198,
+    "net": 58.183105,
+    "sharpe": 1.207375,
+    "sharpe_daily": 1.218365,
+    "slippage": -3.059482,
+    "sortino": 1.694813,
+    "turn_day": 0.279405,
+    "worst_day": -13.977568,
+    "years": 2.321005
+   },
+   "name": "binance_2024_2026",
+   "to": null
+  },
+  {
+   "data": "hl",
+   "from": "2025-03-12 08:00",
+   "groups": [
+    "confirm"
+   ],
+   "metrics": {
+    "alpha": 75.502095,
+    "alpha_t": 2.194056,
+    "bars": 3740,
+    "beta_alt": -0.278601,
+    "beta_btc": 0.278845,
+    "calmar": 2.190116,
+    "cost": -4.29363,
+    "fees": -2.576178,
+    "fund_cov": 0.992577,
+    "funding": -6.86774,
+    "gross": 134.534249,
+    "gross_exposure": 0.504278,
+    "maxdd": 56.331652,
+    "net": 123.372879,
+    "sharpe": 1.913842,
+    "sharpe_daily": 1.960848,
+    "slippage": -1.717452,
+    "sortino": 2.696785,
+    "turn_day": 0.156845,
+    "worst_day": -22.515673,
+    "years": 1.707763
+   },
+   "name": "hyperliquid_2025_2026",
+   "to": null
+  }
+ ]
+}

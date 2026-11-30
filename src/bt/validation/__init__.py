@@ -184,7 +184,10 @@ def load_scheme(x) -> dict:
     return s
 
 
-def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs", log=None) -> dict:
+def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs", log=None, campaign: str = "default", session=None) -> dict:
+    """campaign: trials are also counted across every strategy validated under this name (default: one campaign per
+    runs directory), and the deflated Sharpe uses the larger of the family and campaign counts.
+    session: a Session shared by several validations of the same data (panels and features are built once)."""
     log = log or (lambda m: None)
     base = ST.load(_obj(strategy)); ex = EX.load(_obj(execution)); sch = load_scheme(scheme)
     datas = {k: _obj(v) for k, v in data.items()}
@@ -220,11 +223,13 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     except GV.GovernanceError as e:
         reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "refused", "trial": False, "detail": str(e)})
         return {"run_id": vid, "verdict": "refused", "exit_code": 3, "reasons": [str(e)]}
-    sess = Session(store, datas, log); refit = sch.get("refit")
+    if session is not None and session.datas != datas:
+        raise ValueError("a shared session must use the same data specs")
+    sess = session or Session(store, datas, log); refit = sch.get("refit")
     wres, cand_out, selected = {}, [], {}
 
     def record(s, exs, ws, ms, trial, kind, family=None):
-        reg.append({"run_id": vid, "family": family or fam, "config": R.config_id(s, exs), "kind": kind, "status": "ok", "trial": trial,
+        reg.append({"run_id": vid, "family": family or fam, "config": R.config_id(s, exs), "kind": kind, "status": "ok", "trial": trial, "campaign": campaign,
                     "dev": code["dev"], "sharpe_daily": ms.get("sharpe_daily"), "net": ms.get("net"), "strategy": s.get("name"),
                     "windows": [{"venue": w["venue"], "t0": w["t0"], "t1": w["t1"]} for w in ws]})
 
@@ -299,16 +304,19 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
                 da[(w["name"], d)] = v
         env["baseline"] = grp; env["vs_baseline"] = stats.paired(da, db)
         base_out = {"windows": [{"window": w["name"], "metrics": m} for w, m in zip(prim, grp)], "vs_baseline": env["vs_baseline"]}
-    # ---- pass rule, deflated Sharpe, verdict
+    # ---- deflated Sharpe, pass rule, verdict
+    tr = reg.trials_union(fams, campaign)
+    pooled = np.concatenate([daily(wres[w["name"]]["bars"]).to_numpy() for w in prim]) if prim else np.array([])
+    n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1)
+    sh = reg.campaign_sharpes(campaign) if (tr["campaign"] or 0) > (tr["this_strategy_family"] or 0) else [x for f in sorted(fams) for x in reg.family_sharpes(f)]
+    dsr = stats.deflated_sharpe(pooled, n_tr, [x / np.sqrt(365) for x in sh])
+    env["scalars"] = {"dsr": dsr.get("dsr"), "trials": float(n_tr)}
     pass_value = None
     if not reasons:
         try:
             pass_value = bool(rules.evaluate(rules.parse(sch["pass"]), env))
         except rules.RuleError as e:
             reasons.append(f"pass rule could not be evaluated: {e}")
-    tr = reg.trials_union(fams)
-    pooled = np.concatenate([daily(wres[w["name"]]["bars"]).to_numpy() for w in prim]) if prim else np.array([])
-    dsr = stats.deflated_sharpe(pooled, tr["this_strategy_family"] or 1, [x / np.sqrt(365) for f in sorted(fams) for x in reg.family_sharpes(f)])
     alarms = sorted({f"{w['name']}: {a}" for w in done for a in wres[w["name"]]["alarms"]})
     if prior:
         verdict = "unfrozen"; reasons.append("the family had results on pass windows before this spec was registered: " +
@@ -322,15 +330,15 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     else:
         verdict = "pass"
     exit_code = {"pass": 0, "fail": 1, "unfrozen": 3}[verdict]
-    result = {"schema": "validation-result/1", "run_id": vid, "spec_id": spec_id, "family": fam, "verdict": verdict, "exit_code": exit_code,
+    result = {"schema": "validation-result/1", "run_id": vid, "spec_id": spec_id, "family": fam, "strategy_name": base.get("name"), "verdict": verdict, "exit_code": exit_code,
               "reasons": reasons, "pass": {"rule": sch["pass"], "value": pass_value}, "selected": selected if per_step else selected.get("all"),
               "candidates": cand_out,
               "windows": [{"name": w["name"], "data": w["data"], "from": w["from"], "to": w["to"], "groups": w["groups"],
                            "metrics": {k: v for k, v in wres[w["name"]]["metrics"].items()}} for w in done],
-              "robustness": rob_out, "baseline": base_out, "deflated_sharpe": dsr, "alarms": alarms, "trials": tr, "dev": code["dev"],
+              "robustness": rob_out, "baseline": base_out, "deflated_sharpe": dsr, "alarms": alarms, "trials": tr, "campaign": campaign, "dev": code["dev"],
               "governance": {"spec_registered": frozen["registered"], "spec_registry_line": frozen["registry_line"], "prior_results": prior, "vault_releases": releases},
               "refits": sess.refits}
-    reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "ok", "trial": False, "verdict": verdict, "dev": code["dev"], "spec_id": spec_id})
+    reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "ok", "trial": False, "verdict": verdict, "dev": code["dev"], "spec_id": spec_id, "campaign": campaign})
     d = reg.run_dir(vid); os.makedirs(os.path.join(d, "ledger"), exist_ok=True)
     manifest = {"schema": "manifest/1", "run_id": vid, "kind": "validate", "inputs": {"strategy": base, "execution": ex, "scheme": sch, "data": datas},
                 "hashes": hashes, "snapshots": snaps, "code": code, "versions": R.versions()}

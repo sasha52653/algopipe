@@ -54,6 +54,11 @@ def by_month(bars: pd.DataFrame) -> pd.Series:
 
 def alarms(metrics: dict, by_instrument: pd.DataFrame, bars: pd.DataFrame, th: dict = ALARMS) -> list[str]:
     out = []
+    ge = bars["gross_exposure"].to_numpy() if "gross_exposure" in bars else np.array([])
+    if len(ge) and not (ge > 0).any():
+        out.append("no positions in the measured window (empty universe or no signal?)")
+    elif len(ge) and (ge == 0).mean() > 0.5:
+        out.append(f"book empty on {(ge == 0).mean():.0%} of the measured bars")
     if metrics.get("sharpe", 0) > th["sharpe_above"]:
         out.append(f"sharpe {metrics['sharpe']} above {th['sharpe_above']}")
     total = float(bars["net"].sum())

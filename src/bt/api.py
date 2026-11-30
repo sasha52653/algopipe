@@ -67,7 +67,7 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
             "factor_ret": cx.get("factor_ret")[rows], "alt_ret": cx.get("alt_ret")[rows]}
 
 
-def run(strategy, data, execution, store: Store, frm: str, to: str | None = None, runs: str | None = "runs", panel=None) -> dict:
+def run(strategy, data, execution, store: Store, frm: str, to: str | None = None, runs: str | None = "runs", panel=None, campaign: str = "default") -> dict:
     """One backtest measured on [frm, to); the book is built from data before frm. Returns {run_id, run_dir, metrics, ...}.
     runs=None runs without recording (tests, acceptance checks); every recorded run is a trial of its family."""
     s, ds, ex = ST.load(_obj(strategy)), _obj(data), EX.load(_obj(execution))
@@ -83,7 +83,7 @@ def run(strategy, data, execution, store: Store, frm: str, to: str | None = None
     inputs = {"strategy": s, "data": ds, "execution": ex, "scheme": None, "window": {"from": frm, "to": to}}
     rid = R.run_id(inputs, man_snap["content_hash"], code["commit"]); fam = R.family_id(s)
     reg = R.Registry(runs)
-    reg.append({"run_id": rid, "family": fam, "config": R.config_id(s, ex), "kind": "run", "status": "ok", "trial": True, "dev": code["dev"],
+    reg.append({"run_id": rid, "family": fam, "config": R.config_id(s, ex), "kind": "run", "status": "ok", "trial": True, "dev": code["dev"], "campaign": campaign,
                 "net": met.get("net"), "sharpe": met.get("sharpe"), "sharpe_daily": met.get("sharpe_daily"), "strategy": s.get("name"),
                 "windows": [{"venue": window["venue"], "t0": window["t0"], "t1": window["t1"]}]})
     tr = reg.trials(fam)

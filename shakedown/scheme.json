@@ -1,0 +1,44 @@
+{
+ "schema": "validation/1",
+ "name": "new ideas: develop on Binance 2021-24, confirm on Binance 2024-26 and HL",
+ "split": {
+  "type": "dev_confirm",
+  "dev": {
+   "data": "binance_dev",
+   "from": "2021-06-04 00:00",
+   "to": "2024-08-01 00:00"
+  },
+  "confirm": [
+   {
+    "name": "binance_2024_2026",
+    "data": "binance_confirm",
+    "from": "2024-08-04 00:00"
+   },
+   {
+    "name": "hyperliquid_2025_2026",
+    "data": "hl",
+    "from": "2025-03-15 04:00",
+    "overrides": {
+     "universe": {
+      "venue": "hyperliquid",
+      "kind": "perp",
+      "min_adv_usd": 1000000.0,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 7,
+      "exclude": [
+       "hl:perp:BTC"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "robustness": [
+  {
+   "delay_bars": 1
+  }
+ ],
+ "pass": "dev.net > 0 and all(confirm, net > 0 and sharpe >= 1) and robust(delay_bars=1).net > 0"
+}

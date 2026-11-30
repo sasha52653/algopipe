@@ -118,7 +118,7 @@ def prior_results(registry_lines: list[dict], family: str, before_line: int, win
     hits = []
     for w in windows:
         for i, r in enumerate(registry_lines[:before_line]):
-            if r.get("family") != family or r.get("status") not in ("ok", None):
+            if r.get("family") != family or r.get("status") not in ("ok", None) or r.get("kind") == "prior_trial":
                 continue
             if any(x.get("venue") == w["venue"] and _overlap(w["t0"], w["t1"], x["t0"], x["t1"]) for x in r.get("windows", [])):
                 hits.append({"window": w.get("name"), "registry_line": i, "run_id": r.get("run_id")}); break

@@ -142,7 +142,12 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
     if "funding" in tables:
         its = [i for i in items if i["kind"] != "spot"]
         last = store.last_times(SOURCE, "funding", None, lookback=6)
-        start = lambda i: since_ns if since_ns is not None else last.get(i["instrument"], now_ns - 30 * 86400 * 10**9) + 1
+        if since_ns is not None:                               # a backfill resumes: instruments already filled back to `since` continue from their last payment
+            first = store.first_times(SOURCE, "funding", None)
+            done = {k for k, v in first.items() if v <= since_ns + 2 * 86400 * 10**9 and k in last}
+            start = lambda i: last[i["instrument"]] + 1 if i["instrument"] in done else since_ns
+        else:
+            start = lambda i: last.get(i["instrument"], now_ns - 30 * 86400 * 10**9) + 1
         res["funding"] = _collect(its, lambda i: funding(i["coin"], start(i), now_ns, pause), lambda d: store.write(SOURCE, "funding", None, d), "funding", pause, log)
     if "book_snapshots" in tables:
         res["book_snapshots"] = _collect(items, lambda i: book(i["coin"], now_ns, instrument=i["instrument"]),

@@ -6,6 +6,7 @@
   G.metric = the mean of the metric over the group; window_name.metric = one window's value
   a bare metric name at the top level = its mean over the primary group (confirm, test, tests, folds or regimes)
   vs_baseline.t, vs_baseline.mean: paired daily difference against the baseline, pooled over the primary group
+  dsr: deflated Sharpe of the primary group at the trial count; trials: that count
   and, or, not, comparisons, + - * /, true, false
 """
 from __future__ import annotations
@@ -173,6 +174,8 @@ def evaluate(tree, env: dict, scope: dict | None = None):
         n = tree[1]
         if scope is not None and n in scope:
             return scope[n]
+        if scope is None and n in env.get("scalars", {}):          # dsr, trials
+            return env["scalars"][n]
         if n in env["groups"]:
             return Group(env["windows"][w] for w in env["groups"][n])
         if n in env["windows"]:

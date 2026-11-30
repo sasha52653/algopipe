@@ -12,7 +12,7 @@ family_id = hash of the strategy with its name and every numeric value blanked: 
 A run from a working tree with uncommitted changes is marked dev (counted as a trial; it can never pass a validation).
 """
 from __future__ import annotations
-import fcntl, json, os, subprocess, sys, time
+import fcntl, json, os, re, subprocess, sys, time
 import pandas as pd, pyarrow as pa, pyarrow.parquet as pq
 from .util import canonical_json, hash_obj
 
@@ -34,9 +34,14 @@ def versions() -> dict:
     return {"python": sys.version.split()[0], "numpy": numpy.__version__, "pandas": pandas.__version__, "pyarrow": pyarrow.__version__}
 
 
-def _blank(o):
+_NUM = re.compile(r"(?<![A-Za-z_0-9.])-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?")
+
+
+def _blank(o, key=None):
+    if isinstance(o, str) and key in ("expr", "when"):
+        return _NUM.sub("#", o)                         # numbers inside formulas are tunable values too
     if isinstance(o, dict):
-        return {k: _blank(v) for k, v in o.items() if k != "name"}
+        return {k: _blank(v, k) for k, v in o.items() if k != "name"}
     if isinstance(o, list):
         return [_blank(v) for v in o]
     if isinstance(o, bool) or not isinstance(o, (int, float)):
@@ -76,15 +81,26 @@ class Registry:
         total = sum(len(v) for v in seen.values())
         return {"this_strategy_family": len(seen.get(family, ())) if family else None, "registry_total": total}
 
-    def trials_union(self, families) -> dict:
-        """Distinct configurations tried across several family ids (a validation's family and its candidates' own)."""
-        fs, seen, total = set(families), set(), set()
+    def trials_union(self, families, campaign: str | None = None) -> dict:
+        """Distinct configurations tried: across several family ids (a validation's family and its candidates' own),
+        in the campaign (every family tried under that name: a search over many formulas), and in the registry."""
+        fs, seen, camp, total = set(families), set(), set(), set()
         for r in self.lines():
             if r.get("trial"):
-                total.add((r["family"], r.get("config") or r["run_id"]))
+                c = r.get("config") or r["run_id"]
+                total.add((r["family"], c))
                 if r["family"] in fs:
-                    seen.add(r.get("config") or r["run_id"])
-        return {"this_strategy_family": len(seen), "registry_total": len(total)}
+                    seen.add(c)
+                if campaign is not None and r.get("campaign", "default") == campaign:
+                    camp.add((r["family"], c))
+        return {"this_strategy_family": len(seen), "campaign": len(camp) if campaign is not None else None, "registry_total": len(total)}
+
+    def campaign_sharpes(self, campaign: str) -> list[float]:
+        out = {}
+        for r in self.lines():
+            if r.get("trial") and r.get("campaign", "default") == campaign and r.get("sharpe_daily") is not None:
+                out[(r["family"], r.get("config") or r["run_id"])] = float(r["sharpe_daily"])
+        return list(out.values())
 
     def family_sharpes(self, family: str) -> list[float]:
         """Daily Sharpe of each configuration tried in the family (last value recorded per configuration)."""
@@ -106,6 +122,20 @@ class Registry:
 
     def run_dir(self, rid: str) -> str:
         return os.path.join(self.root, rid)
+
+
+def import_trials(reg: "Registry", count: int, campaign: str, family: str, note: str) -> dict:
+    """Record trials made outside the module (e.g. the research before it existed) so luck adjustments count them.
+    Their Sharpes are unknown: they raise the trial count, not the variance estimate."""
+    if count < 1 or not note.strip():
+        raise ValueError("import-trials needs a positive --count and a --note saying where the trials come from")
+    tag = hash_obj({"campaign": campaign, "family": family, "note": note, "count": count})[:10]
+    if any(r.get("kind") == "prior_trial" and r.get("import_id") == tag for r in reg.lines()):
+        raise ValueError("these trials were already imported")
+    for i in range(count):
+        reg.append({"run_id": None, "family": family, "config": f"prior:{tag}:{i}", "kind": "prior_trial", "status": "prior", "trial": True,
+                    "campaign": campaign, "import_id": tag, "note": note if i == 0 else None})
+    return {"imported": count, "campaign": campaign, "family": family, "import_id": tag, "trials": reg.trials_union({family}, campaign)}
 
 
 def _parquet(df: pd.DataFrame, path: str) -> None:

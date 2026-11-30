@@ -88,7 +88,7 @@ def cmd_run(a) -> dict:
     from . import api, registry as R
     from .util import hash_obj
     try:
-        res = api.run(a.strategy, a.data, a.exec, _store(a), a.frm, a.to, runs=_runs(a))
+        res = api.run(a.strategy, a.data, a.exec, _store(a), a.frm, a.to, runs=_runs(a), campaign=a.campaign)
     except (ValueError, FileNotFoundError, json.JSONDecodeError) as e:
         try:
             raw = json.load(open(a.strategy))
@@ -105,8 +105,30 @@ def cmd_run(a) -> dict:
 
 
 def cmd_report(a) -> dict:
-    from .report import render
-    return render(os.path.join(_runs(a), a.run_id))
+    from .report import render, render_validation
+    d = os.path.join(_runs(a), a.run_id)
+    kind = json.load(open(os.path.join(d, "manifest.json"))).get("kind")
+    return render_validation(d) if kind == "validate" else render(d)
+
+
+def campaign_summary(reg, campaign: str) -> dict:
+    """Every validation in a campaign, with its deflated Sharpe recomputed at the campaign's final trial count
+    (a strategy validated early in a search was judged against fewer trials than it now faces)."""
+    import numpy as np, pandas as pd
+    from .validation import stats, daily
+    tr = reg.trials_union(set(), campaign); n = tr["campaign"] or 1
+    sh = [x / np.sqrt(365) for x in reg.campaign_sharpes(campaign)]
+    rows = []
+    for r in reg.lines():
+        if r.get("kind") != "validate" or r.get("campaign", "default") != campaign or r.get("status") != "ok":
+            continue
+        d = reg.run_dir(r["run_id"]); res = json.load(open(os.path.join(d, "result.json")))
+        prim = [w["name"] for w in res["windows"] if any(g in w["groups"] for g in ("confirm", "test", "tests", "folds", "regimes"))]
+        x = np.concatenate([daily(pd.read_parquet(os.path.join(d, "ledger", f"{w.replace(':', '_')}.parquet"))).to_numpy() for w in prim]) if prim else np.array([])
+        name = res.get("strategy_name") or json.load(open(os.path.join(d, "manifest.json")))["inputs"]["strategy"].get("name")
+        rows.append({"run_id": r["run_id"], "strategy": name, "verdict": res["verdict"], "dsr_at_validation": res["deflated_sharpe"].get("dsr"),
+                     "trials_at_validation": res["deflated_sharpe"].get("trials"), "dsr_now": stats.deflated_sharpe(x, n, sh).get("dsr")})
+    return {"campaign": campaign, "trials": tr, "validations": rows}
 
 
 def cmd_registry(a) -> dict:
@@ -119,7 +141,14 @@ def cmd_registry(a) -> dict:
         d = reg.run_dir(a.run_id)
         return {"result": json.load(open(os.path.join(d, "result.json"))), "manifest": json.load(open(os.path.join(d, "manifest.json")))}
     if a.action == "trials":
+        if a.campaign:
+            return reg.trials_union({a.run_id} if a.run_id else set(), a.campaign)
         return reg.trials(a.run_id)
+    if a.action == "import-trials":
+        fam = R.family_id(json.load(open(a.strategy))) if a.strategy else "prior"
+        return R.import_trials(reg, a.count, a.campaign or "default", fam, a.note or "")
+    if a.action == "campaign":
+        return campaign_summary(reg, a.campaign or "default")
     raise ValueError(a.action)
 
 
@@ -135,19 +164,41 @@ def cmd_scores(a) -> dict:
     return {"scores_id": h, "rows": len(df), "instruments": int(df["instrument"].nunique())}
 
 
-def cmd_validate(a) -> dict:
-    from .validation import validate
-    data = {}
-    for d in a.data:
-        if "=" not in d:
-            raise ValueError(f"--data takes key=spec.json, got {d!r}")
-        k, v = d.split("=", 1); data[k] = v
-    res = validate(a.strategy, data, a.exec, a.scheme, _store(a), runs=_runs(a), log=_log)
-    keep = ("run_id", "spec_id", "verdict", "exit_code", "reasons", "pass", "selected", "windows", "robustness", "baseline", "deflated_sharpe", "alarms", "trials", "governance", "run_dir")
+def _short(res: dict) -> dict:
+    keep = ("run_id", "spec_id", "verdict", "exit_code", "reasons", "pass", "selected", "windows", "robustness", "baseline", "deflated_sharpe", "alarms",
+            "trials", "campaign", "governance", "run_dir", "strategy_file")
     out = {k: res.get(k) for k in keep if k in res}
     for w in out.get("windows", []):
         w["metrics"] = {k: w["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "worst_day", "gross", "cost", "funding")}
     return out
+
+
+def cmd_validate(a) -> dict:
+    """One strategy: its result, exit code = verdict. Several strategies (a batch, e.g. from a proposer): panels and
+    features are built once; one result per strategy; exit 0 when every strategy was evaluated (verdicts are inside),
+    2 when any file was invalid input."""
+    from .validation import validate, Session
+    data = {}
+    for d in a.data:
+        if "=" not in d:
+            raise ValueError(f"--data takes key=spec.json, got {d!r}")
+        k, v = d.split("=", 1); data[k] = json.load(open(v))
+    st = _store(a)
+    files = []
+    for f in a.strategy:
+        files += sorted(os.path.join(f, x) for x in os.listdir(f) if x.endswith(".json")) if os.path.isdir(f) else [f]
+    if len(files) == 1:
+        res = validate(files[0], data, a.exec, a.scheme, st, runs=_runs(a), log=_log, campaign=a.campaign)
+        return _short(res)
+    sess = Session(st, data, _log); out, invalid = [], 0
+    for f in files:
+        try:
+            r = _short(validate(f, data, a.exec, a.scheme, st, runs=_runs(a), log=_log, campaign=a.campaign, session=sess))
+        except (ValueError, KeyError, FileNotFoundError, json.JSONDecodeError, jsonschema.ValidationError) as e:
+            r = {"verdict": "invalid", "exit_code": 2, "reasons": [str(e)]}; invalid += 1
+        r["strategy_file"] = f; out.append(r)
+    return {"batch": len(files), "passed": [r["strategy_file"] for r in out if r.get("verdict") == "pass"], "results": out,
+            "exit_code": 2 if invalid else 0}
 
 
 def cmd_vault(a) -> dict:
@@ -183,16 +234,20 @@ def main(argv=None) -> int:
     r.add_argument("strategy"); r.add_argument("--data", required=True); r.add_argument("--exec", required=True)
     r.add_argument("--from", dest="frm", required=True); r.add_argument("--to", default=None)
     r.add_argument("--runs", default=None, help="runs directory (default: $BT_RUNS or ./runs)"); r.add_argument("--report", action="store_true")
+    r.add_argument("--campaign", default="default")
     rp = sub.add_parser("report"); rp.add_argument("run_id"); rp.add_argument("--runs", default=None)
-    rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials"]); rg.add_argument("run_id", nargs="?")
-    rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20)
+    rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials", "import-trials", "campaign"]); rg.add_argument("run_id", nargs="?")
+    rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20); rg.add_argument("--campaign")
+    rg.add_argument("--count", type=int); rg.add_argument("--strategy"); rg.add_argument("--note")
     sc = sub.add_parser("scores", help="import external predictions"); sc.add_argument("action", choices=["import"]); sc.add_argument("file")
     sc.add_argument("--prefix", default="", help="prepended to symbols in an .npz (e.g. hl:perp:)"); sc.add_argument("--column", default="pred")
     md = sub.add_parser("model", help="store LightGBM boosters as one model bundle"); md.add_argument("action", choices=["import"])
     md.add_argument("files", nargs="+"); md.add_argument("--features", default="portable64", help="feature set name, or a JSON file of [name, feature, params] columns")
     md.add_argument("--note"); md.add_argument("--trained-through", help="last label time the training saw (in-sample alarm)")
     va = sub.add_parser("validate", help="full validation of one strategy under one scheme")
-    va.add_argument("strategy"); va.add_argument("--data", action="append", required=True, help="key=spec.json, once per data key the scheme uses")
+    va.add_argument("strategy", nargs="+", help="strategy files or directories of them (a batch shares panels and features)")
+    va.add_argument("--data", action="append", required=True, help="key=spec.json, once per data key the scheme uses")
+    va.add_argument("--campaign", default="default", help="trials are counted across all strategies validated under this name")
     va.add_argument("--exec", required=True); va.add_argument("--scheme", required=True); va.add_argument("--runs", default=None)
     vt = sub.add_parser("vault", help="holdout windows"); vt.add_argument("action", choices=["reserve", "release", "list"]); vt.add_argument("id", nargs="?")
     vt.add_argument("--venue"); vt.add_argument("--from", dest="frm"); vt.add_argument("--to"); vt.add_argument("--note"); vt.add_argument("--runs", default=None)

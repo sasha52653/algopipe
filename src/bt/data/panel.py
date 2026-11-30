@@ -66,14 +66,21 @@ def _months(t0: int, t1: int) -> set:
     return set(pd.period_range(pd.Timestamp(t0, unit="ns"), pd.Timestamp(t1, unit="ns"), freq="M").strftime("%Y-%m"))
 
 
-def _wide(df: pd.DataFrame, col: str, times: np.ndarray, insts: list) -> np.ndarray:
-    out = np.full((len(times), len(insts)), np.nan)
-    ti = np.searchsorted(times, df["time"].to_numpy())
-    ok = (ti < len(times))
-    ok[ok] &= times[ti[ok]] == df["time"].to_numpy()[ok]
-    ii = pd.Categorical(df["instrument"], categories=insts).codes
+def _index(df: pd.DataFrame, times: np.ndarray, insts: list):
+    """(row, column, keep) positions of each long-table row in the wide grid; computed once per table."""
+    t = df["time"].to_numpy()
+    ti = np.searchsorted(times, t)
+    ok = ti < len(times)
+    ok[ok] &= times[ti[ok]] == t[ok]
+    ii = pd.Categorical(np.asarray(df["instrument"], dtype=object), categories=insts).codes
     ok &= ii >= 0
-    out[ti[ok], ii[ok]] = df[col].to_numpy()[ok]
+    return ti[ok], ii[ok], ok
+
+
+def _wide(df: pd.DataFrame, col: str, times: np.ndarray, insts: list, idx=None) -> np.ndarray:
+    ti, ii, ok = idx if idx is not None else _index(df, times, insts)
+    out = np.full((len(times), len(insts)), np.nan)
+    out[ti, ii] = df[col].to_numpy()[ok]
     return out
 
 
@@ -99,17 +106,22 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
     out = np.full((len(times), len(insts)), np.nan)
     if not len(df):
         return out
-    codes = pd.Categorical(df["instrument"], categories=insts).codes
+    codes = pd.Categorical(np.asarray(df["instrument"], dtype=object), categories=insts).codes
     t = df["time"].to_numpy(); r = df["rate"].to_numpy()
     q = ROUND_NS[round_to]
     if q:
         t = (t + q // 2) // q * q
-    for j in np.unique(codes[codes >= 0]):
-        m = codes == j
-        b = np.searchsorted(times, t[m], side="left")              # bar whose close is at or after the settlement
-        ok = (b < len(times)) & (t[m] > times[0] - bar_ns) & np.isfinite(r[m])
+    order = np.argsort(codes, kind="stable"); cs = codes[order]
+    starts = np.searchsorted(cs, np.arange(len(insts))); ends = np.searchsorted(cs, np.arange(len(insts)), side="right")
+    for j in range(len(insts)):
+        if ends[j] == starts[j]:
+            continue
+        sel = order[starts[j]:ends[j]]                              # rows of instrument j, in their original order
+        tj, rj = t[sel], r[sel]
+        b = np.searchsorted(times, tj, side="left")                 # bar whose close is at or after the settlement
+        ok = (b < len(times)) & (tj > times[0] - bar_ns) & np.isfinite(rj)
         if ok.any():
-            agg = np.bincount(b[ok], weights=r[m][ok], minlength=len(times))
+            agg = np.bincount(b[ok], weights=rj[ok], minlength=len(times))
             lo, hi = b[ok].min(), b[ok].max()
             out[lo:hi + 1, j] = agg[lo:hi + 1]
     return out
@@ -198,7 +210,8 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
         df = df[df["instrument"].isin(spec["instruments"])]
     insts = sorted(df["instrument"].unique().tolist())
     f32 = spec.get("precision", "float64") == "float32"
-    raw = {k: _wide(df, k, times, insts) for k in PRICE + FLOW}
+    ix = _index(df, times, insts)
+    raw = {k: _wide(df, k, times, insts, ix) for k in PRICE + FLOW}
     if f32:
         raw = {k: v.astype(np.float32).astype(np.float64) for k, v in raw.items()}
     fields = _fill_bars(raw)
@@ -222,7 +235,8 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
         if bt_ in etables or "bars" in etables:
             ed, _ = _read(store, man, esrc, bt_, bar, months, verify, instruments=partners or ["-"])
             ed = ed[ed["instrument"].isin(partners) & (ed["time"] >= t0) & (ed["time"] <= t1)] if len(ed) else ed
-            eraw = {k: _wide(ed, k, times, partners) if len(ed) else np.full((len(times), len(partners)), np.nan) for k in PRICE + FLOW}
+            eix = _index(ed, times, partners) if len(ed) else None
+            eraw = {k: _wide(ed, k, times, partners, eix) if len(ed) else np.full((len(times), len(partners)), np.nan) for k in PRICE + FLOW}
             if f32:
                 eraw = {k: v.astype(np.float32).astype(np.float64) for k, v in eraw.items()}
             col = {p: j for j, p in enumerate(partners)}

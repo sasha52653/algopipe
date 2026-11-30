@@ -11,7 +11,8 @@ Z = NormalDist()
 def deflated_sharpe(daily: np.ndarray, n_trials: int, trial_sharpes_daily: list[float] | None = None) -> dict:
     """Probability that the true Sharpe exceeds the best one expected from n_trials attempts by luck alone
     (Bailey and Lopez de Prado, 2014). daily: daily returns. trial_sharpes_daily: per-day Sharpe of each trial in the
-    family, for the variance of Sharpe across trials; with fewer than two, the estimate's own variance is used."""
+    family, for the variance of Sharpe across trials; with fewer than two known, the null variance 1/T is used (what
+    the research used for its trial counts of 10, 100 and 450)."""
     x = np.asarray(daily, float); x = x[np.isfinite(x)]; T = len(x)
     if T < 10 or x.std() == 0:
         return {"dsr": None, "trials": n_trials}
@@ -21,7 +22,7 @@ def deflated_sharpe(daily: np.ndarray, n_trials: int, trial_sharpes_daily: list[
     if trial_sharpes_daily is not None and len(trial_sharpes_daily) >= 2:
         v = float(np.var(trial_sharpes_daily, ddof=1))
     else:
-        v = (1 + 0.5 * sr ** 2) / T
+        v = 1.0 / T
     n = max(int(n_trials), 1)
     sr0 = 0.0 if n == 1 else math.sqrt(v) * ((1 - EULER) * Z.inv_cdf(1 - 1 / n) + EULER * Z.inv_cdf(1 - 1 / (n * math.e)))
     den = math.sqrt(max(1 - skew * sr + (kurt - 1) / 4 * sr ** 2, 1e-12))

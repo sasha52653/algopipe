@@ -1,0 +1,187 @@
+{
+ "code": {
+  "commit": "aa8778709a9e017d3063b7a017b762025d31c20e",
+  "dev": true
+ },
+ "hashes": {
+  "data": {
+   "binance_confirm": "29998620272ef92abebca52e906a6a8bd2c2e5c59302dcdcbd59baa5867a2282",
+   "binance_dev": "5c312e28412cb2b88156bfdf8d25a8f11929172d5330f0b78856e77526848036",
+   "hl": "828d22fd3b83a254d340984d4b279fe40a9ac9738f5d1ef3f0b377630debf632"
+  },
+  "execution": "6a0ba83b3a43d9440428d8676fbbddd65623a73b065339b4cc028801eb53f1eb",
+  "scheme": "e2b40ee13d30f9443a7faa9ee82341ca61ba537c6cd6822dd44996543938359e",
+  "strategy": "bfb3a959760dc6f2695c2613a72d45ba80f1920edba8760192a6bae6a2334f34"
+ },
+ "inputs": {
+  "data": {
+   "binance_confirm": {
+    "bar": "4h",
+    "factor": "binance:perp:BTCUSDT",
+    "from": "2024-06-17 00:00",
+    "schema": "data/1",
+    "snapshot": "research-2026-11-30",
+    "tables": [
+     "bars",
+     "funding"
+    ],
+    "to": "2026-11-26 04:00",
+    "venue": "binance"
+   },
+   "binance_dev": {
+    "bar": "4h",
+    "factor": "binance:perp:BTCUSDT",
+    "from": "2021-04-17 00:00",
+    "schema": "data/1",
+    "snapshot": "research-2026-11-30",
+    "tables": [
+     "bars",
+     "funding"
+    ],
+    "to": "2024-08-06 00:00",
+    "venue": "binance"
+   },
+   "hl": {
+    "bar": "4h",
+    "extra": [
+     {
+      "as": "bn",
+      "join": "asset",
+      "kind": "perp",
+      "tables": [
+       "bars"
+      ],
+      "venue": "binance"
+     }
+    ],
+    "factor": "hl:perp:BTC",
+    "flow_from": "bn",
+    "from": "2024-08-14 08:00",
+    "schema": "data/1",
+    "snapshot": "research-2026-11-30",
+    "tables": [
+     "bars",
+     "funding"
+    ],
+    "to": "2026-11-25 12:00",
+    "venue": "hyperliquid"
+   }
+  },
+  "execution": {
+   "fees": {
+    "default": {
+     "maker_bps": 1.5,
+     "taker_bps": 4.5
+    }
+   },
+   "fill": {
+    "delay_bars": 0,
+    "slippage_bps": 3.0,
+    "type": "taker_flat"
+   },
+   "funding": {
+    "enabled": true
+   },
+   "name": "research",
+   "schema": "execution/1"
+  },
+  "scheme": {
+   "name": "new ideas: develop on Binance 2021-24, confirm on Binance 2024-26 and HL",
+   "pass": "dev.net > 0 and all(confirm, net > 0 and sharpe >= 1) and robust(delay_bars=1).net > 0",
+   "robustness": [
+    {
+     "delay_bars": 1
+    }
+   ],
+   "schema": "validation/1",
+   "split": {
+    "confirm": [
+     {
+      "data": "binance_confirm",
+      "from": "2024-08-04 00:00",
+      "name": "binance_2024_2026"
+     },
+     {
+      "data": "hl",
+      "from": "2025-03-15 04:00",
+      "name": "hyperliquid_2025_2026",
+      "overrides": {
+       "universe": {
+        "active_days": 7,
+        "adv_days": 7,
+        "exclude": [
+         "hl:perp:BTC"
+        ],
+        "kind": "perp",
+        "min_active_share": 0.95,
+        "min_adv_usd": 1000000.0,
+        "min_history_days": 30,
+        "venue": "hyperliquid"
+       }
+      }
+     }
+    ],
+    "dev": {
+     "data": "binance_dev",
+     "from": "2021-06-04 00:00",
+     "to": "2024-08-01 00:00"
+    },
+    "type": "dev_confirm"
+   }
+  },
+  "strategy": {
+   "bar": "4h",
+   "name": "trend_minus_funding",
+   "portfolio": {
+    "gross": 1.0,
+    "hold_bars": 18,
+    "min_names": 15,
+    "n_long": 5,
+    "n_short": 5,
+    "type": "top_bottom",
+    "weight": "equal"
+   },
+   "schema": "strategy/1",
+   "signal": {
+    "expr": "rank(mom(bars=42)) - rank(funding_ann(bars=42))",
+    "post": [
+     {
+      "by": "vol_bucket",
+      "op": "demean_within",
+      "params": {
+       "n": 5
+      }
+     }
+    ],
+    "type": "expression"
+   },
+   "universe": {
+    "active_days": 30,
+    "adv_days": 7,
+    "exclude": [
+     "binance:perp:BTCUSDT"
+    ],
+    "kind": "perp",
+    "min_active_share": 0.95,
+    "min_adv_usd": 1000000.0,
+    "min_history_days": 30,
+    "top_n_by_adv": 100,
+    "venue": "binance"
+   }
+  }
+ },
+ "kind": "validate",
+ "run_id": "52679a01f823e314",
+ "schema": "manifest/1",
+ "snapshots": {
+  "binance_confirm": "aee4c27836ff842fbc2549532f0d3c36f4251918078f552f91544cfac628bfc4",
+  "binance_dev": "aee4c27836ff842fbc2549532f0d3c36f4251918078f552f91544cfac628bfc4",
+  "hl": "aee4c27836ff842fbc2549532f0d3c36f4251918078f552f91544cfac628bfc4"
+ },
+ "versions": {
+  "numpy": "2.5.3",
+  "pandas": "3.0.5",
+  "pyarrow": "26.0.1",
+  "python": "3.13.18"
+ }
+}

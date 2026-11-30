@@ -1,0 +1,40 @@
+{
+ "schema": "strategy/1",
+ "name": "trend_7d",
+ "bar": "4h",
+ "universe": {
+  "venue": "binance",
+  "kind": "perp",
+  "min_adv_usd": 1000000.0,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 30,
+  "top_n_by_adv": 100,
+  "exclude": [
+   "binance:perp:BTCUSDT"
+  ]
+ },
+ "signal": {
+  "type": "expression",
+  "expr": "mom(bars=42)",
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "top_bottom",
+  "n_long": 5,
+  "n_short": 5,
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 18,
+  "min_names": 15
+ }
+}

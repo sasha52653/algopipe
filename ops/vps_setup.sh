@@ -15,11 +15,14 @@ python3 -m venv "$REPO/.venv"
   || { echo "WARNING: pinned versions not installable here, installing unpinned"; "$REPO/.venv/bin/pip" install -q -e "$REPO"; }
 BT_STORE="$STORE" "$REPO/.venv/bin/bt" data status >/dev/null     # fails here, not at 3am, if the install is broken
 mkdir -p "$STORE/logs"
-# every job waits for the lock (up to 50 min), so jobs queue up; they never run at the same time and never skip silently
+# two locks: funding (which a full-history backfill can hold for hours) and everything else. Jobs wait for their lock
+# (up to 50 min) and queue up; no two jobs ever write the same table at once.
 BT="BT_STORE=$STORE flock -w 3000 $STORE/.sync.lock $REPO/.venv/bin/bt data sync --source hyperliquid_api"
+BF="BT_STORE=$STORE flock -w 3000 $STORE/.funding.lock $REPO/.venv/bin/bt data sync --source hyperliquid_api"
 CRON=$(cat <<CRONEOF
 # >>> algopipe collector >>>
-7 * * * *    $BT --tables asset_ctx,bars,funding --bar 1h >> $STORE/logs/sync_1h.log 2>&1
+7 * * * *    $BT --tables asset_ctx,bars --bar 1h >> $STORE/logs/sync_1h.log 2>&1
+12 * * * *   $BF --tables funding >> $STORE/logs/sync_funding.log 2>&1
 22 */4 * * * $BT --tables bars,book_snapshots --bar 4h >> $STORE/logs/sync_4h.log 2>&1
 37 */6 * * * $BT --tables bars --bar 1m >> $STORE/logs/sync_1m.log 2>&1
 52 0 * * *   $BT --tables instruments >> $STORE/logs/sync_meta.log 2>&1
@@ -29,10 +32,13 @@ CRONEOF
 )
 ( crontab -l 2>/dev/null | sed '/# >>> algopipe collector >>>/,/# <<< algopipe collector <<</d'; echo "$CRON" ) | crontab -
 echo "store: $STORE"; echo "cron installed:"; crontab -l | sed -n '/algopipe collector >>>/,/algopipe collector <<</p'
-# first fill, in the background and under the same lock: minute bars first (they expire soonest), then the rest,
-# then the full funding history (a few hours)
-S="BT_STORE=$STORE flock -w 3000 $STORE/.sync.lock $REPO/.venv/bin/bt data sync --source hyperliquid_api"
-nohup bash -c "$S --tables instruments,asset_ctx,bars --bar 1m; $S --tables bars --bar 1h; $S --tables bars,book_snapshots --bar 4h; $S --tables funding --since 2023-05-01" \
-  >> "$STORE/logs/first_fill.log" 2>&1 &
-echo "first fill started in the background: tail -f $STORE/logs/first_fill.log"
+# first fill, in the background: minute bars first (they expire soonest), then the rest; the full funding history
+# (a few hours; resumes where it stopped if interrupted) runs beside it under the funding lock
+if [ "${SKIP_FIRST_FILL:-0}" != "1" ]; then
+  S="BT_STORE=$STORE flock -w 3000 $STORE/.sync.lock $REPO/.venv/bin/bt data sync --source hyperliquid_api"
+  F="BT_STORE=$STORE flock -w 3000 $STORE/.funding.lock $REPO/.venv/bin/bt data sync --source hyperliquid_api"
+  nohup bash -c "$S --tables instruments,asset_ctx,bars --bar 1m; $S --tables bars --bar 1h; $S --tables bars,book_snapshots --bar 4h" >> "$STORE/logs/first_fill.log" 2>&1 &
+  nohup bash -c "$F --tables funding --since 2023-05-01" >> "$STORE/logs/funding_backfill.log" 2>&1 &
+  echo "first fill started in the background: tail -f $STORE/logs/first_fill.log $STORE/logs/funding_backfill.log"
+fi
 echo "check any time:  BT_STORE=$STORE $REPO/.venv/bin/bt data status"

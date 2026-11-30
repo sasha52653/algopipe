@@ -156,3 +156,62 @@ def render(run_dir: str) -> dict:
     with open(p, "w") as f:
         f.write(page)
     return {"report": p, "files": sorted(os.listdir(out))}
+
+
+def _fmt(v, nd=2):
+    return "" if v is None else (f"{v:+.{nd}f}" if isinstance(v, (int, float)) else str(v))
+
+
+def render_validation(run_dir: str) -> dict:
+    """report.html for a validation: verdict and reasons, pass rule, windows, cumulative net per window, the search,
+    robustness variants, baseline, deflated Sharpe and governance."""
+    res = json.load(open(os.path.join(run_dir, "result.json"))); man = json.load(open(os.path.join(run_dir, "manifest.json")))
+    out = os.path.join(run_dir, "report"); os.makedirs(out, exist_ok=True)
+    name = res.get("strategy_name") or man["inputs"]["strategy"].get("name", "strategy")
+    cols = [("net", "Net %/yr"), ("sharpe", "Sharpe"), ("maxdd", "Max DD %"), ("worst_day", "Worst day %"), ("gross", "Gross"), ("cost", "Costs"), ("funding", "Funding")]
+    wrows = "".join("<tr><td>" + html.escape(w["name"]) + "</td><td>" + html.escape(", ".join(g for g in w["groups"] if not g.startswith("step_"))) + "</td><td>"
+                    + html.escape(w["from"][:10]) + "</td>" + "".join(f"<td>{_fmt(w['metrics'].get(k))}</td>" for k, _ in cols) + "</tr>" for w in res["windows"])
+    charts = []
+    for w in res["windows"]:
+        p = os.path.join(run_dir, "ledger", f"{w['name'].replace(':', '_')}.parquet")
+        if not os.path.exists(p):
+            continue
+        b = pq.read_table(p).to_pandas()
+        if not len(b):
+            continue
+        day = pd.to_datetime((b["time"].to_numpy() - 1) // DAY_NS * DAY_NS, unit="ns", utc=True).strftime("%Y-%m-%d")
+        eq = b.groupby(day)["net"].sum().cumsum() * 100
+        charts.append(_line_chart(list(eq.index), eq.to_numpy(), "line", f"{w['name']}: cumulative net P&L, % of capital"))
+    cand = sorted(res.get("candidates", []), key=lambda c: -(c["metrics"].get("sharpe") or -1e9))[:15]
+    crows = "".join(f"<tr><td>{html.escape(c['scope'])}</td><td>{html.escape(json.dumps(c['overrides'], sort_keys=True))}</td><td>{_fmt(c['metrics'].get('net'))}</td><td>{_fmt(c['metrics'].get('sharpe'))}</td></tr>" for c in cand)
+    rrows = "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(r['window'])}</td><td>{_fmt(r['metrics'].get('net', r['metrics'].get('net_p50')))}</td><td>{_fmt(r['metrics'].get('sharpe', r['metrics'].get('sharpe_p05')))}</td></tr>"
+                    for k, rs in (res.get("robustness") or {}).items() for r in rs)
+    d = res.get("deflated_sharpe") or {}; g = res.get("governance") or {}
+    reasons = "".join(f"<li>{html.escape(x)}</li>" for x in res.get("reasons", [])) or "<li>none</li>"
+    alarms = "".join(f'<li class="alarm">{html.escape(a)}</li>' for a in res.get("alarms", [])) or "<li>none</li>"
+    base = res.get("baseline")
+    btxt = f"<p>Paired daily difference against the baseline: t = {_fmt(base['vs_baseline'].get('t'))}, mean {_fmt(base['vs_baseline'].get('mean'))} %/yr over {base['vs_baseline'].get('days')} days.</p>" if base else "<p>No baseline in this scheme.</p>"
+    sel = res.get("selected")
+    kp = [("Verdict", res["verdict"]), ("Pass rule", "holds" if res["pass"]["value"] else "does not hold"), ("Deflated Sharpe", _fmt(d.get("dsr"), 3).lstrip("+")),
+          ("Trials counted", str(d.get("trials")))]
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Validation {res['run_id']}</title><style>{CSS}</style></head><body><div class="viz-root"><div class="wrap">
+<h1>{html.escape(name)}</h1>
+<p class="sub">Validation {res['run_id']} · scheme {html.escape(man['inputs']['scheme'].get('name', ''))} · campaign {html.escape(str(res.get('campaign')))}{' · dev run (uncommitted code)' if res.get('dev') else ''}</p>
+<div class="kpis">{''.join(f'<div class="kpi"><b>{html.escape(v)}</b><span>{k}</span></div>' for k, v in kp)}</div>
+<h2>Why</h2><ul>{reasons}</ul>
+<p><code>{html.escape(res['pass']['rule'])}</code></p>
+<h2>Windows</h2><div class="scroll"><table><tr><th>Window</th><th>Group</th><th>From</th>{''.join(f'<th>{h}</th>' for _, h in cols)}</tr>{wrows}</table></div>
+{''.join(charts)}
+<h2>Search</h2><p>Selected: <code>{html.escape(json.dumps(sel, sort_keys=True))}</code></p>
+{'<div class="scroll"><table><tr><th>Scope</th><th>Overrides</th><th>Net</th><th>Sharpe</th></tr>' + crows + '</table></div>' if crows else '<p>No search in this scheme.</p>'}
+<h2>Robustness</h2>{'<div class="scroll"><table><tr><th>Variant</th><th>Window</th><th>Net (median for bootstrap)</th><th>Sharpe (5th pct for bootstrap)</th></tr>' + rrows + '</table></div>' if rrows else '<p>None.</p>'}
+<h2>Baseline</h2>{btxt}
+<h2>Luck adjustment</h2><p>Sharpe {_fmt(d.get('sharpe_ann'))} on {d.get('days')} days; the best of {d.get('trials')} tries would reach {_fmt(d.get('sharpe_expected_max_ann'))} by luck alone; probability the true Sharpe is above that: {_fmt(d.get('dsr'), 3).lstrip('+')}.</p>
+<h2>Governance</h2><p>Spec registered {html.escape(str(g.get('spec_registered')))} (registry line {g.get('spec_registry_line')}); earlier results on pass windows: {len(g.get('prior_results') or [])}; vault releases used: {len(g.get('vault_releases') or [])}.</p>
+<h2>Alarms</h2><ul>{alarms}</ul>
+</div></div><script>{JS}</script></body></html>"""
+    p = os.path.join(out, "report.html")
+    with open(p, "w") as f:
+        f.write(page)
+    return {"report": p}

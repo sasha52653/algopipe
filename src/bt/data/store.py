@@ -119,6 +119,17 @@ class Store:
         tabs = [pq.read_table(p, columns=columns, filters=flt) for p in paths]
         return pa.concat_tables(tabs).to_pandas()
 
+    def first_times(self, source: str, table: str, bar: str | None) -> dict:
+        """Earliest stored time per instrument over all files of a series."""
+        base = os.path.join(self.root, "raw", source, table, bar or "-"); out: dict = {}
+        if not os.path.isdir(base):
+            return out
+        for f in sorted(x for x in os.listdir(base) if x.endswith(".parquet")):
+            t = pq.read_table(os.path.join(base, f), columns=["time", "instrument"]).to_pandas()
+            for k, v in t.groupby("instrument")["time"].min().items():
+                out[k] = min(out.get(k, 2**62), int(v))
+        return out
+
     def last_times(self, source: str, table: str, bar: str | None, lookback: int | None = None) -> dict:
         """Latest stored time per instrument, from the newest `lookback` files (default: 3 months, or 5 days for daily files)."""
         lookback = lookback or (5 if by_day(table, bar) else 3)
