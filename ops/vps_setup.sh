@@ -11,8 +11,8 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3
 python3 -m venv "$REPO/.venv"
 "$REPO/.venv/bin/pip" install -q --upgrade pip
 # pinned versions (the ones the tests ran on); fall back to the open ranges if this Python cannot install them
-"$REPO/.venv/bin/pip" install -q -c "$REPO/ops/constraints.txt" -e "$REPO" \
-  || { echo "WARNING: pinned versions not installable here, installing unpinned"; "$REPO/.venv/bin/pip" install -q -e "$REPO"; }
+"$REPO/.venv/bin/pip" install -q -c "$REPO/ops/constraints.txt" -e "$REPO[models]" \
+  || { echo "WARNING: pinned versions not installable here, installing unpinned"; "$REPO/.venv/bin/pip" install -q -e "$REPO[models]"; }
 BT_STORE="$STORE" "$REPO/.venv/bin/bt" data status >/dev/null     # fails here, not at 3am, if the install is broken
 mkdir -p "$STORE/logs"
 # two locks: funding (which a full-history backfill can hold for hours) and everything else. Jobs wait for their lock
