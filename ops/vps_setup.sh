@@ -13,7 +13,7 @@ python3 -m venv "$REPO/.venv"
 # pinned versions (the ones the tests ran on); fall back to the open ranges if this Python cannot install them
 "$REPO/.venv/bin/pip" install -q -c "$REPO/ops/constraints.txt" -e "$REPO" \
   || { echo "WARNING: pinned versions not installable here, installing unpinned"; "$REPO/.venv/bin/pip" install -q -e "$REPO"; }
-"$REPO/.venv/bin/bt" data status --store "$STORE" >/dev/null     # fails here, not at 3am, if the install is broken
+BT_STORE="$STORE" "$REPO/.venv/bin/bt" data status >/dev/null     # fails here, not at 3am, if the install is broken
 mkdir -p "$STORE/logs"
 # every job waits for the lock (up to 50 min), so jobs queue up; they never run at the same time and never skip silently
 BT="BT_STORE=$STORE flock -w 3000 $STORE/.sync.lock $REPO/.venv/bin/bt data sync --source hyperliquid_api"
