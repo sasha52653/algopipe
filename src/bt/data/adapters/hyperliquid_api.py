@@ -94,7 +94,7 @@ def book(coin: str, now_ns: int, levels: int = 20, instrument: str | None = None
 
 def _collect(items, fetch, write, label: str, pause: float, log) -> dict:
     """fetch(item) -> DataFrame for each item; rows are written every CHUNK items; a failing item is counted, not fatal."""
-    tot = dict(EMPTY, failed=0); parts, errs = [], []
+    tot = dict(EMPTY, failed=0); parts, errs, bad = [], [], []
     def flush():
         if parts:
             r = write(pd.concat(parts, ignore_index=True)); parts.clear()
@@ -104,7 +104,7 @@ def _collect(items, fetch, write, label: str, pause: float, log) -> dict:
             d = fetch(it)
             if d is not None and len(d): parts.append(d)
         except Exception as e:                                      # noqa: BLE001
-            tot["failed"] += 1; errs.append(f"{it['coin']}: {e}")
+            tot["failed"] += 1; errs.append(f"{it['coin']}: {e}"); bad.append(it["instrument"])
         if (k + 1) % CHUNK == 0:
             flush(); log(f"hl {label} {k + 1}/{len(items)} failed {tot['failed']}")
         time.sleep(pause)
@@ -113,6 +113,7 @@ def _collect(items, fetch, write, label: str, pause: float, log) -> dict:
         log(f"hl {label} failures ({len(errs)}): " + " | ".join(errs[:5]))
     if items and tot["failed"] == len(items):
         raise RuntimeError(f"hl {label}: every request failed; first: {errs[0]}")
+    tot["_failed_instruments"] = bad
     return tot
 
 
@@ -142,15 +143,33 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
     if "funding" in tables:
         its = [i for i in items if i["kind"] != "spot"]
         last = store.last_times(SOURCE, "funding", None, lookback=6)
-        if since_ns is not None:                               # a backfill resumes: instruments already filled back to `since` continue from their last payment
-            first = store.first_times(SOURCE, "funding", None)
-            done = {k for k, v in first.items() if v <= since_ns + 2 * 86400 * 10**9 and k in last}
-            start = lambda i: last[i["instrument"]] + 1 if i["instrument"] in done else since_ns
-        else:
+        if since_ns is None:
             start = lambda i: last.get(i["instrument"], now_ns - 30 * 86400 * 10**9) + 1
-        res["funding"] = _collect(its, lambda i: funding(i["coin"], start(i), now_ns, pause), lambda d: store.write(SOURCE, "funding", None, d), "funding", pause, log)
+            res["funding"] = _collect(its, lambda i: funding(i["coin"], start(i), now_ns, pause), lambda d: store.write(SOURCE, "funding", None, d), "funding", pause, log)
+        else:                                                   # backfill: progress kept in a state file, so a restart resumes
+            import json as _json, os as _os
+            sp = _os.path.join(store.root, "state", f"funding_backfill_{since_ns}.json")
+            done = set(_json.load(open(sp))["done"]) if _os.path.exists(sp) else set()
+            todo = [i for i in its if i["instrument"] not in done]
+            tot = dict(EMPTY, failed=0, skipped=len(its) - len(todo))
+            for k in range(0, len(todo), CHUNK):
+                part = todo[k:k + CHUNK]
+                r = _collect(part, lambda i: funding(i["coin"], since_ns, now_ns, pause), lambda d: store.write(SOURCE, "funding", None, d),
+                             f"funding backfill {k + len(part)}/{len(todo)}", pause, log)
+                for kk in tot:
+                    if kk in r:
+                        tot[kk] += r[kk]
+                done |= {i["instrument"] for i in part} - set(r["_failed_instruments"])
+                _os.makedirs(_os.path.dirname(sp), exist_ok=True)
+                with open(sp + ".tmp", "w") as f:
+                    _json.dump({"since_ns": since_ns, "done": sorted(done)}, f)
+                _os.replace(sp + ".tmp", sp)
+            res["funding"] = tot
     if "book_snapshots" in tables:
         res["book_snapshots"] = _collect(items, lambda i: book(i["coin"], now_ns, instrument=i["instrument"]),
                                          lambda d: store.write(SOURCE, "book_snapshots", None, d), "books", pause, log)
+    for v in res.values():
+        if isinstance(v, dict):
+            v.pop("_failed_instruments", None)
     res["http"] = dict(STATS)
     return res

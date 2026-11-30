@@ -76,6 +76,6 @@ def test_funding_backfill_resumes(offline, tmp_path, monkeypatch):
     monkeypatch.setattr(hl, "funding", lambda coin, s, n, pause=0.25: (asked.append((coin, s)), real(coin, s, n, 0))[1])
     hl.sync(st, ["funding"], None, now, coins=["BTC"], kinds=("perp",), since_ns=since, log=lambda m: None)
     assert asked[-1] == ("BTC", since)                                          # nothing stored: from the start
-    hl.sync(st, ["funding"], None, now, coins=["BTC"], kinds=("perp",), since_ns=since, log=lambda m: None)
-    last = st.last_times("hyperliquid_api", "funding", None)["hl:perp:BTC"]
-    assert asked[-1] == ("BTC", last + 1)                                       # already back to `since`: resume after the last payment
+    n = len(asked)
+    r = hl.sync(st, ["funding"], None, now, coins=["BTC"], kinds=("perp",), since_ns=since, log=lambda m: None)
+    assert len(asked) == n and r["funding"]["skipped"] == 1                     # already backfilled: a restart skips it
