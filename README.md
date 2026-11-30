@@ -45,6 +45,17 @@ with `specs/data/hl_4h_joined.json` and `specs/exec/carry.json`).
 Every command prints one JSON object. Exit codes: 0 ok, 1 pass rule failed, 2 invalid input, 3 refused by governance,
 4 internal error. `ops/vps_setup.sh` installs the store and the scheduled Hyperliquid collector on a server.
 
+## Where the data lives
+
+All data is on the VPS (65.109.3.27); RunPod is used only for ML jobs.
+
+- `~/algopipe-store`: the live store filled by the scheduled Hyperliquid collector.
+- `~/algopipe-research/btstore`: the research store (snapshot `research-2026-11-30`, predictions, model bundles) that the
+  acceptance scripts read; `~/algopipe-research/hl` and `hlpaper`: the research workspace they compare against.
+
+To rerun an acceptance there:
+`RESEARCH_DIR=~/algopipe-research/hl PAPER_DIR=~/algopipe-research/hlpaper BT_STORE=~/algopipe-research/btstore python3 scripts/accept_phase5.py`
+
 ## Phase 1 acceptance
 
 `scripts/accept_phase1.py` builds panels from the `research-2026-11-30` snapshot and compares them with the research
