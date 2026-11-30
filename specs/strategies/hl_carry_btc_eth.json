@@ -1,0 +1,5 @@
+{"schema": "strategy/1", "name": "Carry: short HL perp, long Binance spot, BTC and ETH", "bar": "4h",
+ "universe": {"venue": "hyperliquid", "kind": "perp", "include": ["hl:perp:BTC", "hl:perp:ETH"]},
+ "signal": {"type": "none"},
+ "portfolio": {"type": "pair", "join": "spot", "main_side": -1.0, "partner_side": 1.0, "size": 1.0, "hold_bars": 1,
+               "when": "and(sum(dollar_volume, 42, 30) / 7 > 5e6, sum(field('spot.quote_volume'), 42, 30) / 7 > 5e6, notna(field('funding')), notna(field('bn.funding')), notna(field('spot.close')))"}}

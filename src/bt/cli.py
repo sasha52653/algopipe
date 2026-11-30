@@ -135,6 +135,13 @@ def cmd_scores(a) -> dict:
     return {"scores_id": h, "rows": len(df), "instruments": int(df["instrument"].nunique())}
 
 
+def cmd_model(a) -> dict:
+    from . import models
+    feats = {"set": a.features} if not a.features.endswith(".json") else {"columns": json.load(open(a.features))}
+    mid = models.put(_store(a), a.files, feats, a.note or "", a.trained_through)
+    return {"model_id": mid, "boosters": len(a.files), "features": feats}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="bt")
     p.add_argument("--store", default=None, help="store directory (default: $BT_STORE or ./store)")
@@ -156,6 +163,9 @@ def main(argv=None) -> int:
     rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20)
     sc = sub.add_parser("scores", help="import external predictions"); sc.add_argument("action", choices=["import"]); sc.add_argument("file")
     sc.add_argument("--prefix", default="", help="prepended to symbols in an .npz (e.g. hl:perp:)"); sc.add_argument("--column", default="pred")
+    md = sub.add_parser("model", help="store LightGBM boosters as one model bundle"); md.add_argument("action", choices=["import"])
+    md.add_argument("files", nargs="+"); md.add_argument("--features", default="portable64", help="feature set name, or a JSON file of [name, feature, params] columns")
+    md.add_argument("--note"); md.add_argument("--trained-through", help="last label time the training saw (in-sample alarm)")
     a = p.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -168,6 +178,8 @@ def main(argv=None) -> int:
             out = cmd_registry(a)
         elif a.cmd == "scores":
             out = cmd_scores(a)
+        elif a.cmd == "model":
+            out = cmd_model(a)
         else:
             out = cmd_data(a)
         print(json.dumps(out, sort_keys=True, default=str))

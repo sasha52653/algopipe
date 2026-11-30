@@ -1,15 +1,20 @@
-"""Strategy files (schema strategy/1), phase-2 subset: external signal, post steps, top_bottom and bucket_neutral books.
-Phase 3 adds expression, model and plugin signals, the other portfolio types and risk rules."""
+"""Strategy files (schema strategy/1): signal -> post steps -> portfolio -> risk rules -> sub-book weights Wt.
+
+Signals:    expression (formula over features), model (stored LightGBM bundle), external (stored scores), none
+Portfolios: top_bottom, bucket_neutral, basket, pair, fixed_weights
+Risk:       max_weight, max_gross here; stop, vol_target, kill_switch need the event engine (phase 5)
+"""
 from __future__ import annotations
 import json, warnings
 import numpy as np, pandas as pd
 from ..data import scores as SC
 from ..data import universe as U
 from ..features import Context
-from . import portfolio as PF
+from . import portfolio as PF, expr as E
 
-PHASE2_SIGNALS = {"external"}
-PHASE2_BOOKS = {"top_bottom", "bucket_neutral"}
+SIGNALS = {"expression", "model", "external", "none"}
+BOOKS = {"top_bottom", "bucket_neutral", "basket", "pair", "fixed_weights"}
+VECTOR_RISK = {"max_weight", "max_gross"}
 
 
 class InvalidSpec(ValueError):
@@ -20,12 +25,21 @@ def load(path_or_obj) -> dict:
     s = json.load(open(path_or_obj)) if isinstance(path_or_obj, str) else path_or_obj
     from ..schemas import validate
     validate(s, "strategy")
-    if s["signal"]["type"] not in PHASE2_SIGNALS:
-        raise InvalidSpec(f"signal type {s['signal']['type']!r} is not available yet (phase 3)")
-    if s["portfolio"]["type"] not in PHASE2_BOOKS:
-        raise InvalidSpec(f"portfolio type {s['portfolio']['type']!r} is not available yet (phase 3)")
-    if s.get("risk"):
-        raise InvalidSpec("risk rules are not available yet (phase 3 / event engine)")
+    sig, pf = s["signal"]["type"], s["portfolio"]["type"]
+    if sig not in SIGNALS:
+        raise InvalidSpec(f"signal type {sig!r} is not available yet")
+    if pf in ("top_bottom", "bucket_neutral") and sig == "none":
+        raise InvalidSpec(f"portfolio {pf} needs a signal")
+    for r in s.get("risk", []):
+        if r["rule"] not in VECTOR_RISK:
+            raise InvalidSpec(f"risk rule {r['rule']!r} depends on the path of positions; it runs in the event engine (phase 5)")
+    bpd = 6 if s["bar"] == "4h" else {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "1d": 1}[s["bar"]]
+    for f in (s["signal"].get("expr"), s["portfolio"].get("when")):
+        if f:
+            try:
+                E.parse(f, bpd)
+            except E.ExprError as e:
+                raise InvalidSpec(str(e)) from None
     return s
 
 
@@ -58,24 +72,71 @@ def _post_steps(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
         elif op == "clip":
             x = np.clip(x, st["lo"], st["hi"])
         else:
-            raise InvalidSpec(f"unknown post step {op!r}")
+            raise InvalidSpec(f"post step {op!r} is not available yet")
     return x
 
 
 def universe_mask(spec: dict, panel) -> np.ndarray:
+    """Eligible main-venue instruments per bar (partner columns added by a join are never in the universe)."""
     u = {k: v for k, v in spec["universe"].items() if k not in ("venue", "kind")}
-    return U.eligible(panel, u)
+    m = U.eligible(panel, u)
+    if "main" in panel.meta:
+        m = m & panel.meta["main"][None, :]
+    return m
 
 
-def decisions(spec: dict, cx: Context, store) -> np.ndarray:
-    """Wt: weights of the sub-book decided at each bar close (n_times, n_instruments)."""
-    sig = spec["signal"]
-    x = SC.wide(SC.get(store, sig["scores_id"]), cx.panel.times, cx.panel.instruments)
+def signal(spec: dict, cx: Context, store) -> np.ndarray | None:
+    sig = spec["signal"]; t = sig["type"]
+    if t == "none":
+        return None
+    if t == "external":
+        x = SC.wide(SC.get(store, sig["scores_id"]), cx.panel.times, cx.panel.instruments)
+    elif t == "expression":
+        x = np.asarray(E.evaluate(E.parse(sig["expr"], cx.bpd), cx), float)
+        x = np.broadcast_to(x, cx.panel.shape).copy() if x.ndim == 0 else x
+    elif t == "model":
+        from .. import models
+        x = models.predict(store, sig["model_id"], cx)
     x = np.where(cx.universe, x, np.nan)                     # no opinion outside the universe
-    x = _post(x, sig.get("post", []), cx)
+    return _post(x, sig.get("post", []), cx)
+
+
+def decisions(spec: dict, cx: Context, store, full=None) -> np.ndarray:
+    """Wt: weights of the sub-book decided at each bar close, (n_times, n_instruments of `full`).
+    Features, signals and conditions are computed on cx.panel, the main-venue columns; `full` (default cx.panel)
+    may hold partner columns from a join, which only pair books trade."""
+    full = full if full is not None else cx.panel
+    x = signal(spec, cx, store)
     pf = dict(spec["portfolio"]); kind = pf.pop("type")
+    pn = cx.panel
     if kind == "top_bottom":
-        return PF.top_bottom(x, **pf)
-    bk = pf.get("buckets", {"feature": "vol_bucket", "params": {"n": 5}})
-    expo = {"btc": cx.get("beta_btc2"), "alt": cx.get("beta_alt2")}
-    return PF.bucket_neutral(x, cx.get(bk["feature"], **bk.get("params", {})), cx.get("sigma"), expo, **pf)
+        Wt = PF.top_bottom(x, **pf)
+    elif kind == "bucket_neutral":
+        bk = pf.get("buckets", {"feature": "vol_bucket", "params": {"n": 5}})
+        expo = {"btc": cx.get("beta_btc2"), "alt": cx.get("beta_alt2")}
+        Wt = PF.bucket_neutral(x, cx.get(bk["feature"], **bk.get("params", {})), cx.get("sigma"), expo, **pf)
+    elif kind == "basket":
+        mem = cx.universe.copy()
+        if pf.get("when"):
+            mem &= np.asarray(E.evaluate(E.parse(pf["when"], cx.bpd), cx), bool)
+        if x is not None:
+            mem &= np.isfinite(x)
+        from ..data.universe import adv_usd
+        Wt = PF.basket(mem, pn["close"], factor_index=cx.fi, adv=adv_usd(pn, 7), universe=cx.universe, **pf)
+    elif kind == "pair":
+        join = pf["join"]
+        act = cx.universe.copy()
+        if pf.get("when"):
+            act &= np.asarray(E.evaluate(E.parse(pf["when"], cx.bpd), cx), bool)
+        ix = {c: j for j, c in enumerate(full.instruments)}
+        act_full = np.zeros(full.shape, bool); act_full[:, [ix[c] for c in pn.instruments]] = act
+        return PF.apply_risk(PF.pair(act_full, full.meta["joins"][join], full.instruments, pf.get("main_side", -1.0),
+                                     pf.get("partner_side", 1.0), pf.get("size", 1.0), len(spec["universe"].get("include", [])) or None),
+                             spec.get("risk"))
+    elif kind == "fixed_weights":
+        Wt = PF.fixed_weights(pf["weights"], pn.instruments, len(pn.times), np.isfinite(pn["close"]))
+    Wt = PF.apply_risk(Wt, spec.get("risk"))
+    if full is pn:
+        return Wt
+    out = np.zeros(full.shape); out[:, pn.meta["full_index"]] = Wt
+    return out

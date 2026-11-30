@@ -3,7 +3,7 @@
 Strategy research pipeline. The first module is `bt`, a deterministic backtester that runs strategies given as JSON files,
 for both historical tests and paper trading.
 
-Status: phases 1 (data layer) and 2 (core engine) built and accepted on 2026-11-30. Phase 3 (strategy JSON) next.
+Status: phases 1 (data), 2 (core engine) and 3 (strategy JSON) built and accepted on 2026-11-30. Phase 4 (validation) next.
 
 ## Quick start
 
@@ -21,7 +21,14 @@ bt run specs/strategies/hl_top5_modelC.json --data specs/hl_4h.json --exec specs
        --from "2025-03-12 04:00" --report             # one backtest; writes runs/<run_id>/ and a line in runs/registry.jsonl
 bt report <run_id>                                    # runs/<run_id>/report/report.html (+ daily.csv, monthly.csv)
 bt registry list | show <run_id> | trials <family>
+bt model import seed0.txt seed1.txt --features portable64 --trained-through "2026-11-22 08:00"   # -> model_id
 ```
+
+Strategy files (`specs/strategies/`) hold everything a strategy is: universe, signal (a formula, a stored model, stored
+predictions, or none), portfolio (`top_bottom`, `bucket_neutral`, `basket`, `pair`, `fixed_weights`) and risk rules.
+Examples: `hl_top5_modelC.json` (stored predictions), `hl_top5_frozen_modelC.json` (model bundle),
+`hl_reversal_expr.json` (formula), `hl_listing_short.json` (basket), `hl_carry_btc_eth.json` (pair across venues,
+with `specs/data/hl_4h_joined.json` and `specs/exec/carry.json`).
 
 Every command prints one JSON object. Exit codes: 0 ok, 1 pass rule failed, 2 invalid input, 3 refused by governance,
 4 internal error. `ops/vps_setup.sh` installs the store and the scheduled Hyperliquid collector on a server.
@@ -42,6 +49,14 @@ With the module's default of rounding funding settlement times to the minute, Bi
 `tests/` holds golden ledgers on a fixed 12-instrument, 90-day dataset, determinism (rerun and shuffled load), lookahead
 (poison) and truncation tests, and adapter tests on recorded API responses. `scripts/bench_engine.py`: five years of 4h
 bars x 100 instruments in 0.5 s (top-5) and 1.5 s (neutral) after the panel is built; the target is 10 s.
+
+## Phase 3 acceptance
+
+`scripts/accept_phase3.py`, 11/11 checks, all from JSON files only:
+the 64 portable features equal the research features exactly (Binance dev window and Hyperliquid); the frozen model C
+bundle gives the same predictions as the research boosters on 345,027 rows (difference 0); the listing short gives
+76.8 / 58.2 / 123.4 %/yr per bar equal to research; carry BTC / ETH / BTC+ETH gives 9.8 / 8.8 / 9.3 %/yr with funding,
+basis, costs and drawdown equal to hlcarry; the residual reversal written as a formula equals strat4 test 3 per bar.
 
 ## Agreed decisions for version 1
 

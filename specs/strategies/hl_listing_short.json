@@ -1,0 +1,5 @@
+{"schema": "strategy/1", "name": "HL listing short: age 1-30 days, BTC hedge, 40%/3-day guard", "bar": "4h",
+ "universe": {"venue": "hyperliquid", "kind": "perp", "min_age_days": 1, "max_age_days": 30, "min_dollar_volume_24h": 1000000},
+ "signal": {"type": "none"},
+ "portfolio": {"type": "basket", "side": "short", "gross": 0.5, "weight": "equal", "hold_bars": 1,
+               "exclude_after_rise": {"pct": 0.40, "bars": 18}, "hedge": {"instrument": "factor", "ratio": 1.0}}}

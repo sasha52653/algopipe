@@ -1,0 +1,4 @@
+{"schema": "data/1", "snapshot": "research-2026-11-30", "venue": "hyperliquid", "bar": "4h", "tables": ["bars", "funding"],
+ "from": "2024-08-14 08:00", "to": "2026-11-25 12:00", "factor": "hl:perp:BTC", "flow_from": "bn",
+ "extra": [{"venue": "binance", "kind": "perp", "tables": ["bars", "funding"], "join": "asset", "as": "bn"},
+           {"venue": "binance", "kind": "spot", "tables": ["spot"], "join": "asset", "as": "spot", "trade": true}]}

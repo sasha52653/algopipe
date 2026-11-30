@@ -74,8 +74,8 @@ def test_poison_after_cut_changes_nothing_before(gstore, cut_day):
     sid_p = SC.put(gstore, sc)
     pp = _poison(pn, cut, rng)
     for k, (s, e) in MG.strategies(sid).items():
-        a = api.run(s, MG.DATA, MG.EXEC[e], gstore, "2026-03-15 00:00", None, runs=None, panel=pn)
-        b = api.run(dict(s, signal=dict(s["signal"], scores_id=sid_p)), MG.DATA, MG.EXEC[e], gstore, "2026-03-15 00:00", None, runs=None, panel=pp)
+        a = api.run(s, MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None, runs=None, panel=pn)
+        b = api.run(dict(s, signal=dict(s["signal"], scores_id=sid_p)), MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None, runs=None, panel=pp)
         t = pn.times[cut]
         for name in ("bars", "positions", "fills"):
             x, y = frames(a)[name], frames(b)[name]

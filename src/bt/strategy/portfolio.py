@@ -59,3 +59,82 @@ def bucket_neutral(score: np.ndarray, bucket: np.ndarray, sigma: np.ndarray, exp
         w1 = w0 - B @ np.linalg.lstsq(B, w0, rcond=None)[0]
         Wt[t, held] = gross * w1 / np.abs(w1).sum()
     return Wt
+
+
+def basket(members: np.ndarray, close: np.ndarray, side: str = "short", gross: float = 0.5, weight: str = "equal",
+           exclude_after_rise: dict | None = None, hedge: dict | None = None, factor_index: int | None = None,
+           adv: np.ndarray | None = None, universe: np.ndarray | None = None, **_) -> np.ndarray:
+    """Equal-weight basket of all members on one side (gross split equally), optionally hedged.
+
+    exclude_after_rise {pct, bars}: a member whose price rose more than pct over the last `bars` bars (or since its first
+      price in the panel when younger) is dropped for the rest of the panel: a squeeze guard for short baskets. It looks
+      only at prices up to the bar, so it needs no position history.
+    hedge {instrument: 'factor' | 'majors', ratio}: while the basket holds names, ratio x gross on the opposite side,
+      in the factor or split over the 10 universe members with the highest ADV."""
+    if weight != "equal":
+        raise ValueError("basket: only weight 'equal' in this version")
+    mem = members.copy()
+    if exclude_after_rise:
+        n = int(exclude_after_rise["bars"]); pct = float(exclude_after_rise["pct"])
+        base = np.vstack([np.full((n, close.shape[1]), np.nan), close[:-n]])
+        c0 = close.copy()
+        for j in range(close.shape[1]):                               # each column's first price in the panel (bfill)
+            f = np.flatnonzero(np.isfinite(close[:, j]))
+            c0[:, j] = close[f[0], j] if len(f) else np.nan
+        base = np.where(np.isfinite(base), base, c0)
+        with np.errstate(invalid="ignore"):
+            hit = mem & (close / base - 1 > pct)
+        mem &= ~np.maximum.accumulate(hit.astype(np.int8), axis=0).astype(bool)
+    k = mem.sum(axis=1); sgn = -1.0 if side == "short" else 1.0
+    Wt = np.where(mem, sgn * gross / np.maximum(k, 1)[:, None], 0.0)
+    if hedge:
+        on = k > 0; h = -sgn * gross * float(hedge.get("ratio", 1.0))
+        if hedge.get("instrument", "factor") == "factor":
+            Wt[:, factor_index] += h * on
+        elif hedge["instrument"] == "majors":
+            import pandas as pd
+            rk = pd.DataFrame(adv).where(universe).rank(axis=1, ascending=False).to_numpy()
+            Wt = Wt + np.where(rk <= 10, h / 10, 0.0) * on[:, None]
+        else:
+            raise ValueError(f"basket hedge {hedge['instrument']!r}")
+    return Wt
+
+
+def pair(active: np.ndarray, partner_of: dict, instruments, main_side: float = -1.0, partner_side: float = 1.0,
+         size: float = 1.0, n_listed: int | None = None, **_) -> np.ndarray:
+    """Two legs per asset: main instrument and its partner (another venue or market of the same asset).
+    Where active[t, i], the main leg holds main_side x w and the partner partner_side x w, w = size / n_listed
+    (n_listed = number of main instruments the strategy lists, so an asset's size does not jump when another drops out)."""
+    T, N = active.shape; Wt = np.zeros((T, N)); col = {c: j for j, c in enumerate(instruments)}
+    n = n_listed or max(1, int(active.any(axis=0).sum()))
+    w = size / n
+    for i, ins in enumerate(instruments):
+        if ins in partner_of and active[:, i].any():
+            j = col[partner_of[ins]]
+            Wt[:, i] += np.where(active[:, i], main_side * w, 0.0)
+            Wt[:, j] += np.where(active[:, i], partner_side * w, 0.0)
+    return Wt
+
+
+def fixed_weights(weights: dict, instruments, T: int, live: np.ndarray, **_) -> np.ndarray:
+    """Constant weights (benchmarks, hedges); an instrument without a price at the bar gets 0."""
+    Wt = np.zeros((T, len(instruments))); col = {c: j for j, c in enumerate(instruments)}
+    for ins, w in weights.items():
+        if ins not in col:
+            raise ValueError(f"fixed_weights: {ins} is not in the panel")
+        Wt[:, col[ins]] = np.where(live[:, col[ins]], float(w), 0.0)
+    return Wt
+
+
+def apply_risk(Wt: np.ndarray, rules: list) -> np.ndarray:
+    """Rules that act on each sub-book alone (no position history): max_weight, max_gross.
+    stop, vol_target and kill_switch depend on the path of positions and run in the event engine (phase 5)."""
+    for r in rules or []:
+        if r["rule"] == "max_weight":
+            Wt = np.clip(Wt, -r["per_instrument"], r["per_instrument"])
+        elif r["rule"] == "max_gross":
+            g = np.abs(Wt).sum(axis=1, keepdims=True)
+            Wt = np.where(g > r["gross"], Wt * r["gross"] / np.maximum(g, 1e-300), Wt)
+        else:
+            raise ValueError(f"risk rule {r['rule']!r} needs the event engine (phase 5)")
+    return Wt

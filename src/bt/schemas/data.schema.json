@@ -104,6 +104,12 @@
      },
      "join": {
       "const": "asset"
+     },
+     "as": {
+      "type": "string"
+     },
+     "trade": {
+      "type": "boolean"
      }
     }
    }
@@ -137,6 +143,10 @@
    ],
    "default": "float64",
    "description": "float32 reproduces research panels that were held as float32"
+  },
+  "flow_from": {
+   "type": "string",
+   "description": "join alias whose bars feed the order-flow features (default: the instrument's own bars)"
   }
  }
 }

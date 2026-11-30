@@ -1,0 +1,111 @@
+"""Phase 3: expression language, feature library, portfolio types, universe rules, model bundles."""
+import json, os, shutil, sys
+import numpy as np, pandas as pd, pytest
+HERE = os.path.dirname(os.path.abspath(__file__)); G = os.path.join(HERE, "..", "golden"); sys.path.insert(0, G)
+import make_golden as MG
+from bt.data.store import Store
+from bt.data import panel as P, universe as U
+from bt.features import Context
+from bt.features.library import portable64, matrix
+from bt.strategy import expr as E, portfolio as PF
+from bt.strategy.build import universe_mask, load, InvalidSpec
+
+
+@pytest.fixture(scope="module")
+def gx(tmp_path_factory):
+    root = tmp_path_factory.mktemp("s") / "store"
+    shutil.copytree(os.path.join(G, "store"), root, ignore=shutil.ignore_patterns("scores", "models"))
+    st = Store(str(root)); pn = P.build(st, MG.DATA)
+    return st, pn, Context(pn, universe_mask({"universe": MG.UNI}, pn), "hl:perp:BTC")
+
+
+@pytest.mark.parametrize("bad, why", [("__import__('os')", "unknown"), ("mom(6)", "keyword"), ("mean(sigma, 2000)", "limit"),
+                                      ("a.b", "cannot read"), ("rank(rank(rank(rank(rank(rank(sigma))))))", "nests"),
+                                      ("clip(sigma, 1)", "arguments"), ("sum(sigma, n)", "unknown")])
+def test_expression_rejects(bad, why):
+    with pytest.raises(E.ExprError, match=why):
+        E.parse(bad)
+
+
+def test_expression_node_limit():
+    with pytest.raises(E.ExprError, match="nodes"):
+        E.parse(" + ".join(["sigma"] * 21))
+
+
+def test_expression_values_equal_pandas(gx):
+    _, pn, cx = gx
+    c = pd.DataFrame(pn["close"])
+    np.testing.assert_array_equal(E.evaluate(E.parse("mean(field('close'), 3)"), cx), c.rolling(3).mean().to_numpy())
+    np.testing.assert_array_equal(E.evaluate(E.parse("delta(log(field('close')), 6)"), cx), np.log(c).diff(6).to_numpy())
+    r = E.evaluate(E.parse("rank(mom(bars=6))"), cx)
+    assert np.isnan(r[~cx.universe]).all() and np.nanmax(np.abs(r)) <= 0.5               # ranks only universe members
+    w = E.evaluate(E.parse("where(mom(bars=6) > 0, 1, -1)"), cx)
+    assert set(np.unique(w)) <= {-1.0, 1.0}
+    s = E.evaluate(E.parse("-sum(lret, 3) / (sigma * sqrt(3))"), cx)
+    ref = -(pd.DataFrame(cx.get("lret")).rolling(3, min_periods=3).sum() / (pd.DataFrame(cx.get("sigma")) * np.sqrt(3)))
+    np.testing.assert_array_equal(s, ref.to_numpy())
+
+
+def test_strategy_file_with_bad_formula_is_invalid():
+    s = {"schema": "strategy/1", "name": "x", "universe": MG.UNI, "bar": "4h", "signal": {"type": "expression", "expr": "mom(bars=6) +"},
+         "portfolio": {"type": "top_bottom", "n_long": 1, "n_short": 1}}
+    with pytest.raises(InvalidSpec):
+        load(s)
+    with pytest.raises(InvalidSpec, match="event engine"):
+        load(dict(s, signal={"type": "expression", "expr": "mom(bars=6)"}, risk=[{"rule": "stop", "pct": 0.4}]))
+
+
+def test_portable64_truncation(gx):
+    _, pn, cx = gx
+    full = matrix(cx, portable64())
+    for t in (150, len(pn.times) - 1):
+        tr = pn.truncated(t); c2 = Context(tr, universe_mask({"universe": MG.UNI}, tr), "hl:perp:BTC")
+        part = matrix(c2, portable64())
+        for n in full:
+            np.testing.assert_array_equal(part[n][t], full[n][t], err_msg=f"{n} at {t}")
+
+
+def test_basket_members_rise_guard_and_hedge():
+    close = np.array([[10, 10, 50.0], [10, 15, 50], [10, 15, 50], [10, 15, 50]]); mem = np.array([[1, 1, 0], [1, 1, 0], [1, 1, 0], [0, 0, 0]], bool)
+    W = PF.basket(mem, close, side="short", gross=0.5, exclude_after_rise={"pct": 0.4, "bars": 1}, hedge={"instrument": "factor"}, factor_index=2)
+    assert np.allclose(W[0], [-0.25, -0.25, 0.5])
+    assert np.allclose(W[1], [-0.5, 0, 0.5]) and np.allclose(W[2], [-0.5, 0, 0.5])        # +50% in one bar: dropped for good
+    assert np.allclose(W[3], 0)                                                             # no members: no hedge either
+
+
+def test_pair_legs():
+    act = np.array([[True, False, False, False], [True, False, True, False]])
+    W = PF.pair(act, {"hl:perp:A": "bn:spot:A", "hl:perp:B": "bn:spot:B"}, ["hl:perp:A", "bn:spot:A", "hl:perp:B", "bn:spot:B"], -1, 1, 1.0, 2)
+    assert np.allclose(W, [[-0.5, 0.5, 0, 0], [-0.5, 0.5, -0.5, 0.5]])
+
+
+def test_universe_age_and_24h_volume(gx):
+    _, pn, _ = gx
+    ft = pn.meta["first_time"].copy(); ft[1] = pn.times[10]                                 # pretend instrument 1 listed at bar 10
+    q = P.Panel(pn.times, pn.instruments, pn.bar, pn.fields, pn.snapshot_id, pn.spec_hash, dict(pn.meta, first_time=ft))
+    m = U.eligible(q, {"min_age_days": 1, "max_age_days": 2})
+    assert not m[:, 0].any() and m[16:22, 1].all() and not m[22:, 1].any() and not m[:16, 1].any()
+    v = U.eligible(pn, {"min_dollar_volume_24h": 1e12})
+    assert not v.any()
+
+
+def test_model_bundle_roundtrip(gx, tmp_path):
+    lgb = pytest.importorskip("lightgbm")
+    from bt import models
+    st, pn, cx = gx
+    cols = [("mom_1d", "mom", {"bars": 6}), ("volr", "volr", {}), ("xr_mom_1d", "xr", {"name": "mom", "bars": 6})]
+    F = [cx.get(f, **p) for _, f, p in cols]; ti, ii = np.nonzero(cx.universe)
+    X = np.column_stack([a[ti, ii] for a in F]); y = np.nan_to_num(np.roll(cx.get("lret"), -6, axis=0)[ti, ii])
+    paths = []
+    for seed in (0, 1):
+        b = lgb.train({"objective": "regression", "num_leaves": 4, "verbose": -1, "seed": seed, "deterministic": True, "num_threads": 1}, lgb.Dataset(X, y), 5)
+        p = tmp_path / f"m{seed}.txt"; b.save_model(str(p)); paths.append(str(p))
+    mid = models.put(st, paths, {"columns": [list(c) for c in cols]})
+    pred = models.predict(st, mid, cx)
+    ref = np.mean([lgb.Booster(model_file=p).predict(np.where(np.isfinite(X), X, np.nan), num_threads=1) for p in paths], axis=0)
+    np.testing.assert_array_equal(pred[ti, ii], ref)
+    assert np.isnan(pred[~cx.universe]).all()
+    with open(os.path.join(st.root, "models", mid, "booster0.txt"), "a") as f:
+        f.write("\n")
+    with pytest.raises(ValueError, match="changed"):
+        models.load(st, mid)

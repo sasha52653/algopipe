@@ -1,0 +1,23 @@
+{
+ "alpha": -58.819932,
+ "alpha_t": -1.348876,
+ "bars": 445,
+ "beta_alt": -0.118525,
+ "beta_btc": 0.078625,
+ "calmar": -4.583196,
+ "cost": -67.225618,
+ "fees": -40.335371,
+ "fund_cov": 1.0,
+ "funding": 0.364024,
+ "gross": -69.204138,
+ "gross_exposure": 0.721199,
+ "maxdd": 29.687961,
+ "net": -136.065732,
+ "sharpe": -5.293059,
+ "sharpe_daily": -6.847965,
+ "slippage": -26.890247,
+ "sortino": -6.784354,
+ "turn_day": 2.45573,
+ "worst_day": -3.265688,
+ "years": 0.203196
+}

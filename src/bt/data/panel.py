@@ -8,6 +8,7 @@ milliseconds later, which would otherwise push it into the next bar. 'none' repr
 Several sources for one venue: a (time, instrument) row comes from the first source in spec['sources'] that has it.
 """
 from __future__ import annotations
+import os
 from dataclasses import dataclass, field
 import numpy as np, pandas as pd
 from ..util import BAR_NS, to_ns, month_of, hash_obj
@@ -28,6 +29,7 @@ class Panel:
     fields: dict = field(repr=False)  # name -> (n_times, n_instruments) float64
     snapshot_id: str = ""
     spec_hash: str = ""
+    meta: dict = field(default_factory=dict, repr=False)   # main (bool per column), first_time (int64 ns, -1 unknown), joins
 
     def __getitem__(self, name: str) -> np.ndarray:
         return self.fields[name]
@@ -37,7 +39,17 @@ class Panel:
 
     def truncated(self, t: int) -> "Panel":
         """The panel as it stood at times[t]: rows after t removed. Used by lookahead tests and paper trading."""
-        return Panel(self.times[:t + 1], self.instruments, self.bar, {k: v[:t + 1] for k, v in self.fields.items()}, self.snapshot_id, self.spec_hash)
+        return Panel(self.times[:t + 1], self.instruments, self.bar, {k: v[:t + 1] for k, v in self.fields.items()}, self.snapshot_id, self.spec_hash, self.meta)
+
+    def main_view(self) -> "Panel":
+        """The panel restricted to its main-venue columns (joined partner columns removed); itself if there are none."""
+        m = self.meta.get("main")
+        if m is None or m.all():
+            return self
+        ix = np.flatnonzero(m)
+        meta = dict(self.meta, main=np.ones(len(ix), bool), first_time=self.meta["first_time"][ix], full_index=ix)
+        return Panel(self.times, tuple(np.array(self.instruments, dtype=object)[ix]), self.bar,
+                     {k: v[:, ix] for k, v in self.fields.items()}, self.snapshot_id, self.spec_hash, meta)
 
     @property
     def shape(self):
@@ -97,7 +109,7 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
     return out
 
 
-def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, months: set, verify: bool, key=("time", "instrument")) -> tuple:
+def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, months: set, verify: bool, key=("time", "instrument"), instruments=None) -> tuple:
     """Rows of one table from several sources; a key present in an earlier source wins. Returns (df, rows per source)."""
     parts, counts = [], {}
     for src in sources:
@@ -105,7 +117,7 @@ def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, m
         if verify:
             snap.verify(store, man, rels)
         if rels:
-            d = store.read([snap.frozen(store, man, r) for r in rels], absolute=True)
+            d = store.read([snap.frozen(store, man, r) for r in rels], absolute=True, instruments=instruments)
             parts.append(d); counts[src] = len(d)
     if not parts:
         return pd.DataFrame(), counts
@@ -115,29 +127,131 @@ def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, m
     return df, counts
 
 
+TABLE_OF_KIND = {"perp": "bars", "hip3": "bars", "spot": "spot"}
+
+
+def _symbols(store: Store, man: dict) -> pd.DataFrame:
+    p = snap.meta_path(store, man, "symbols.csv")
+    return pd.read_csv(p) if p and os.path.exists(p) else pd.DataFrame(columns=["asset", "instrument", "multiplier"])
+
+
+def partner_map(symbols: pd.DataFrame, insts, venue: str, kind: str) -> dict:
+    """main instrument -> the same asset's instrument on (venue, kind), through the symbols table.
+    The symbols table lists perps; a spot partner takes the perp's symbol (Binance spot files are keyed by it)."""
+    code = VENUE_CODE[venue]; asset_of = dict(zip(symbols["instrument"], symbols["asset"]))
+    by_asset = {}
+    for a, ins in zip(symbols["asset"], symbols["instrument"]):
+        if ins.startswith(f"{code}:perp:"):
+            by_asset.setdefault(a, ins)
+    out = {}
+    for m in insts:
+        a = asset_of.get(m)
+        if a is None and m.startswith(f"{code}:"):
+            continue
+        p = by_asset.get(a) if a is not None else None
+        if p:
+            out[m] = p if kind == "perp" else p.replace(f"{code}:perp:", f"{code}:{kind}:", 1)
+    return out
+
+
+def _first_times(store: Store, man: dict, sources: list, table: str, bar: str, insts) -> tuple[np.ndarray, int]:
+    """First bar time of each instrument over the whole snapshot (-1 if it was present from the source's first bar:
+    its listing date is unknown), and the source's first bar."""
+    rels = [snap.frozen(store, man, r) for src in sources for r in snap.select(man, src, table, bar)]
+    if not rels:
+        return np.full(len(insts), -1, np.int64), -1
+    t = store.read(rels, columns=["time", "instrument"], absolute=True)
+    pre = ":".join(insts[0].split(":")[:2]) + ":" if insts else ""
+    t = t[t["instrument"].str.startswith(pre)]
+    first = t.groupby("instrument")["time"].min(); start = int(t["time"].min())
+    ft = np.array([int(first.get(i, -1)) for i in insts], np.int64)
+    ft[ft == start] = -1
+    return ft, start
+
+
 def build(store: Store, spec: dict, verify: bool = True) -> Panel:
-    """spec: {"schema":"data/1","snapshot":id,"venue":..,"bar":..,"tables":[..],"from":..,"to":..,"instruments":[..]?}"""
+    """spec: {"schema":"data/1","snapshot":id,"venue":..,"bar":..,"tables":[..],"from":..,"to":..,"instruments":[..]?, "extra":[..]?}
+
+    extra joins another venue's data by asset. Each join with alias A adds fields "A.<field>" aligned to the main
+    instruments: raw, unfilled bar fields (close, volume, quote_volume, taker_buy_volume, trades) and "A.funding".
+    With "trade": true the partner instruments are also added as columns of their own (filled like main bars, no
+    funding) so a pair strategy can hold them; meta["main"] marks the main columns, meta["joins"][A] the mapping."""
     man = snap.load(store, spec["snapshot"])
     bar = spec["bar"]; bar_ns = BAR_NS[bar]; sources = spec.get("sources") or [SOURCE_OF[spec["venue"]]]
+    kind = spec.get("kind", "perp"); table = TABLE_OF_KIND[kind]
     t0, t1 = to_ns(spec["from"]), to_ns(spec["to"])
     t0 = -(-t0 // bar_ns) * bar_ns; t1 = t1 // bar_ns * bar_ns          # align to the bar grid
     times = t0 + bar_ns * np.arange((t1 - t0) // bar_ns + 1, dtype=np.int64)     # not np.arange(t0, t1, step): it sizes via float64 and drops a bar
     months = _months(t0 - bar_ns, t1)
-    df, _ = _read(store, man, sources, "bars", bar, months, verify)
+    df, _ = _read(store, man, sources, table, bar, months, verify)
     if not len(df):
         raise ValueError(f"no bars for {spec['venue']} {bar} in snapshot {man['id']} between {spec['from']} and {spec['to']}")
     df = df[(df["time"] >= t0) & (df["time"] <= t1)]
-    df = df[df["instrument"].str.startswith(f"{VENUE_CODE[spec['venue']]}:{spec.get('kind', 'perp')}:")]
+    df = df[df["instrument"].str.startswith(f"{VENUE_CODE[spec['venue']]}:{kind}:")]
     if spec.get("instruments"):
         df = df[df["instrument"].isin(spec["instruments"])]
     insts = sorted(df["instrument"].unique().tolist())
+    f32 = spec.get("precision", "float64") == "float32"
     raw = {k: _wide(df, k, times, insts) for k in PRICE + FLOW}
-    if spec.get("precision", "float64") == "float32":
+    if f32:
         raw = {k: v.astype(np.float32).astype(np.float64) for k, v in raw.items()}
     fields = _fill_bars(raw)
+    rnd = spec.get("funding_time_round", "1m")
     if "funding" in spec.get("tables", []):
         fd, _ = _read(store, man, sources, "funding", None, _months(t0 - bar_ns, t1), verify)
         if not len(fd):
             fd = pd.DataFrame({"time": np.array([], "int64"), "instrument": [], "rate": []})
-        fields["funding"] = _funding(fd[fd["instrument"].isin(insts)], times, insts, bar_ns, spec.get("funding_time_round", "1m"))
-    return Panel(times, tuple(insts), bar, fields, man["id"], hash_obj(spec))
+        fields["funding"] = _funding(fd[fd["instrument"].isin(insts)], times, insts, bar_ns, rnd)
+    first, start = _first_times(store, man, sources, table, bar, insts)
+    meta = {"main": np.ones(len(insts), bool), "first_time": first, "data_start": start, "joins": {}, "flow": spec.get("flow_from", "own")}
+    extra_cols = {}
+    for ex in spec.get("extra", []):
+        alias = ex.get("as") or f"{VENUE_CODE[ex['venue']]}_{ex.get('kind', 'perp')}"
+        ekind = ex.get("kind", "perp"); esrc = [SOURCE_OF[ex["venue"]]]
+        pm = partner_map(_symbols(store, man), insts, ex["venue"], ekind)
+        meta["joins"][alias] = pm
+        partners = sorted(set(pm.values()))
+        etables = ex.get("tables", ["bars"])
+        bt_ = TABLE_OF_KIND[ekind]
+        if bt_ in etables or "bars" in etables:
+            ed, _ = _read(store, man, esrc, bt_, bar, months, verify, instruments=partners or ["-"])
+            ed = ed[ed["instrument"].isin(partners) & (ed["time"] >= t0) & (ed["time"] <= t1)] if len(ed) else ed
+            eraw = {k: _wide(ed, k, times, partners) if len(ed) else np.full((len(times), len(partners)), np.nan) for k in PRICE + FLOW}
+            if f32:
+                eraw = {k: v.astype(np.float32).astype(np.float64) for k, v in eraw.items()}
+            col = {p: j for j, p in enumerate(partners)}
+            for k in ("close", "volume", "quote_volume", "taker_buy_volume", "trades"):
+                a = np.full((len(times), len(insts)), np.nan)
+                for i, m in enumerate(insts):
+                    if m in pm:
+                        a[:, i] = eraw[k][:, col[pm[m]]]
+                fields[f"{alias}.{k}"] = a
+            if ex.get("trade"):
+                filled = _fill_bars(eraw)                            # once for all partners
+                extra_cols.update({p: {k: v[:, col[p]].copy() for k, v in filled.items()} for p in partners})
+                del filled
+        if "funding" in etables:
+            ef, _ = _read(store, man, esrc, "funding", None, _months(t0 - bar_ns, t1), verify, instruments=partners or ["-"])
+            ef = ef[ef["instrument"].isin(partners)] if len(ef) else pd.DataFrame({"time": np.array([], "int64"), "instrument": [], "rate": []})
+            efw = _funding(ef, times, partners, bar_ns, rnd); col = {p: j for j, p in enumerate(partners)}
+            a = np.full((len(times), len(insts)), np.nan)
+            for i, m in enumerate(insts):
+                if m in pm:
+                    a[:, i] = efw[:, col[pm[m]]]
+            fields[f"{alias}.funding"] = a
+    if extra_cols:                                                   # partner instruments as tradable columns
+        add = sorted(p for p in extra_cols if p not in insts)
+        allc = sorted(insts + add); pos = {c: j for j, c in enumerate(allc)}
+        idx_main = [pos[c] for c in insts]; idx_add = [pos[c] for c in add]
+        newf = {}
+        for k, v in fields.items():
+            out = np.full((len(times), len(allc)), np.nan); out[:, idx_main] = v
+            if add and k in extra_cols[add[0]]:
+                for c, j in zip(add, idx_add):
+                    out[:, j] = extra_cols[c][k]
+            newf[k] = out
+        fields = newf
+        main = np.zeros(len(allc), bool); main[idx_main] = True
+        ft = np.full(len(allc), -1, np.int64); ft[idx_main] = first
+        meta.update(main=main, first_time=ft); insts = allc
+    return Panel(times, tuple(insts), bar, fields, man["id"], hash_obj(spec), meta)

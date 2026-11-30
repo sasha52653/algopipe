@@ -1,7 +1,7 @@
 {
  "binance_2021_2024": {
-  "decision_window": [
-   "2021-06-01 00:00",
+  "measured_window": [
+   "2021-06-04 00:00",
    "2024-08-01 00:00"
   ],
   "top5": {
@@ -116,11 +116,11 @@
     }
    }
   },
-  "seconds": 16.3
+  "seconds": 17.4
  },
  "binance_2024_2026": {
-  "decision_window": [
-   "2024-08-01 00:00",
+  "measured_window": [
+   "2024-08-04 00:00",
    null
   ],
   "top5": {
@@ -235,11 +235,11 @@
     }
    }
   },
-  "seconds": 37.7
+  "seconds": 39.2
  },
  "hyperliquid_2025_2026": {
-  "decision_window": [
-   "2025-03-12 04:00",
+  "measured_window": [
+   "2025-03-15 04:00",
    null
   ],
   "top5": {
@@ -354,7 +354,7 @@
     }
    }
   },
-  "seconds": 11.8
+  "seconds": 13.7
  },
  "passed": true,
  "checks": "6/6"

@@ -36,10 +36,15 @@ class Context:
     def fi(self) -> int:
         return list(self.panel.instruments).index(self.factor)
 
-    def get(self, name: str, **params) -> np.ndarray:
-        key = (name, tuple(sorted(params.items())))
+    def get(self, _feature: str, **params) -> np.ndarray:
+        if _feature not in FEATURES:
+            raise KeyError(f"unknown feature {_feature!r}")
+        key = (_feature, tuple(sorted(params.items())))
         if key not in self.cache:
-            self.cache[key] = FEATURES[name]["fn"](self, **params)
+            import warnings
+            with warnings.catch_warnings(), np.errstate(all="ignore"):
+                warnings.simplefilter("ignore", RuntimeWarning)          # log(0), all-NaN windows: NaN or -inf by design
+                self.cache[key] = FEATURES[_feature]["fn"](self, **params)
         return self.cache[key]
 
     def df(self, a: np.ndarray) -> pd.DataFrame:

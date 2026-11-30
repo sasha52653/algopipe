@@ -8,8 +8,9 @@ Conventions (identical to the research code):
     t-1 (to move from W[t-2] to W[t-1]); funding settled in (t-1, t] on W[t-1] (positive rate: longs pay).
   * A missing price contributes a zero return; positions are not traded on it because signals exist only for
     universe members, which need a live price.
-  * Decisions are taken on bars [start, end); the ledger keeps every row from start, and rows before
-    start + hold_bars + delay_bars (book still being built) are marked phase 'build' and left out of metrics.
+  * The measured window is [start, end). Decisions begin hold_bars + delay_bars + 1 bars before start, so at the
+    first measured bar the book is complete and its cost is that of rebalancing a running book, not of building one.
+    Those earlier ledger rows are marked phase 'build' and left out of metrics.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -35,7 +36,8 @@ def overlap(Wt: np.ndarray, H: int) -> np.ndarray:
 def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, close: np.ndarray, ret: np.ndarray,
              funding: np.ndarray | None, fee: np.ndarray, slip: np.ndarray, start: int, end: int, delay: int = 0) -> Ledger:
     T, N = Wt.shape
-    D = np.zeros_like(Wt); D[start:end] = Wt[start:end]                  # decisions only inside [start, end)
+    m0 = start; start = max(0, m0 - hold_bars - delay - 1)                 # first decision bar
+    D = np.zeros_like(Wt); D[start:end] = Wt[start:end]
     if delay:
         D = np.vstack([np.zeros((delay, N)), D[:-delay]])
     W = overlap(D, hold_bars)
@@ -53,7 +55,6 @@ def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, clo
     gexp = np.abs(Wp).sum(1)
     with np.errstate(invalid="ignore", divide="ignore"):
         cov = np.where(gexp > 0, (np.abs(Wp) * known).sum(1) / np.maximum(gexp, 1e-12), np.nan)
-    m0 = start + hold_bars + delay
     bars = pd.DataFrame({"time": times[rows], "phase": np.where(np.arange(start, end) >= m0, "measure", "build"),
                          "gross": g_i.sum(1)[rows], "fees": -fee_i.sum(1)[rows], "slippage": -slip_i.sum(1)[rows], "funding": f_i.sum(1)[rows]})
     bars["net"] = bars["gross"] + bars["fees"] + bars["slippage"] + bars["funding"]

@@ -109,12 +109,14 @@ class Store:
         return {"added": added, "conflicts": conflicts, "files": files}
 
     # ------------------------------------------------------------------ read
-    def read(self, rels: list[str], columns: list[str] | None = None, absolute: bool = False) -> pd.DataFrame:
-        """Concatenate files given relative to the store root (or as absolute paths), in the order given if absolute."""
+    def read(self, rels: list[str], columns: list[str] | None = None, absolute: bool = False, instruments=None) -> pd.DataFrame:
+        """Concatenate files given relative to the store root (or as absolute paths), in the order given if absolute.
+        instruments: read only these rows (filtered while reading, so large joins stay small in memory)."""
         if not rels:
             return pd.DataFrame(columns=columns or [])
         paths = list(rels) if absolute else [os.path.join(self.root, r) for r in sorted(rels)]
-        tabs = [pq.read_table(p, columns=columns) for p in paths]
+        flt = [("instrument", "in", sorted(instruments))] if instruments is not None else None
+        tabs = [pq.read_table(p, columns=columns, filters=flt) for p in paths]
         return pa.concat_tables(tabs).to_pandas()
 
     def last_times(self, source: str, table: str, bar: str | None, lookback: int | None = None) -> dict:

@@ -31,6 +31,7 @@
   }
  },
  "id": "golden",
+ "meta": {},
  "n_files": 7,
  "n_rows": 32460,
  "note": "golden test dataset",

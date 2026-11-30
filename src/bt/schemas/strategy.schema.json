@@ -77,6 +77,10 @@
     },
     "min_age_days": {
      "type": "number"
+    },
+    "min_dollar_volume_24h": {
+     "type": "number",
+     "minimum": 0
     }
    }
   },
@@ -101,7 +105,8 @@
       "expression",
       "model",
       "plugin",
-      "external"
+      "external",
+      "none"
      ]
     },
     "scores_id": {
@@ -159,6 +164,43 @@
      "then": {
       "required": [
        "scores_id"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "expression"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "expr"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "model"
+       }
+      }
+     },
+     "then": {
+      "anyOf": [
+       {
+        "required": [
+         "model_id"
+        ]
+       },
+       {
+        "required": [
+         "model_spec"
+        ]
+       }
       ]
      }
     }
@@ -229,11 +271,138 @@
     },
     "min_held": {
      "type": "integer"
+    },
+    "side": {
+     "enum": [
+      "long",
+      "short"
+     ]
+    },
+    "when": {
+     "type": "string",
+     "description": "expression: members (basket) or active assets (pair)"
+    },
+    "exclude_after_rise": {
+     "type": "object",
+     "required": [
+      "pct",
+      "bars"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "pct": {
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "bars": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    },
+    "hedge": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "instrument": {
+       "enum": [
+        "factor",
+        "majors"
+       ]
+      },
+      "ratio": {
+       "type": "number"
+      }
+     }
+    },
+    "join": {
+     "type": "string"
+    },
+    "main_side": {
+     "type": "number"
+    },
+    "partner_side": {
+     "type": "number"
+    },
+    "size": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "weights": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "number"
+     }
     }
    }
   },
   "risk": {
-   "type": "array"
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "rule"
+    ],
+    "properties": {
+     "rule": {
+      "enum": [
+       "stop",
+       "max_weight",
+       "max_gross",
+       "vol_target",
+       "kill_switch"
+      ]
+     },
+     "per_instrument": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "gross": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "side": {
+      "enum": [
+       "long",
+       "short",
+       "both"
+      ]
+     },
+     "sigma": {
+      "type": "number"
+     },
+     "pct": {
+      "type": "number"
+     },
+     "horizon_bars": {
+      "type": "integer"
+     },
+     "cooloff_bars": {
+      "type": "integer"
+     },
+     "check": {
+      "enum": [
+       "close",
+       "intrabar"
+      ]
+     },
+     "annual_vol": {
+      "type": "number"
+     },
+     "lookback_days": {
+      "type": "number"
+     },
+     "max_scale": {
+      "type": "number"
+     },
+     "drawdown_pct": {
+      "type": "number"
+     },
+     "resume_after_bars": {
+      "type": "integer"
+     }
+    }
+   }
   },
   "schedule": {
    "type": "object",

@@ -24,7 +24,11 @@ def strategies(sid):
     neu = {"schema": "strategy/1", "name": "golden_neutral", "universe": UNI, "bar": "4h", "signal": {"type": "external", "scores_id": sid, "post": post(3)},
            "portfolio": {"type": "bucket_neutral", "share_per_side": 0.34, "weight": "inverse_vol", "neutral_to": ["dollar", "btc", "alt"], "gross": 1.0,
                          "hold_bars": 6, "min_names": 6, "min_per_bucket": 2, "min_held": 4, "buckets": {"feature": "vol_bucket", "params": {"n": 3}}}}
-    return {"top": (top, "research"), "neutral": (neu, "research"), "top_stress": (top, "stress")}
+    rev = {"schema": "strategy/1", "name": "golden_reversal_expr", "universe": UNI, "bar": "4h",
+           "signal": {"type": "expression", "expr": "-sum(lret, 3) / (sigma * sqrt(3)) + 0.1 * rank(vsurge)", "post": post(3)},
+           "portfolio": {"type": "top_bottom", "n_long": 2, "n_short": 2, "gross": 1.0, "weight": "equal", "hold_bars": 3, "min_names": 6},
+           "risk": [{"rule": "max_weight", "per_instrument": 0.2}]}
+    return {"top": (top, "research"), "neutral": (neu, "research"), "top_stress": (top, "stress"), "reversal_expr": (rev, "research")}
 
 
 def reversal_scores(store):
@@ -34,7 +38,7 @@ def reversal_scores(store):
     return pd.DataFrame({"time": pn.times[ti], "instrument": np.array(pn.instruments)[ii], "score": -lr.to_numpy()[ti, ii]})
 
 
-def run_all(store, frm="2026-03-15 00:00"):
+def run_all(store, frm="2026-03-17 00:00"):
     sid = SC.put(store, reversal_scores(store))
     return sid, {k: api.run(s, DATA, EXEC[e], store, frm, None, runs=None) for k, (s, e) in strategies(sid).items()}
 

@@ -1,0 +1,176 @@
+{
+ "binance": {
+  "binance_2021_2024": {
+   "features": {
+    "n": 64,
+    "max_abs_diff": 0.0,
+    "nan_pattern_mismatches": 0
+   },
+   "reversal_k3_H6_top5": {
+    "bars": [
+     6936,
+     6936
+    ],
+    "max_abs_diff_per_bar_net": 1.3877787807814457e-17,
+    "module_net": -51.1,
+    "research_net": -51.1,
+    "stored": -51.1
+   },
+   "reversal_k1_H3_neutral": {
+    "bars": [
+     6939,
+     6939
+    ],
+    "max_abs_diff_per_bar_net": 1.3010426069826053e-16,
+    "module_net": -71.9,
+    "research_net": -71.9,
+    "stored": -71.9
+   },
+   "listing": {
+    "bars": [
+     6941,
+     6941
+    ],
+    "max_abs_diff_per_bar_net": 5.193328406205566e-17,
+    "module": {
+     "net": 76.8,
+     "sharpe": 1.46,
+     "maxdd": 41.1
+    },
+    "research": {
+     "net": 76.8,
+     "sharpe": 1.46,
+     "maxdd": 41.1
+    },
+    "stored_net": 76.8
+   }
+  },
+  "binance_2024_2026": {
+   "listing": {
+    "bars": [
+     5082,
+     5082
+    ],
+    "max_abs_diff_per_bar_net": 6.938893903907228e-18,
+    "module": {
+     "net": 58.2,
+     "sharpe": 1.21,
+     "maxdd": 59.2
+    },
+    "research": {
+     "net": 58.2,
+     "sharpe": 1.21,
+     "maxdd": 59.2
+    },
+    "stored_net": 58.2
+   }
+  }
+ },
+ "hyperliquid": {
+  "hyperliquid": {
+   "features": {
+    "n": 64,
+    "compared_through": "2026-11-25 00:00:00+00:00",
+    "max_abs_diff": 0.0,
+    "nan_pattern_mismatches": 0,
+    "note": "the research Binance flow files end at compared_through; the store has three more bars"
+   },
+   "model": {
+    "model_id": "6d7f4e0267cfa5c9",
+    "rows": 345027,
+    "max_abs_diff": 0.0,
+    "column_order_equal": true
+   },
+   "model_strategy_runs": true,
+   "listing": {
+    "bars": [
+     3740,
+     3740
+    ],
+    "max_abs_diff_per_bar_net": 4.2500725161431774e-17,
+    "module": {
+     "net": 123.4,
+     "sharpe": 1.91,
+     "maxdd": 56.3
+    },
+    "research": {
+     "net": 123.4,
+     "sharpe": 1.91,
+     "maxdd": 56.3
+    },
+    "stored_net": 123.4
+   },
+   "carry": {
+    "BTC": {
+     "module": {
+      "net_pct_yr": 9.8,
+      "fund_pct_yr": 10.0,
+      "basis_pct_yr": -0.1,
+      "cost_pct_yr": 0.1,
+      "maxdd_pct": 0.3,
+      "sharpe_daily": 10.56
+     },
+     "research": {
+      "net_pct_yr": 9.8,
+      "fund_pct_yr": 10.0,
+      "basis_pct_yr": -0.1,
+      "cost_pct_yr": 0.1,
+      "maxdd_pct": 0.3,
+      "sharpe": 9.77
+     }
+    },
+    "ETH": {
+     "module": {
+      "net_pct_yr": 8.8,
+      "fund_pct_yr": 9.1,
+      "basis_pct_yr": -0.1,
+      "cost_pct_yr": 0.1,
+      "maxdd_pct": 0.4,
+      "sharpe_daily": 8.86
+     },
+     "research": {
+      "net_pct_yr": 8.8,
+      "fund_pct_yr": 9.1,
+      "basis_pct_yr": -0.1,
+      "cost_pct_yr": 0.1,
+      "maxdd_pct": 0.4,
+      "sharpe": 8.2
+     }
+    },
+    "BTC_ETH": {
+     "module": {
+      "net_pct_yr": 9.3,
+      "fund_pct_yr": 9.5,
+      "basis_pct_yr": -0.1,
+      "cost_pct_yr": 0.1,
+      "maxdd_pct": 0.2,
+      "sharpe_daily": 10.95
+     },
+     "research": {
+      "net_pct_yr": 9.3,
+      "fund_pct_yr": 9.5,
+      "basis_pct_yr": -0.1,
+      "cost_pct_yr": 0.1,
+      "maxdd_pct": 0.2,
+      "sharpe": 10.11
+     }
+    }
+   }
+  }
+ },
+ "checks": {
+  "features_binance": true,
+  "reversal_k3_H6_top5": true,
+  "reversal_k1_H3_neutral": true,
+  "listing_binance_2021_2024": true,
+  "listing_binance_2024_2026": true,
+  "features_hyperliquid": true,
+  "model_predictions": true,
+  "listing_hyperliquid_2025_2026": true,
+  "carry_BTC": true,
+  "carry_ETH": true,
+  "carry_BTC_ETH": true
+ },
+ "passed": true,
+ "summary": "11/11"
+}

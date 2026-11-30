@@ -1,0 +1,4 @@
+{"schema": "strategy/1", "name": "Residual reversal, 3 bars, top-5 (formula)", "bar": "4h",
+ "universe": {"venue": "hyperliquid", "kind": "perp", "min_adv_usd": 1000000, "adv_days": 7, "min_history_days": 30, "min_active_share": 0.95, "active_days": 7, "exclude": ["hl:perp:BTC"]},
+ "signal": {"type": "expression", "expr": "-sum(resid_lret2, 3) / (sigma * sqrt(3))", "post": [{"op": "demean_within", "by": "vol_bucket", "params": {"n": 5}}]},
+ "portfolio": {"type": "top_bottom", "n_long": 5, "n_short": 5, "gross": 1.0, "weight": "equal", "hold_bars": 6, "min_names": 15}}

@@ -1,6 +1,9 @@
 """Universe membership per bar, from data up to that bar only.
 
-spec keys: min_adv_usd, adv_days (7), min_history_days, min_active_share, active_days (7), top_n_by_adv, exclude, include
+spec keys: min_adv_usd, adv_days (7), min_history_days, min_active_share, active_days (7), top_n_by_adv, exclude, include,
+           min_dollar_volume_24h (sum of the last day's bars, from the first bar on), min_age_days / max_age_days
+           (listing age in [min, max), from the instrument's first bar in the snapshot; unknown age is never in range).
+A check whose key is absent is not applied; an instrument must always have a price at the bar.
 """
 from __future__ import annotations
 import numpy as np, pandas as pd
@@ -20,11 +23,28 @@ def eligible(panel, spec: dict) -> np.ndarray:
     bpd = DAY_NS // BAR_NS[panel.bar]
     close, vol = pd.DataFrame(panel["close"]), pd.DataFrame(panel["volume"])
     adv = pd.DataFrame(adv_usd(panel, spec.get("adv_days", 7)))
-    ok = adv >= spec.get("min_adv_usd", 0.0)
-    ok &= close.notna().cumsum() >= spec.get("min_history_days", 0) * bpd
-    na = spec.get("active_days", 7) * bpd
-    active = (vol > 0).astype(float).where(close.notna()).rolling(na, min_periods=na).mean()
-    ok &= active >= spec.get("min_active_share", 0.0)
+    ok = close.notna()
+    if "min_adv_usd" in spec:
+        ok &= adv >= spec["min_adv_usd"]
+    if "min_history_days" in spec:
+        ok &= close.notna().cumsum() >= spec["min_history_days"] * bpd
+    if "min_active_share" in spec:
+        na = spec.get("active_days", 7) * bpd
+        active = (vol > 0).astype(float).where(close.notna()).rolling(na, min_periods=na).mean()
+        ok &= active >= spec["min_active_share"]
+    if "min_dollar_volume_24h" in spec:
+        ok &= (vol * close).rolling(bpd, min_periods=1).sum() >= spec["min_dollar_volume_24h"]
+    if "min_age_days" in spec or "max_age_days" in spec:
+        ft = panel.meta.get("first_time") if hasattr(panel, "meta") else None
+        age = np.full(panel.shape, np.nan)
+        if ft is not None:
+            k = ft >= 0; age[:, k] = (panel.times[:, None] - ft[None, k]) / 86400e9
+        inr = np.isfinite(age)
+        if "min_age_days" in spec:
+            inr &= age >= spec["min_age_days"]
+        if "max_age_days" in spec:
+            inr &= age < spec["max_age_days"]
+        ok &= pd.DataFrame(inr)
     names = list(panel.instruments)
     for x in spec.get("exclude", []):
         if x in names:

@@ -1,7 +1,7 @@
 """Python API; mirrors the command line one to one and returns what the commands print."""
 from __future__ import annotations
 import json
-import numpy as np
+import numpy as np, pandas as pd
 from .util import to_ns, hash_obj
 from .data.store import Store
 from .data import panel as P, snapshot as snap
@@ -21,7 +21,7 @@ def _obj(x):
 
 
 def run(strategy, data, execution, store: Store, frm: str, to: str | None = None, runs: str | None = "runs", panel=None) -> dict:
-    """One backtest on one decision window [frm, to). Returns {run_id, run_dir, metrics, alarms, trials, ...}.
+    """One backtest measured on [frm, to); the book is built from data before frm. Returns {run_id, run_dir, metrics, ...}.
     runs=None runs without recording (tests, acceptance checks); every recorded run is a trial."""
     s, ds, ex = ST.load(_obj(strategy)), _obj(data), EX.load(_obj(execution))
     from .schemas import validate
@@ -32,20 +32,33 @@ def run(strategy, data, execution, store: Store, frm: str, to: str | None = None
     factor = ds.get("factor") or DEFAULT_FACTOR[ds["venue"]]
     if factor not in pn.instruments:
         raise ValueError(f"factor {factor} is not in the panel")
-    cx = Context(pn, ST.build.universe_mask(s, pn), factor)
-    Wt = ST.decisions(s, cx, store)
+    mv = pn.main_view()                                      # features and signals on the main-venue columns only
+    cx = Context(mv, ST.build.universe_mask(s, mv), factor)
+    Wt = ST.decisions(s, cx, store, pn)
     start = int(np.searchsorted(pn.times, to_ns(frm), side="left"))
     end = int(np.searchsorted(pn.times, to_ns(to), side="left")) if to else len(pn.times)
     hold = int(s["portfolio"].get("hold_bars", 1)); delay = EX.delay_bars(ex) + int(s.get("schedule", {}).get("delay_bars", 0))
-    if end - start <= hold + delay + 1:
-        raise ValueError("window shorter than the book build-up")
+    if start < hold + delay + 1:
+        raise ValueError(f"--from leaves {start} bars of history in the panel; the book needs {hold + delay + 1} to build")
+    if end - start < 2:
+        raise ValueError("measured window shorter than 2 bars")
     fee, slip = EX.cost_rates(ex, pn.instruments)
-    led = simulate(Wt, hold, pn.times, pn.instruments, pn["close"], cx.get("ret"),
+    ret = pd.DataFrame(pn["close"]).pct_change(fill_method=None).to_numpy() if mv is not pn else cx.get("ret")
+    led = simulate(Wt, hold, pn.times, pn.instruments, pn["close"], ret,
                    pn.fields.get("funding") if EX.funding_enabled(ex) else None, fee, slip, start, end, delay)
     mb = led.bars[led.bars["phase"] == "measure"]
     rows = np.searchsorted(pn.times, mb["time"].to_numpy())
     met = M.compute(mb, pn.bar, cx.get("factor_ret")[rows], cx.get("alt_ret")[rows])
-    al = M.alarms(met, led.by_instrument, mb)
+    bi = led.by_instrument
+    if s["portfolio"]["type"] == "pair":                       # judge concentration per asset: both legs of a pair together
+        back = {p: m for m, p in pn.meta["joins"][s["portfolio"]["join"]].items()}
+        bi = bi.assign(instrument=bi["instrument"].map(lambda i: back.get(i, i))).groupby("instrument", as_index=False).sum()
+    al = M.alarms(met, bi, mb)
+    if s["signal"]["type"] == "model":
+        from . import models
+        tt = models.load(store, s["signal"]["model_id"]).get("trained_through")
+        if tt and to_ns(tt) >= int(mb["time"].iloc[0]):
+            al.append(f"model {s['signal']['model_id']} was trained on labels up to {tt}: the measured window overlaps its training data")
     window = {"from": frm, "to": to, "first_measured": str(np.datetime64(int(mb["time"].iloc[0]), "ns")) + "Z",
               "last_measured": str(np.datetime64(int(mb["time"].iloc[-1]), "ns")) + "Z", "build_bars": hold + delay}
     out = {"metrics": met, "alarms": al, "window": window, "ledger": led}

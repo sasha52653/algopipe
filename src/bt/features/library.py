@@ -1,0 +1,235 @@
+"""Feature library: the 64 portable features of model C (set 'portable64') and the funding, premium, spot and
+listing-age features used by the research. Every definition is copied from the research code (study.Panel.features,
+bpanel.portable_features / flow_feats) operation for operation, so values are equal bit for bit.
+
+Parameterized base features (usable in expressions):
+  mom(bars), res(bars)               log return over `bars`, raw or minus beta x factor, scaled by sigma x sqrt(bars)
+  volr, vsurge, cloc(bars), pvcorr, range, beta, logadv, logadv_rel, logsig
+  mkt(bars), alt(bars), mkt_volr, disp            market context, the same value for every instrument
+  tbi(bars), tbi_chg, cnt_z, size_z  order flow from taker-buy volume and trade counts (flow = 'own' or a join alias)
+  xr(name)                            cross-sectional rank in the universe, minus 0.5 (name = any feature name)
+  funding_sum(bars), funding_ann(bars), listing_age_days, dollar_volume, resid_lret2
+"""
+from __future__ import annotations
+import numpy as np, pandas as pd
+from .core import Context, feature, FEATURES
+
+LOOK = {"4h": 1, "12h": 3, "1d": 6, "3d": 18, "7d": 42, "14d": 84}           # 4h bars per look-back name
+
+
+def _F(cx: Context, a: np.ndarray) -> pd.DataFrame:
+    return pd.DataFrame(a)
+
+
+def _c(cx):   return _F(cx, cx.panel["close"])
+def _lc(cx):  return np.log(_c(cx))
+def _sig(cx): return _F(cx, cx.get("sigma"))
+def _u(cx):   return pd.DataFrame(cx.universe)
+
+
+def _dv(cx) -> pd.DataFrame:
+    return _F(cx, cx.panel["volume"]) * _c(cx)
+
+
+def _adv(cx) -> pd.DataFrame:
+    b = cx.bpd
+    return _dv(cx).rolling(7 * b, min_periods=7 * b).mean() * b
+
+
+@feature("dollar_volume")
+def dollar_volume(cx: Context) -> np.ndarray:
+    return _dv(cx).to_numpy()
+
+
+@feature("mom")
+def mom(cx: Context, bars: int) -> np.ndarray:
+    return (_lc(cx).diff(bars) / (_sig(cx) * np.sqrt(bars))).to_numpy()
+
+
+@feature("res")
+def res(cx: Context, bars: int) -> np.ndarray:
+    lc = _lc(cx); rk = lc.diff(bars); fk = lc[cx.fi].diff(bars)
+    return ((rk - _F(cx, cx.get("beta_factor")).mul(fk, axis=0)) / (_sig(cx) * np.sqrt(bars))).to_numpy()
+
+
+@feature("volr")
+def volr(cx: Context) -> np.ndarray:
+    b = cx.bpd; lr = _F(cx, cx.get("lret"))
+    return (lr.rolling(2 * b, min_periods=b).std() / lr.rolling(14 * b, min_periods=7 * b).std()).to_numpy()
+
+
+@feature("vsurge")
+def vsurge(cx: Context) -> np.ndarray:
+    b = cx.bpd; dv = _dv(cx)
+    return np.log(dv.rolling(b).mean() / dv.rolling(7 * b).mean()).to_numpy()
+
+
+@feature("cloc")
+def cloc(cx: Context, bars: int) -> np.ndarray:
+    c = _c(cx); lo = _F(cx, cx.panel["low"]).rolling(bars).min(); hi = _F(cx, cx.panel["high"]).rolling(bars).max()
+    return ((c - lo) / (hi - lo) - 0.5).to_numpy()
+
+
+@feature("pvcorr")
+def pvcorr(cx: Context) -> np.ndarray:
+    b = cx.bpd
+    return _F(cx, cx.get("lret")).rolling(7 * b, min_periods=3 * b).corr(np.log(_dv(cx) + 1.0).diff()).to_numpy()
+
+
+@feature("range")
+def range_(cx: Context) -> np.ndarray:
+    b = cx.bpd
+    return (np.log(_F(cx, cx.panel["high"]) / _F(cx, cx.panel["low"])).rolling(b).mean() / _sig(cx)).to_numpy()
+
+
+@feature("beta")
+def beta(cx: Context) -> np.ndarray:
+    return cx.get("beta_factor")
+
+
+@feature("logadv")
+def logadv(cx: Context) -> np.ndarray:
+    return np.log(_adv(cx)).to_numpy()
+
+
+@feature("logadv_rel")
+def logadv_rel(cx: Context) -> np.ndarray:
+    """log ADV minus its median over the universe at the same bar."""
+    adv = _adv(cx); la = np.log(adv.where(adv > 0))
+    return la.sub(la.where(_u(cx)).median(axis=1), axis=0).to_numpy()
+
+
+@feature("logsig")
+def logsig(cx: Context) -> np.ndarray:
+    return np.log(_sig(cx)).to_numpy()
+
+
+def _broadcast(cx, s: pd.Series) -> np.ndarray:
+    return pd.DataFrame(1.0, index=range(len(cx.panel.times)), columns=range(len(cx.panel.instruments))).mul(s, axis=0).to_numpy()
+
+
+@feature("mkt")
+def mkt(cx: Context, bars: int) -> np.ndarray:
+    lf = _lc(cx)[cx.fi]; sf = _sig(cx)[cx.fi]
+    return _broadcast(cx, lf.diff(bars) / (sf * np.sqrt(bars)))
+
+
+@feature("alt")
+def alt(cx: Context, bars: int) -> np.ndarray:
+    return _broadcast(cx, (_lc(cx).diff(bars) / (_sig(cx) * np.sqrt(bars))).where(_u(cx)).mean(axis=1))
+
+
+@feature("mkt_volr")
+def mkt_volr(cx: Context) -> np.ndarray:
+    b = cx.bpd; f = _F(cx, cx.get("lret"))[cx.fi]
+    return _broadcast(cx, f.rolling(2 * b).std() / f.rolling(14 * b).std())
+
+
+@feature("disp")
+def disp(cx: Context) -> np.ndarray:
+    b = cx.bpd; u = _u(cx)
+    return _broadcast(cx, _F(cx, cx.get("lret")).where(u).std(axis=1).rolling(b).mean() / _sig(cx).where(u).median(axis=1))
+
+
+def _flow(cx, flow: str):
+    """(volume, taker-buy volume, trades) from the instrument's own bars (filled: 0 on a missing bar) or from a join
+    alias (raw: NaN where the other venue has no bar). 'auto' = the data spec's flow_from (default own)."""
+    if flow == "auto":
+        flow = cx.panel.meta.get("flow", "own")
+    if flow == "own":
+        return (_F(cx, cx.panel[k]) for k in ("volume", "taker_buy_volume", "trades"))
+    return (_F(cx, cx.panel[f"{flow}.{k}"]) for k in ("volume", "taker_buy_volume", "trades"))
+
+
+@feature("tbi")
+def tbi(cx: Context, bars: int, flow: str = "auto") -> np.ndarray:
+    v, tb, _ = _flow(cx, flow); mp = max(1, bars // 2)
+    sv = v.rolling(bars, min_periods=mp).sum(); st = tb.rolling(bars, min_periods=mp).sum()
+    return ((2 * st - sv) / sv.where(sv > 0)).to_numpy()
+
+
+@feature("tbi_chg")
+def tbi_chg(cx: Context, flow: str = "auto") -> np.ndarray:
+    b = cx.bpd
+    return cx.get("tbi", bars=b, flow=flow) - cx.get("tbi", bars=7 * b, flow=flow)
+
+
+@feature("cnt_z")
+def cnt_z(cx: Context, flow: str = "auto") -> np.ndarray:
+    b = cx.bpd; _, _, cnt = _flow(cx, flow); c = cnt.where(cnt > 0)
+    return np.log(c / c.rolling(7 * b, min_periods=3 * b).mean()).to_numpy()
+
+
+@feature("size_z")
+def size_z(cx: Context, flow: str = "auto") -> np.ndarray:
+    b = cx.bpd; v, _, cnt = _flow(cx, flow); c = cnt.where(cnt > 0)
+    sz = np.log(v.where(v > 0) / c)
+    return (sz - sz.rolling(7 * b, min_periods=3 * b).mean()).to_numpy()
+
+
+@feature("xr")
+def xr(cx: Context, name: str, **params) -> np.ndarray:
+    """Cross-sectional percentile rank among universe members, minus 0.5."""
+    return (_F(cx, cx.get(name, **params)).where(_u(cx)).rank(axis=1, pct=True) - 0.5).to_numpy()
+
+
+@feature("funding_sum")
+def funding_sum(cx: Context, bars: int) -> np.ndarray:
+    """Sum of funding settled over the last `bars` bars (rate per unit of position; positive = longs pay)."""
+    return _F(cx, cx.panel["funding"]).rolling(bars, min_periods=bars).sum().to_numpy()
+
+
+@feature("funding_ann")
+def funding_ann(cx: Context, bars: int) -> np.ndarray:
+    return cx.get("funding_sum", bars=bars) * (365 * cx.bpd / bars)
+
+
+@feature("listing_age_days")
+def listing_age_days(cx: Context) -> np.ndarray:
+    """Days since the instrument's first bar in the snapshot; NaN where it was present from the data's first bar."""
+    ft = cx.panel.meta.get("first_time")
+    out = np.full(cx.panel.shape, np.nan)
+    if ft is None:
+        return out
+    k = ft >= 0
+    out[:, k] = (cx.panel.times[:, None] - ft[None, k]) / 86400e9
+    return out
+
+
+@feature("resid_lret2")
+def resid_lret2(cx: Context) -> np.ndarray:
+    """Log return minus two-factor betas x (factor log return, log alt-index return)."""
+    lr = _F(cx, cx.get("lret")); f = lr[cx.fi]
+    a = pd.Series(np.log1p(cx.get("alt_ret")))
+    prev = np.vstack([np.zeros((1, cx.universe.shape[1]), bool), cx.universe[:-1]])
+    a[prev.sum(1) < 15] = np.nan
+    return (lr - _F(cx, cx.get("beta_btc2")).mul(f, axis=0) - _F(cx, cx.get("beta_alt2")).mul(a, axis=0)).to_numpy()
+
+
+# ---------------------------------------------------------------------------------------------- the portable64 set
+_OWN = []
+for n, k in LOOK.items():
+    _OWN += [(f"mom_{n}", "mom", {"bars": k}), (f"res_{n}", "res", {"bars": k})]
+_OWN += [("volr", "volr", {}), ("vsurge", "vsurge", {}), ("cloc_1d", "cloc", {"bars": 6}), ("cloc_7d", "cloc", {"bars": 42}), ("pvcorr", "pvcorr", {}),
+         ("range", "range", {}), ("beta", "beta", {}), ("logadv", "logadv_rel", {}), ("logsig", "logsig", {})]
+_CTX = [("mkt_4h", "mkt", {"bars": 1}), ("alt_4h", "alt", {"bars": 1}), ("mkt_1d", "mkt", {"bars": 6}), ("alt_1d", "alt", {"bars": 6}),
+        ("mkt_7d", "mkt", {"bars": 42}), ("alt_7d", "alt", {"bars": 42}), ("mkt_volr", "mkt_volr", {}), ("disp", "disp", {})]
+_FLOW = [("tbi_4h", "tbi", {"bars": 1}), ("tbi_1d", "tbi", {"bars": 6}), ("tbi_3d", "tbi", {"bars": 18}), ("tbi_7d", "tbi", {"bars": 42}),
+         ("tbi_chg", "tbi_chg", {}), ("cnt_z", "cnt_z", {}), ("size_z", "size_z", {})]
+
+
+def portable64(flow: str = "auto") -> list[tuple[str, str, dict]]:
+    """[(column name, feature, params)] in model C's column order. flow: 'own' (Binance) or the join alias holding the
+    Binance bars of each coin (Hyperliquid). xr_logadv ranks log ADV itself (as the research did), not the relative one."""
+    own = [(n, f, dict(p)) for n, f, p in _OWN]
+    xr_own = [("xr_" + n, "xr", {"name": "logadv" if n == "logadv" else f, **p}) for n, f, p in _OWN]
+    fl = [(n, f, dict(p, flow=flow)) for n, f, p in _FLOW]
+    xr_fl = [("xr_" + n, "xr", {"name": f, **p}) for n, f, p in fl]
+    return own + xr_own + _CTX + fl + xr_fl
+
+
+SETS = {"portable64": portable64}
+
+
+def matrix(cx: Context, columns: list[tuple[str, str, dict]]) -> dict[str, np.ndarray]:
+    return {n: cx.get(f, **p) for n, f, p in columns}

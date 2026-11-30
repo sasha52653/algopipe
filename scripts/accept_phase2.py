@@ -59,16 +59,16 @@ def windows():
     P = N.extend(B.BPanel(W, I.DEV_FROM - pd.Timedelta(days=45), I.DEV_TO + pd.Timedelta(days=5)))
     z = np.load("out/imp_E0_baseline.npz", allow_pickle=False)
     yield ("binance_2021_2024", P, B.binance_funding(P), int(P.idx.get_indexer([I.DEV_FROM])[0]), int(P.idx.get_indexer([I.DEV_TO])[0]),
-           L.to_wide(P, z["t"], z["sym"], z["pred"]), "out/imp_E0_baseline.npz", iso(I.DEV_FROM), iso(I.DEV_TO))
+           L.to_wide(P, z["t"], z["sym"], z["pred"]), "out/imp_E0_baseline.npz", iso(P.idx[int(P.idx.get_indexer([I.DEV_FROM])[0]) + L.H]), iso(I.DEV_TO))
     del P; gc.collect()
     z = np.load("out/predL_bcont.npz", allow_pickle=False); end = pd.Timestamp(int(z["t"].max()), tz="UTC") + pd.Timedelta(hours=4)
     P = N.extend(B.BPanel(W, L.F1_TO - pd.Timedelta(days=45), end)); del W; gc.collect()
     yield ("binance_2024_2026", P, B.binance_funding(P), int(P.idx.get_indexer([L.F1_TO])[0]), len(P.idx), L.to_wide(P, z["t"], z["sym"], z["pred"]),
-           "out/predL_bcont.npz", iso(L.F1_TO), None)
+           "out/predL_bcont.npz", iso(P.idx[int(P.idx.get_indexer([L.F1_TO])[0]) + L.H]), None)
     del P; gc.collect()
     P = N.extend(S.Panel("native", "4h")); t0 = np.nonzero(P.elig.any(axis=1).values)[0][0] + S.INIT_TRAIN_DAYS * P.bpd
     Fd, _ = N.load_funding(P); z = np.load("out/predL_C_pooled.npz", allow_pickle=False)
-    yield ("hyperliquid_2025_2026", P, Fd, t0, len(P.idx), L.to_wide(P, z["t"], z["sym"], z["pred"]), "out/predL_C_pooled.npz", iso(P.idx[t0]), None)
+    yield ("hyperliquid_2025_2026", P, Fd, t0, len(P.idx), L.to_wide(P, z["t"], z["sym"], z["pred"]), "out/predL_C_pooled.npz", iso(P.idx[t0 + L.H]), None)
 
 
 out = {}; checks = []
@@ -85,7 +85,7 @@ for name, P, Fd, a0, a1, model, npz, frm, to in windows():
             "from": iso(P.idx[0]), "to": iso(P.idx[-1]), "factor": "hl:perp:BTC" if hl else "binance:perp:BTCUSDT"}
     settings = {"compat": dict(base, precision="float64" if hl else "float32", funding_time_round="none"),
                 "production": dict(base, funding_time_round="1m")}
-    Sg = N.bucket_demean(P, model); r = {"decision_window": [frm, to]}
+    Sg = N.bucket_demean(P, model); r = {"measured_window": [frm, to]}
     for book, Wt in (("top5", N.book_top5(P, Sg)), ("neutral", N.book_bucketed(P, Sg))):
         ref_out, ref_nf, _ = T4.run(P, Wt, L.H, a0, a1, Fd)
         assert abs(ref_out["net"] - REF[name][f"current_{book}"]["net"]) < 1e-9          # research code still gives its stored number

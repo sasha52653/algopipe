@@ -1,0 +1,2 @@
+{"schema": "execution/1", "name": "carry", "fill": {"type": "taker_flat", "slippage_bps": 0.0},
+ "fees": {"hl:perp": {"taker_bps": 4.5}, "binance:spot": {"taker_bps": 10.0}, "default": {"taker_bps": 4.5}}, "funding": {"enabled": true}}

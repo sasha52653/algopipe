@@ -34,14 +34,14 @@ def test_simulate_timing_costs_funding_and_delay():
     times = T0 + B4 * np.arange(6); close = np.array([[100.0], [110.0], [99.0], [99.0], [99.0], [99.0]])
     ret = pd.DataFrame(close).pct_change().to_numpy(); fund = np.full((6, 1), 0.001)
     Wt = np.zeros((6, 1)); Wt[0, 0] = 1.0                                         # decide long at the close of bar 0
-    L = simulate(Wt, 1, times, ["x"], close, ret, fund, np.array([5e-4]), np.array([0.0]), 0, 6)
+    L = simulate(Wt, 1, times, ["x"], close, ret, fund, np.array([5e-4]), np.array([0.0]), 1, 6)
     b = L.bars
     assert np.isclose(b["gross"][1], 0.10) and np.isclose(b["fees"][1], -5e-4) and np.isclose(b["funding"][1], -0.001)   # held over (0, 1]
     assert np.isclose(b["gross"][2], 0.0) and np.isclose(b["fees"][2], -5e-4)    # book expired after 1 bar: sold at close 1
-    assert list(b["phase"]) == ["build"] + ["measure"] * 5
+    assert list(b["phase"]) == ["build"] + ["measure"] * 5                        # measured from bar 1, decisions from bar 0
     assert list(L.fills["qty"]) == [1.0, -1.0] and list(L.fills["price"]) == [100.0, 110.0]
-    Ld = simulate(Wt, 1, times, ["x"], close, ret, fund, np.array([5e-4]), np.array([0.0]), 0, 6, delay=1)
-    assert np.isclose(Ld.bars["gross"][2], -0.1) and list(Ld.fills["price"]) == [110.0, 99.0]     # filled one bar later
+    Ld = simulate(Wt, 1, times, ["x"], close, ret, fund, np.array([5e-4]), np.array([0.0]), 2, 6, delay=1)
+    assert np.isclose(Ld.bars.set_index("time")["gross"][times[2]], -0.1) and list(Ld.fills["price"]) == [110.0, 99.0]     # filled one bar later
 
 
 def test_metrics_and_alarms():

@@ -26,6 +26,16 @@ def create(store: Store, snapshot_id: str | None = None, note: str = "") -> dict
         raise ValueError(f"snapshot id {sid!r} already exists with different content")
     for rel in files:
         _freeze(store, sid, rel)
+    meta = {}
+    for name in ("symbols.csv",):                                     # reference tables travel with the snapshot
+        src = os.path.join(store.root, "meta", name)
+        if os.path.exists(src):
+            import shutil
+            dst = os.path.join(store.root, "snapshots", sid, "meta", name); os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if os.path.exists(dst) and sha256_file(dst) != sha256_file(src):
+                raise ValueError(f"snapshot {sid!r}: meta/{name} differs from the frozen copy")
+            shutil.copy2(src, dst); meta[name] = sha256_file(dst)
+    man["meta"] = meta
     with open(path, "w") as f:
         f.write(json.dumps(man, sort_keys=True, indent=1))
     return man
@@ -41,6 +51,16 @@ def _freeze(store: Store, sid: str, rel: str) -> None:
         os.link(os.path.join(store.root, rel), dst)
     except OSError:
         shutil.copy2(os.path.join(store.root, rel), dst)
+
+
+def meta_path(store: Store, man: dict, name: str) -> str | None:
+    """Frozen copy of a reference table (e.g. symbols.csv) recorded in the snapshot, or None."""
+    if name not in man.get("meta", {}):
+        return None
+    p = os.path.join(store.root, "snapshots", man["id"], "meta", name)
+    if sha256_file(p) != man["meta"][name]:
+        raise ValueError(f"snapshot {man['id']}: meta/{name} changed since snapshot")
+    return p
 
 
 def frozen(store: Store, man: dict, rel: str) -> str:
