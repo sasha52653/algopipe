@@ -27,6 +27,11 @@ bt validate specs/strategies/listing_short_base.json --exec specs/exec/research.
     --data binance_dev=specs/data/binance_dev_research.json --data binance_confirm=specs/data/binance_confirm_research.json \
     --data hl=specs/data/hl_4h_research.json       # exit 0 pass, 1 fail, 3 refused (unfrozen spec, vault)
 bt vault reserve --venue hyperliquid --from "2026-09-01"     # lock a holdout; bt vault release <id> --note "..." opens it once
+
+bt validate ideas/ --campaign ideas-1 --data ... --exec ... --scheme ...   # a batch: panels and features built once
+bt registry campaign --campaign ideas-1        # every validation re-judged at the campaign's final trial count
+bt registry import-trials --count 450 --campaign research-2026 --note "research phase"   # trials made before the module
+bt report <validation run_id>                  # HTML page for a validation
 ```
 
 Strategy files (`specs/strategies/`) hold everything a strategy is: universe, signal (a formula, a stored model, stored
