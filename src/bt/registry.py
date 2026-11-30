@@ -143,11 +143,13 @@ def _parquet(df: pd.DataFrame, path: str) -> None:
                    compression="zstd", compression_level=3, write_statistics=False)
 
 
-def write_run(reg: Registry, rid: str, manifest: dict, result: dict, ledger) -> str:
+def write_run(reg: Registry, rid: str, manifest: dict, result: dict, ledger, events=None) -> str:
     d = reg.run_dir(rid); os.makedirs(os.path.join(d, "ledger"), exist_ok=True)
     for name, obj in (("manifest.json", manifest), ("result.json", result)):
         with open(os.path.join(d, name), "w") as f:
             f.write(json.dumps(obj, sort_keys=True, indent=1, default=float) + "\n")
     for name in ("bars", "positions", "fills", "by_instrument"):
         _parquet(getattr(ledger, name), os.path.join(d, "ledger", f"{name}.parquet"))
+    if events is not None:                                        # event engine: stops, liquidation, kill switch
+        _parquet(events, os.path.join(d, "ledger", "events.parquet"))
     return d

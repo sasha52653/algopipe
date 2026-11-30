@@ -2,7 +2,8 @@
 
 Signals:    expression (formula over features), model (stored LightGBM bundle), external (stored scores), none
 Portfolios: top_bottom, bucket_neutral, basket, pair, fixed_weights
-Risk:       max_weight, max_gross here; stop, vol_target, kill_switch need the event engine (phase 5)
+Risk:       max_weight, max_gross act on each sub-book here; stop, vol_target, kill_switch depend on the path of
+            positions and run in the event engine (bt.engine.event), which bt run picks automatically
 """
 from __future__ import annotations
 import json, warnings
@@ -15,6 +16,7 @@ from . import portfolio as PF, expr as E
 SIGNALS = {"expression", "model", "external", "none"}
 BOOKS = {"top_bottom", "bucket_neutral", "basket", "pair", "fixed_weights"}
 VECTOR_RISK = {"max_weight", "max_gross"}
+PATH_RISK = {"stop", "vol_target", "kill_switch"}
 
 
 class InvalidSpec(ValueError):
@@ -30,9 +32,13 @@ def load(path_or_obj) -> dict:
         raise InvalidSpec(f"signal type {sig!r} is not available yet")
     if pf in ("top_bottom", "bucket_neutral") and sig == "none":
         raise InvalidSpec(f"portfolio {pf} needs a signal")
-    for r in s.get("risk", []):
-        if r["rule"] not in VECTOR_RISK:
-            raise InvalidSpec(f"risk rule {r['rule']!r} depends on the path of positions; it runs in the event engine (phase 5)")
+    from ..engine.event import parse_rules
+    try:
+        parse_rules(s.get("risk"), int(s["portfolio"].get("hold_bars", 1)))
+    except ValueError as e:
+        raise InvalidSpec(str(e)) from None
+    if sum(r["rule"] in ("vol_target",) for r in s.get("risk", [])) > 1 or sum(r["rule"] == "kill_switch" for r in s.get("risk", [])) > 1:
+        raise InvalidSpec("at most one vol_target and one kill_switch rule")
     bpd = 6 if s["bar"] == "4h" else {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "1d": 1}[s["bar"]]
     for f in (s["signal"].get("expr"), s["portfolio"].get("when")):
         if f:
@@ -110,12 +116,46 @@ def signal_of(spec: dict, cx: Context, store, override=None) -> np.ndarray | Non
     return _post(x, sig.get("post", []), cx)
 
 
-def decisions(spec: dict, cx: Context, store, full=None, signal=None) -> np.ndarray:
+def path_rules(spec: dict) -> bool:
+    return any(r["rule"] in PATH_RISK for r in spec.get("risk", []))
+
+
+def decisions(spec: dict, cx: Context, store, full=None, signal=None, with_rebook: bool = False):
     """Wt: weights of the sub-book decided at each bar close, (n_times, n_instruments of `full`).
     Features, signals and conditions are computed on cx.panel, the main-venue columns; `full` (default cx.panel)
-    may hold partner columns from a join, which only pair books trade."""
+    may hold partner columns from a join, which only pair books trade.
+    with_rebook: also return rebook(t, banned) -> the row for bar t without the banned (full column, side) pairs, for
+    stop cool-offs. A top_bottom book takes the next-ranked names (the research convention: longs first, then shorts
+    among names not already long); other books drop the banned positions."""
     full = full if full is not None else cx.panel
     x = signal_of(spec, cx, store, override=signal)
+    Wt = _decisions(spec, cx, x, full)
+    if not with_rebook:
+        return Wt
+    rebook = None
+    if spec["portfolio"]["type"] == "top_bottom":
+        pf = spec["portfolio"]; nl, ns = int(pf.get("n_long", 5)), int(pf.get("n_short", 5)); gross = float(pf.get("gross", 1.0))
+        need = max(int(pf.get("min_names", 15)), nl + ns)
+        to_full = np.asarray(cx.panel.meta["full_index"]) if full is not cx.panel else np.arange(len(cx.panel.instruments))
+        to_main = {int(j): k for k, j in enumerate(to_full)}
+
+        def rebook(t, banned):
+            ids = np.nonzero(np.isfinite(x[t]))[0]
+            out = np.zeros(len(full.instruments))
+            if len(ids) < need:
+                return out
+            o = ids[np.argsort(x[t, ids], kind="stable")]
+            bl = {to_main[i] for i, s in banned if s > 0 and i in to_main}; bs = {to_main[i] for i, s in banned if s < 0 and i in to_main}
+            longs = [i for i in o[::-1] if i not in bl][:nl] if nl else []
+            shorts = [i for i in o if i not in bs and i not in longs][:ns] if ns else []
+            row = np.zeros(len(cx.panel.instruments))
+            row[longs] = gross / 2 / max(nl, 1); row[shorts] = -gross / 2 / max(ns, 1)
+            out[to_full] = PF.apply_risk(row[None, :], spec.get("risk"))[0]
+            return out
+    return Wt, rebook
+
+
+def _decisions(spec: dict, cx: Context, x, full) -> np.ndarray:
     pf = dict(spec["portfolio"]); kind = pf.pop("type")
     pn = cx.panel
     if kind == "top_bottom":

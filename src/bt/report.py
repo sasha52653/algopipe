@@ -115,6 +115,14 @@ def _bar_chart(labels, values, title):
             f'<line class="cross" y1="{T}" y2="{H-B}" stroke="var(--text-secondary)" stroke-dasharray="3 3" style="display:none"/></svg><div class="tip"></div></div>')
 
 
+def _engine_block(e) -> str:
+    """Event-engine counters (stops, maker fills, liquidation, kill switch); nothing for the vectorized engine."""
+    if not e or e.get("engine") != "event":
+        return ""
+    rows = "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(str(v))}</td></tr>" for k, v in e.items() if k != "engine" and v is not None)
+    return f'<h2>Event engine</h2><div class="scroll"><table>{rows}</table></div>'
+
+
 def render(run_dir: str) -> dict:
     res = json.load(open(os.path.join(run_dir, "result.json"))); man = json.load(open(os.path.join(run_dir, "manifest.json")))
     bars = pq.read_table(os.path.join(run_dir, "ledger", "bars.parquet")).to_pandas()
@@ -151,7 +159,7 @@ def render(run_dir: str) -> dict:
 <h2>Monthly net P&L, %</h2><div class="scroll"><table><tr><th>Year</th>{''.join(f'<th>{x}</th>' for x in months)}<th>Year</th></tr>{mt}</table></div>
 <h2>Instruments, % of capital over the window</h2><div class="scroll"><table><tr><th>Instrument</th><th>Net</th><th>Gross</th><th>Costs</th><th>Funding</th></tr>{inst_rows}</table></div>
 <h2>All metrics</h2><div class="scroll"><table>{''.join(f'<tr><td>{k}</td><td>{v}</td></tr>' for k, v in m.items())}</table></div>
-</div></div><script>{JS}</script></body></html>"""
+{_engine_block(res.get('engine'))}</div></div><script>{JS}</script></body></html>"""
     p = os.path.join(out, "report.html")
     with open(p, "w") as f:
         f.write(page)

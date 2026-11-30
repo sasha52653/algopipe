@@ -151,3 +151,15 @@ def test_model_spec_refit_on_golden(gstore, tmp_path):
     assert sc["time"].min() >= to_ns("2026-04-20 00:00") and len(sc) > 100
     blk = a["refits"]["g"]["blocks"][0]
     assert blk["block"][0] == to_ns("2026-04-20 00:00") and blk["train_rows"] > 0
+
+
+def test_through_bps_variant_needs_maker_fills(gstore, tmp_path):
+    s = golden_strategy()
+    sch = golden_scheme(robustness=[{"through_bps": 20}], pass_rule=None); sch.pop("search"); sch.pop("baseline"); sch.pop("pass_rule")
+    sch["pass"] = "robust(through_bps=20).net > -1000"
+    with pytest.raises(ValueError, match="maker fills"):
+        validate(s, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r1"))
+    mk = dict(MG.EXEC["research"], fill={"type": "maker", "offset_sigma": 0.25, "through_bps": 5, "fallback_after_bars": 2})
+    res = validate(s, {"g": MG.DATA}, mk, sch, gstore, runs=str(tmp_path / "r2"))
+    conf = [w["metrics"]["net"] for w in res["windows"] if "confirm" in w["groups"]]; strict = [r["metrics"]["net"] for r in res["robustness"]["through_bps=20"]]
+    assert len(strict) == len(conf) == 1 and strict[0] != conf[0]          # fewer limit orders fill when the bar must trade 20 bps through

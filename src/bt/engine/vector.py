@@ -34,7 +34,9 @@ def overlap(Wt: np.ndarray, H: int) -> np.ndarray:
 
 
 def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, close: np.ndarray, ret: np.ndarray,
-             funding: np.ndarray | None, fee: np.ndarray, slip: np.ndarray, start: int, end: int, delay: int = 0) -> Ledger:
+             funding: np.ndarray | None, fee: np.ndarray, slip: np.ndarray, start: int, end: int, delay: int = 0, impact=None) -> Ledger:
+    """impact(t_index_array, abs_trade) -> impact cost of the taker trades at close t (taker_impact fills); booked with
+    the other costs of that trade in row t + 1."""
     T, N = Wt.shape
     m0 = start; start = max(0, m0 - hold_bars - delay - 1)                 # first decision bar
     D = np.zeros_like(Wt); D[start:end] = Wt[start:end]
@@ -46,6 +48,10 @@ def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, clo
     r = np.nan_to_num(ret)
     g_i = Wp * r
     fee_i, slip_i = dWp * fee[None, :], dWp * slip[None, :]
+    dW = np.diff(W, axis=0, prepend=np.zeros((1, N)))                      # trade at close t
+    imp = impact(np.arange(T), np.abs(dW)) if impact is not None else None
+    if imp is not None:
+        slip_i = slip_i.copy(); slip_i[1:] += imp[:-1]
     if funding is not None:
         f_i = -Wp * np.nan_to_num(funding)
         known = np.isfinite(funding)
@@ -62,10 +68,9 @@ def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, clo
     ins = np.array(instruments, dtype=object)
     ti, ii = np.nonzero(Wp[rows] != 0); ti = ti + start
     positions = pd.DataFrame({"time": times[ti], "instrument": ins[ii], "weight": Wp[ti, ii], "price": close[ti, ii]})
-    dW = np.diff(W, axis=0, prepend=np.zeros((1, N)))                      # trade at close t
     ti, ii = np.nonzero(dW[start:end] != 0); ti = ti + start
     fills = pd.DataFrame({"time": times[ti], "instrument": ins[ii], "qty": dW[ti, ii], "price": close[ti, ii],
-                          "fee": np.abs(dW[ti, ii]) * fee[ii], "slippage": np.abs(dW[ti, ii]) * slip[ii], "kind": "taker"})
+                          "fee": np.abs(dW[ti, ii]) * fee[ii], "slippage": np.abs(dW[ti, ii]) * slip[ii] + (imp[ti, ii] if imp is not None else 0.0), "kind": "taker"})
     ms = slice(m0, end)
     bi = pd.DataFrame({"instrument": ins, "gross": g_i[ms].sum(0), "cost": -(fee_i + slip_i)[ms].sum(0), "funding": f_i[ms].sum(0)})
     bi["net"] = bi["gross"] + bi["cost"] + bi["funding"]

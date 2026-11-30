@@ -128,8 +128,10 @@ def fixed_weights(weights: dict, instruments, T: int, live: np.ndarray, **_) -> 
 
 def apply_risk(Wt: np.ndarray, rules: list) -> np.ndarray:
     """Rules that act on each sub-book alone (no position history): max_weight, max_gross.
-    stop, vol_target and kill_switch depend on the path of positions and run in the event engine (phase 5)."""
+    stop, vol_target and kill_switch depend on the path of positions; the event engine applies them, so they are skipped here."""
     for r in rules or []:
+        if r["rule"] in ("stop", "vol_target", "kill_switch"):
+            continue
         if r["rule"] == "max_weight":
             Wt = np.clip(Wt, -r["per_instrument"], r["per_instrument"])
         elif r["rule"] == "max_gross":

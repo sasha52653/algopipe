@@ -20,9 +20,15 @@ def _obj(x):
     return json.load(open(x)) if isinstance(x, str) else x
 
 
-def backtest(strategy, data, execution, store: Store, frm: str, to: str | None = None, panel=None, signal=None, cx=None) -> dict:
+def engine_for(s: dict, ex: dict) -> str:
+    """'event' when a risk rule, the fill model or margin depends on the path of positions, else 'vector'."""
+    return "event" if ST.build.path_rules(s) or EX.needs_event(ex) else "vector"
+
+
+def backtest(strategy, data, execution, store: Store, frm: str, to: str | None = None, panel=None, signal=None, cx=None, engine: str = "auto") -> dict:
     """One backtest measured on [frm, to), nothing recorded. signal: a precomputed (n_times, n_main) score array that
-    replaces the strategy's own signal (walk-forward model predictions); cx: a Context to reuse (same panel, same universe)."""
+    replaces the strategy's own signal (walk-forward model predictions); cx: a Context to reuse (same panel, same universe).
+    engine: auto (vectorized unless the strategy or execution needs the event engine), vector or event."""
     s, ds, ex = ST.load(_obj(strategy)), _obj(data), EX.load(_obj(execution))
     from .schemas import validate
     validate(ds, "data")
@@ -35,7 +41,13 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
     mv = pn.main_view()                                      # features and signals on the main-venue columns only
     if cx is None or cx.panel is not mv:
         cx = Context(mv, ST.build.universe_mask(s, mv), factor)
-    Wt = ST.decisions(s, cx, store, pn, signal=signal)
+    need = engine_for(s, ex)
+    eng = need if engine == "auto" else engine
+    if eng not in ("vector", "event"):
+        raise ValueError(f"engine must be auto, vector or event, not {engine!r}")
+    if eng == "vector" and need == "event":
+        raise ValueError("this strategy or execution spec depends on the path of positions (stop, vol_target, kill_switch, maker fills or margin); it needs the event engine")
+    Wt, rebook = ST.decisions(s, cx, store, pn, signal=signal, with_rebook=True)
     start = int(np.searchsorted(pn.times, to_ns(frm), side="left"))
     end = int(np.searchsorted(pn.times, to_ns(to), side="left")) if to else len(pn.times)
     hold = int(s["portfolio"].get("hold_bars", 1)); delay = EX.delay_bars(ex) + int(s.get("schedule", {}).get("delay_bars", 0))
@@ -45,8 +57,21 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
         raise ValueError("measured window shorter than 2 bars")
     fee, slip = EX.cost_rates(ex, pn.instruments)
     ret = pd.DataFrame(pn["close"]).pct_change(fill_method=None).to_numpy() if mv is not pn else cx.get("ret")
-    led = simulate(Wt, hold, pn.times, pn.instruments, pn["close"], ret,
-                   pn.fields.get("funding") if EX.funding_enabled(ex) else None, fee, slip, start, end, delay)
+    fund = pn.fields.get("funding") if EX.funding_enabled(ex) else None
+    sigma = _full(cx.get("sigma"), pn, mv)
+    from .data.universe import adv_usd
+    impact = EX.impact_model(ex, adv_usd(pn, 7) if ex["fill"]["type"] == "taker_impact" else None, sigma, cx.bpd)
+    engine_info = {"engine": eng}
+    if eng == "vector":
+        led = simulate(Wt, hold, pn.times, pn.instruments, pn["close"], ret, fund, fee, slip, start, end, delay, impact=impact)
+    else:
+        from .engine.event import simulate_event, parse_rules
+        led, extras = simulate_event(Wt, hold, pn.times, pn.instruments, pn["close"], pn["high"], pn["low"], ret, fund, sigma, fee, slip, start, end,
+                                     delay, rules=parse_rules(s.get("risk"), hold), rebook=rebook, execution=ex["fill"],
+                                     maker_fee=EX.maker_rates(ex, pn.instruments), impact=impact, margin=ex.get("margin"),
+                                     open_=pn.fields.get("open"), bpd=cx.bpd)
+        engine_info = {k: v for k, v in extras.items() if k not in ("events", "state")}
+        engine_info["_events"] = extras["events"]; engine_info["_state"] = extras["state"]
     mb = led.bars[led.bars["phase"] == "measure"]
     rows = np.searchsorted(pn.times, mb["time"].to_numpy())
     met = M.compute(mb, pn.bar, cx.get("factor_ret")[rows], cx.get("alt_ret")[rows])
@@ -63,18 +88,28 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
     window = {"from": frm, "to": to, "first_measured": str(np.datetime64(int(mb["time"].iloc[0]), "ns")) + "Z",
               "last_measured": str(np.datetime64(int(mb["time"].iloc[-1]), "ns")) + "Z", "build_bars": hold + delay,
               "venue": ds["venue"], "t0": int(mb["time"].iloc[0]), "t1": int(mb["time"].iloc[-1])}
+    events, state = engine_info.pop("_events", None), engine_info.pop("_state", None)
     return {"metrics": met, "alarms": al, "window": window, "ledger": led, "strategy": s, "execution": ex, "cx": cx,
-            "factor_ret": cx.get("factor_ret")[rows], "alt_ret": cx.get("alt_ret")[rows]}
+            "factor_ret": cx.get("factor_ret")[rows], "alt_ret": cx.get("alt_ret")[rows], "engine": engine_info, "events": events, "state": state}
 
 
-def run(strategy, data, execution, store: Store, frm: str, to: str | None = None, runs: str | None = "runs", panel=None, campaign: str = "default") -> dict:
+def _full(x: np.ndarray, pn, mv) -> np.ndarray:
+    """A main-view feature spread to the full panel's columns (NaN for partner columns)."""
+    if mv is pn:
+        return x
+    out = np.full(pn.shape, np.nan); out[:, mv.meta["full_index"]] = x
+    return out
+
+
+def run(strategy, data, execution, store: Store, frm: str, to: str | None = None, runs: str | None = "runs", panel=None, campaign: str = "default",
+        engine: str = "auto") -> dict:
     """One backtest measured on [frm, to); the book is built from data before frm. Returns {run_id, run_dir, metrics, ...}.
     runs=None runs without recording (tests, acceptance checks); every recorded run is a trial of its family."""
     s, ds, ex = ST.load(_obj(strategy)), _obj(data), EX.load(_obj(execution))
     if runs is not None:
         from .validation import governance as GV
         GV.Vault(runs).check([{"venue": ds["venue"], "t0": to_ns(frm), "t1": to_ns(to) if to else None}], consume_for="run")
-    out = backtest(s, ds, ex, store, frm, to, panel)
+    out = backtest(s, ds, ex, store, frm, to, panel, engine=engine)
     met, al, window, led = out["metrics"], out["alarms"], out["window"], out["ledger"]
     if runs is None:
         return out
@@ -91,7 +126,7 @@ def run(strategy, data, execution, store: Store, frm: str, to: str | None = None
                 "hashes": {k: hash_obj(v) for k, v in inputs.items() if v is not None},
                 "snapshot": {"id": man_snap["id"], "content_hash": man_snap["content_hash"]}, "code": code, "versions": R.versions(), "seed": 0}
     result = {"schema": "result/1", "run_id": rid, "verdict": None, "dev": code["dev"], "window": window, "metrics": met, "alarms": al,
-              "trials": tr}
-    d = R.write_run(reg, rid, manifest, result, led)
+              "trials": tr, "engine": out["engine"]}
+    d = R.write_run(reg, rid, manifest, result, led, events=out.get("events"))
     out.update({"run_id": rid, "run_dir": d, "family": fam, "trials": tr, "dev": code["dev"]})
     return out

@@ -88,7 +88,7 @@ def cmd_run(a) -> dict:
     from . import api, registry as R
     from .util import hash_obj
     try:
-        res = api.run(a.strategy, a.data, a.exec, _store(a), a.frm, a.to, runs=_runs(a), campaign=a.campaign)
+        res = api.run(a.strategy, a.data, a.exec, _store(a), a.frm, a.to, runs=_runs(a), campaign=a.campaign, engine=a.engine)
     except (ValueError, FileNotFoundError, json.JSONDecodeError) as e:
         try:
             raw = json.load(open(a.strategy))
@@ -97,7 +97,7 @@ def cmd_run(a) -> dict:
         except Exception:                                        # noqa: BLE001  (unreadable file: nothing to attribute)
             pass
         raise
-    out = {k: res[k] for k in ("run_id", "run_dir", "family", "trials", "dev", "metrics", "alarms", "window")}
+    out = {k: res[k] for k in ("run_id", "run_dir", "family", "trials", "dev", "metrics", "alarms", "window", "engine")}
     if a.report:
         from .report import render
         out["report"] = render(res["run_dir"])["report"]
@@ -235,6 +235,8 @@ def main(argv=None) -> int:
     r.add_argument("--from", dest="frm", required=True); r.add_argument("--to", default=None)
     r.add_argument("--runs", default=None, help="runs directory (default: $BT_RUNS or ./runs)"); r.add_argument("--report", action="store_true")
     r.add_argument("--campaign", default="default")
+    r.add_argument("--engine", choices=["auto", "vector", "event"], default="auto",
+                   help="auto: the event engine when a stop, vol_target or kill_switch rule, maker fills or margin need it")
     rp = sub.add_parser("report"); rp.add_argument("run_id"); rp.add_argument("--runs", default=None)
     rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials", "import-trials", "campaign"]); rg.add_argument("run_id", nargs="?")
     rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20); rg.add_argument("--campaign")

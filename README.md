@@ -3,7 +3,7 @@
 Strategy research pipeline. The first module is `bt`, a deterministic backtester that runs strategies given as JSON files,
 for both historical tests and paper trading.
 
-Status: phases 1 (data), 2 (core engine), 3 (strategy JSON) and 4 (validation) built and accepted on 2026-11-30. Phases 5 (event engine) and 6 (paper, portfolio) are not started.
+Status: phases 1 (data), 2 (core engine), 3 (strategy JSON), 4 (validation) and 5 (event engine) built and accepted on 2026-11-30. Phase 6 (paper, portfolio) is not started.
 
 ## Quick start
 
@@ -19,6 +19,8 @@ bt check specs/hl_4h.json                             # validate a spec file aga
 bt scores import preds.npz --prefix hl:perp:          # external predictions -> scores_id for a strategy file
 bt run specs/strategies/hl_top5_modelC.json --data specs/hl_4h.json --exec specs/exec/research.json \
        --from "2025-03-12 04:00" --report             # one backtest; writes runs/<run_id>/ and a line in runs/registry.jsonl
+bt run specs/strategies/hl_top5_stop_modelC.json --data specs/hl_4h.json --exec specs/exec/maker.json \
+       --from "2025-03-12 04:00"                      # a stop rule or maker fills: routed to the event engine (--engine to force)
 bt report <run_id>                                    # runs/<run_id>/report/report.html (+ daily.csv, monthly.csv)
 bt registry list | show <run_id> | trials <family>
 bt model import seed0.txt seed1.txt --features portable64 --trained-through "2026-11-22 08:00"   # -> model_id
@@ -87,6 +89,33 @@ uncommitted code cannot pass.
 predictions bit for bit (269,044 rows; the last three bars differ because the research flow files end earlier) and the
 top-5 book's 98.6 %/yr. Both validations pass from committed code; the walk-forward one reruns in seconds from the
 prediction cache.
+
+## Event engine (phase 5)
+
+Strategies with path-dependent rules, and executions whose fills depend on the path, run bar by bar in the event engine
+(`bt.engine.event`); `bt run` and `bt validate` pick it automatically. Positions are held as lots (one per instrument
+per sub-book, with entry price, volatility at entry and expiry), so staggered books, stops and holding periods share one
+state (`BookState`, which the paper module will save).
+
+- Risk rules (strategy file): `stop` (`sigma` x volatility at entry x sqrt(`horizon_bars`), or `pct` of the entry
+  price; `side`; `cooloff_bars` bans the instrument and side from the next bar on, a top-5 book takes the next-ranked
+  name; `check` close or intrabar, intrabar exits at the stop level), `vol_target` (`annual_vol`, `lookback_days`,
+  `max_scale`), `kill_switch` (`drawdown_pct` of capital, `resume_after_bars`). Fractions throughout: 0.1 = 10%.
+- Fills (execution file): `maker` (limit at the close -/+ `offset_sigma` x sigma, filled only if the next bar trades
+  through by `through_bps`, re-posted until filled or `fallback_after_bars` turn it into a taker trade; `maker_bps` in
+  the fee table) and `taker_impact` (`curve` sqrt or a fitted table against the order's share of ADV; needs
+  `capital_usd`; runs in either engine). Stops, liquidations and the kill switch always trade as taker.
+- Margin: `leverage` caps gross at leverage x equity; equity at or below `maintenance` x gross liquidates the book at
+  `liquidation_cost_bps` and the run stays flat.
+
+`scripts/accept_phase5.py`, 46/46 checks: the top-5 book with a 2.5-sigma short stop, both-leg stop, 7-day cool-off and
+4-sigma cool-off variants, written as strategy files, equals the research `stopped_book` per bar (1e-15) on Binance
+2021-24, Binance 2024-26 and Hyperliquid, with the same stop counts and the stored results (HL shorts-only 97.9 %/yr,
+Sharpe 3.29); maker execution equals the research maker simulation per bar (1e-16) for the reversal book in every
+variant and for the top-5 book (HL 92.7, Binance 57.8 %/yr). With no path rules the event engine gives the vectorized
+ledger. The poison test passes for the engine and fails for the lookahead version of the maker fallback, which
+reproduces the discarded research run exactly (279.7 %/yr, Sharpe 8.52). Five years x 100 instruments with stops,
+cool-off and maker fills run in under 2 seconds.
 
 ## Agreed decisions for version 1
 

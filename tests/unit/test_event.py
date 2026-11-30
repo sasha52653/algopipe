@@ -1,0 +1,199 @@
+"""Event engine: equivalence with the vectorized engine, stops and cool-offs, intrabar stops, maker fills and fallback,
+margin, kill switch, vol target, impact costs, routing, and the poison test against a lookahead fallback."""
+import json, os, shutil, sys
+import numpy as np, pandas as pd, pytest
+HERE = os.path.dirname(os.path.abspath(__file__)); G = os.path.join(HERE, "..", "golden"); sys.path.insert(0, G)
+import make_golden as MG
+from bt.data.store import Store
+from bt.data import panel as P, scores as SC
+from bt.features import Context
+from bt import api, strategy as ST, execution as EX
+from bt.strategy.build import universe_mask
+from bt.engine.event import simulate_event, parse_rules, vol_scale
+from bt.engine.checks import poison, first_difference
+
+COLS = ["gross", "fees", "slippage", "funding", "net", "gross_exposure", "net_exposure", "turnover"]
+
+
+@pytest.fixture(scope="module")
+def gstore(tmp_path_factory):
+    root = tmp_path_factory.mktemp("g") / "store"
+    shutil.copytree(os.path.join(G, "store"), root, ignore=shutil.ignore_patterns("scores"))
+    return Store(str(root))
+
+
+@pytest.fixture(scope="module")
+def sid(gstore):
+    return SC.put(gstore, MG.reversal_scores(gstore))
+
+
+def test_event_engine_equals_vectorized_without_path_rules(gstore, sid):
+    for k, (s, e) in MG.strategies(sid).items():
+        v = api.backtest(s, MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None, engine="vector")
+        ev = api.backtest(s, MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None, engine="event")
+        assert ev["engine"]["engine"] == "event" and v["engine"] == {"engine": "vector"}
+        a, b = v["ledger"].bars, ev["ledger"].bars
+        assert list(a["time"]) == list(b["time"]) and list(a["phase"]) == list(b["phase"])
+        assert np.max(np.abs(a[COLS].to_numpy() - b[COLS].to_numpy())) < 1e-12, k
+        pa, pb = v["ledger"].positions, ev["ledger"].positions
+        pa = pa[pa["weight"].abs() > 1e-12].reset_index(drop=True)
+        assert pa[["time", "instrument"]].equals(pb[["time", "instrument"]]) and np.allclose(pa["weight"], pb["weight"], atol=1e-12, rtol=0)
+        assert abs(v["metrics"]["net"] - ev["metrics"]["net"]) < 1e-6
+
+
+# --------------------------------------------------------------------------------------------- hand-made paths
+def _run(Wt, close, hold, risk=None, execution=None, high=None, low=None, sigma=0.01, start=None, end=None, margin=None, **kw):
+    T, N = close.shape
+    times = (np.arange(T) * 4 * 3600 * 10**9).astype(np.int64)
+    ret = pd.DataFrame(close).pct_change(fill_method=None).to_numpy()
+    sig = np.full((T, N), sigma)
+    return simulate_event(np.asarray(Wt, float), hold, times, [f"x:perp:I{i}" for i in range(N)], close, close if high is None else high,
+                          close if low is None else low, ret, None, sig, np.zeros(N), np.zeros(N), hold + 2 if start is None else start,
+                          T if end is None else end, rules=parse_rules(risk, hold), execution=execution, margin=margin, **kw)
+
+
+def _held(led, T):
+    """Position held over (t-1, t] per bar, instrument 0."""
+    q = np.zeros(T)
+    p = led.positions[led.positions["instrument"] == "x:perp:I0"]
+    q[(p["time"].to_numpy() // (4 * 3600 * 10**9)).astype(int)] = p["weight"].to_numpy()
+    return q
+
+
+def test_sigma_stop_closes_the_lot_at_the_close_that_crosses():
+    T = 20; close = np.full((T, 2), 100.0)
+    close[6:, 1] = 103.0; close[7:, 1] = 105.0                  # the short leg moves 3% then 5% against us
+    Wt = np.zeros((T, 2)); Wt[3] = [5.0, -5.0]                    # one sub-book at bar 3, held 5 bars: lots of +1 / -1
+    led, x = _run(Wt, close, 5, [{"rule": "stop", "side": "short", "sigma": 2.0, "horizon_bars": 4}], start=1)   # limit 2 x 1% x 2 = 4%
+    ev = x["events"]
+    assert list(ev["kind"]) == ["stop"] and ev["instrument"].iloc[0] == "x:perp:I1" and ev["time"].iloc[0] == 7 * 4 * 3600 * 10**9
+    held = led.positions.pivot(index="time", columns="instrument", values="weight").fillna(0.0)
+    assert held["x:perp:I1"].loc[7 * 14400 * 10**9] == -1.0 and 8 * 14400 * 10**9 not in held.index[held["x:perp:I1"] != 0]
+    assert held["x:perp:I0"].loc[8 * 14400 * 10**9] == 1.0          # the long lot keeps its expiry (bar 8)
+    led2, x2 = _run(Wt, close, 5, [{"rule": "stop", "side": "long", "sigma": 2.0, "horizon_bars": 4}], start=1)
+    assert len(x2["events"]) == 0
+
+
+def test_cooloff_bans_the_side_from_the_next_bar_and_lots_expiring_now_are_not_stopped():
+    T = 24; close = np.full((T, 1), 100.0); close[10:] = 106.0
+    Wt = np.zeros((T, 1)); Wt[1:] = -3.0                          # a short sub-book every bar, hold 3: lots of -1
+    led, x = _run(Wt, close, 3, [{"rule": "stop", "side": "short", "pct": 0.05, "cooloff_bars": 4}], start=4)
+    assert (x["events"]["kind"] == "stop").sum() == 2               # lots from bars 8 and 9; the bar-7 lot expires at 10
+    q = _held(led, T)
+    assert q[10] == -3                                              # held into bar 10: lots 7, 8, 9
+    assert list(q[11:17]) == [-1, -1, -1, 0, 0, -1]                 # bar 10's decision is allowed, 11-14 banned, 15 trades again
+
+
+def test_intrabar_stop_exits_at_the_stop_level():
+    T = 12; close = np.full((T, 1), 100.0); close[6] = 98.0; close[7:] = 98.0
+    low = close.copy(); low[6] = 93.0                               # trades 7% down inside bar 6, closes 2% down
+    Wt = np.zeros((T, 1)); Wt[3] = 4.0                              # long lot of 1, bars 3..7
+    rule = {"rule": "stop", "side": "long", "pct": 0.05}
+    _, xc = _run(Wt, close, 4, [dict(rule, check="close")], low=low, start=1)
+    led, xi = _run(Wt, close, 4, [dict(rule, check="intrabar")], low=low, start=1)
+    assert len(xc["events"]) == 0 and len(xi["events"]) == 1
+    row = led.bars[led.bars["time"] == 6 * 14400 * 10**9].iloc[0]
+    assert abs(row["gross"] - (-0.05)) < 1e-15                      # exit at 95: 1 x (95 / 100 - 1)
+    assert _held(led, T)[7] == 0
+
+
+def test_maker_fills_only_when_the_next_bar_trades_through_and_fallback_uses_past_bars_only():
+    T = 12; close = np.full((T, 1), 100.0); low = close.copy(); high = close.copy()
+    low[5] = 99.2                                                   # not through the 99 limit (c=1, sigma 1%)
+    low[6] = 98.9                                                   # through by more than 5 bps: fills at 99
+    Wt = np.zeros((T, 1)); Wt[4] = 8.0                              # long lot of 1 decided at bar 4
+    ex = {"type": "maker", "offset_sigma": 1.0, "through_bps": 5, "fallback_after_bars": None}
+    led, x = _run(Wt, close, 8, None, execution=ex, high=high, low=low, start=1, maker_fee=np.array([2e-4]))
+    f = led.fills
+    assert list(f["kind"]) == ["maker"] and f["time"].iloc[0] == 6 * 14400 * 10**9 and f["price"].iloc[0] == 99.0
+    row = led.bars[led.bars["time"] == 6 * 14400 * 10**9].iloc[0]
+    assert abs(row["gross"] - (100 / 99 - 1)) < 1e-15 and abs(row["fees"] + 2e-4) < 1e-18
+    led2, _ = _run(Wt, close, 8, None, execution=dict(ex, fallback_after_bars=1), high=high, low=low, start=1, maker_fee=np.array([2e-4]))
+    f2 = led2.fills                                                 # unfilled in bar 5 -> taker at the close of bar 5
+    assert list(f2["kind"]) == ["taker"] and f2["time"].iloc[0] == 5 * 14400 * 10**9
+
+
+def test_margin_liquidates_and_stays_flat():
+    T = 15; close = np.full((T, 1), 100.0); close[8:] = 30.0       # a 70% crash on a 3x long
+    Wt = np.zeros((T, 1)); Wt[2:] = 3.0
+    led, x = _run(Wt, close, 1, None, start=3, margin={"maintenance": 0.1, "liquidation_cost_bps": 100})
+    assert x["liquidated_at"] == 8 * 14400 * 10**9 and list(x["events"]["kind"]) == ["liquidation"]
+    q = _held(led, T)
+    assert q[8] == 3 and (q[9:] == 0).all()
+    assert led.bars[led.bars["time"] == 9 * 14400 * 10**9]["slippage"].iloc[0] == pytest.approx(-0.03)   # 100 bps on 3
+    led, x = _run(Wt, close, 1, None, start=3, margin={"leverage": 2.0, "maintenance": 0.01})
+    assert x["leverage_capped_bars"] > 0 and _held(led, T)[5] == 2.0
+
+
+def test_kill_switch_goes_flat_and_resumes():
+    T = 40; close = np.full((T, 1), 100.0); close[10:] = 80.0      # -20% on a long of 1
+    Wt = np.zeros((T, 1)); Wt[2:] = 1.0
+    led, x = _run(Wt, close, 1, [{"rule": "kill_switch", "drawdown_pct": 0.15, "resume_after_bars": 6}], start=3)
+    q = _held(led, T)
+    assert x["kill_switch_trips"] == 1 and (q[11:17] == 0).all() and q[18] == 1
+    led, x = _run(Wt, close, 1, [{"rule": "kill_switch", "drawdown_pct": 0.15}], start=3)
+    assert (_held(led, T)[11:] == 0).all()
+
+
+def test_vol_target_scale():
+    T = 2000; rng = np.random.default_rng(1)
+    ret = rng.normal(0, 0.01, (T, 1)); Wt = np.ones((T, 1))
+    sc = vol_scale(Wt, 1, ret, None, {"annual_vol": 0.2, "lookback_days": 60, "max_scale": 5.0}, 6)
+    want = 0.2 / (0.01 * np.sqrt(365 * 6))
+    assert abs(np.median(sc[500:]) / want - 1) < 0.05 and sc[:150].max() == 1.0
+    assert vol_scale(Wt, 1, ret, None, {"annual_vol": 5.0, "lookback_days": 60, "max_scale": 2.0}, 6).max() == 2.0
+
+
+# --------------------------------------------------------------------------------------------- golden data
+def test_routing_and_specs(gstore, sid):
+    s, e = MG.strategies(sid)["top"]
+    stop = dict(s, risk=[{"rule": "stop", "side": "short", "sigma": 2.5}])
+    r = api.backtest(stop, MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None)
+    assert r["engine"]["engine"] == "event" and "stops" in r["engine"]
+    with pytest.raises(ValueError, match="needs the event engine"):
+        api.backtest(stop, MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None, engine="vector")
+    mk = dict(MG.EXEC[e], fill={"type": "maker", "offset_sigma": 0.25, "through_bps": 5, "fallback_after_bars": 2})
+    r = api.backtest(s, MG.DATA, mk, gstore, "2026-03-17 00:00", None)
+    assert r["engine"]["engine"] == "event" and 0 < r["engine"]["maker_fill_share"] < 1
+    for bad, words in ((dict(mk, fees={"default": {"taker_bps": 4.5}}), "maker_bps"),
+                       (dict(MG.EXEC[e], fill={"type": "taker_impact", "curve": {"type": "sqrt", "coef": 1.0}}), "capital_usd"),
+                       (dict(MG.EXEC[e], constraints={"min_order_usd": 10}), "constraints"),
+                       (dict(MG.EXEC[e], margin={"maintenance": "venue_table"}), "venue table")):
+        with pytest.raises(ValueError, match=words):
+            EX.load(bad)
+
+
+def test_impact_costs_equal_in_both_engines_and_follow_the_curve(gstore, sid):
+    s, e = MG.strategies(sid)["top"]
+    ex = dict(MG.EXEC[e], fill={"type": "taker_impact", "slippage_bps": 0.0, "curve": {"type": "sqrt", "spread_bps": 1.0, "coef": 0.5}}, capital_usd=1e6)
+    v = api.backtest(s, MG.DATA, ex, gstore, "2026-03-17 00:00", None, engine="vector")
+    ev = api.backtest(s, MG.DATA, ex, gstore, "2026-03-17 00:00", None, engine="event")
+    assert np.max(np.abs(v["ledger"].bars[COLS].to_numpy() - ev["ledger"].bars[COLS].to_numpy())) < 1e-12
+    flat = api.backtest(s, MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None)
+    assert v["metrics"]["slippage"] < flat["metrics"]["slippage"] < 0
+    imp = EX.impact_model(dict(ex, fill=dict(ex["fill"], curve={"type": "table", "points": [[0.0, 2.0], [0.01, 12.0]]})), np.array([[1e8]]), np.array([[0.01]]), 6)
+    assert imp(0, np.array([0.5]))[0] == pytest.approx(0.5 * 7e-4)    # $0.5m of $100m ADV = 0.5% -> 7 bps
+
+
+def test_poison_passes_for_the_engine_and_catches_a_lookahead_fallback(gstore, sid):
+    pn = P.build(gstore, MG.DATA)
+    s = ST.load(dict(MG.strategies(sid)["top"][0], risk=[{"rule": "stop", "side": "both", "sigma": 1.5, "cooloff_bars": 6, "check": "intrabar"}]))
+    cx = Context(pn, universe_mask(s, pn), "hl:perp:BTC"); Wt, rebook = ST.decisions(s, cx, gstore, with_rebook=True)
+    A = {"close": pn["close"], "high": pn["high"], "low": pn["low"], "ret": cx.get("ret"), "funding": pn["funding"], "sigma": cx.get("sigma"), "Wt": Wt}
+    ex = {"type": "maker", "offset_sigma": 0.5, "through_bps": 5, "fallback_after_bars": 1}; n = len(pn.instruments)
+
+    def lookahead(t, d, want, age, bars):                         # knows whether the next bar misses the limit
+        nx = min(t + 1, len(bars["close"]) - 1); c, sg = bars["close"][t], bars["sigma"][t]
+        with np.errstate(invalid="ignore"):
+            miss = np.where(d > 0, ~(bars["low"][nx] <= c * (1 - 0.5 * sg) * (1 - 5e-4)), ~(bars["high"][nx] >= c * (1 + 0.5 * sg) * (1 + 5e-4)))
+        return want & (age + miss >= 1)
+
+    def run(a, fb):
+        return simulate_event(a["Wt"], 6, pn.times, pn.instruments, a["close"], a["high"], a["low"], a["ret"], a["funding"], a["sigma"], np.full(n, 4.5e-4),
+                              np.full(n, 3e-4), 200, len(pn.times), rules=parse_rules(s["risk"], 6), rebook=rebook, execution=ex,
+                              maker_fee=np.full(n, 1.5e-4), fallback=fb)[0]
+    for cut in (260, 330, 400):
+        Z = poison(A, cut, np.random.default_rng(cut)); t = int(pn.times[cut])
+        assert first_difference(run(A, None), run(Z, None), t) is None
+        assert first_difference(run(A, None), run(Z, None), int(pn.times[-1])) is not None
+        assert first_difference(run(A, lookahead), run(Z, lookahead), t) is not None

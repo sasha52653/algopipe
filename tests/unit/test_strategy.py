@@ -51,8 +51,10 @@ def test_strategy_file_with_bad_formula_is_invalid():
          "portfolio": {"type": "top_bottom", "n_long": 1, "n_short": 1}}
     with pytest.raises(InvalidSpec):
         load(s)
-    with pytest.raises(InvalidSpec, match="event engine"):
-        load(dict(s, signal={"type": "expression", "expr": "mom(bars=6)"}, risk=[{"rule": "stop", "pct": 0.4}]))
+    ok = dict(s, signal={"type": "expression", "expr": "mom(bars=6)"})
+    load(dict(ok, risk=[{"rule": "stop", "pct": 0.4}]))                       # path rules load; bt run routes them to the event engine
+    with pytest.raises(InvalidSpec, match="fraction"):
+        load(dict(ok, risk=[{"rule": "kill_switch", "drawdown_pct": 20}]))
 
 
 def test_portable64_truncation(gx):

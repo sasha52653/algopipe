@@ -284,8 +284,10 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
                     exv["cost_multiplier"] = float(exv.get("cost_multiplier", 1.0)) * float(var["cost_multiplier"])
                 if "universe_sample" in var:
                     sv["universe"]["sample"] = {"share": float(var["universe_sample"]), "seed": int(var.get("seed", 0))}
-                if "through_bps" in var:
-                    raise ValueError("through_bps applies to maker fills (event engine, phase 5)")
+                if "through_bps" in var:                          # maker fills: how far the next bar must trade through the limit
+                    if exv["fill"]["type"] != "maker":
+                        raise ValueError("the through_bps variant applies to maker fills; this execution spec is " + exv["fill"]["type"])
+                    exv["fill"]["through_bps"] = float(var["through_bps"])
                 r = evaluate(sess, sv, exv, w, refit); m = r["metrics"]
                 record(sv, exv, [w], m, False, "validate_robustness")
             grp.append(m); rows.append({"window": w["name"], "metrics": m})

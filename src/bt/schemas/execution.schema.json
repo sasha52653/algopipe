@@ -34,8 +34,62 @@
     "delay_bars": {
      "type": "integer",
      "minimum": 0
+    },
+    "offset_sigma": {
+     "type": "number",
+     "minimum": 0,
+     "description": "maker: limit price at close -/+ offset_sigma x sigma"
+    },
+    "through_bps": {
+     "type": "number",
+     "minimum": 0,
+     "description": "maker: the next bar must trade through the limit by this much"
+    },
+    "fallback_after_bars": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "description": "maker: unfilled bars before the order becomes a taker trade; null for never"
+    },
+    "curve": {
+     "type": "object",
+     "description": "taker_impact: {'type': 'sqrt', 'spread_bps', 'coef'} or {'type': 'table', 'points': [[share_of_adv, bps], ...]}",
+     "required": [
+      "type"
+     ],
+     "properties": {
+      "type": {
+       "enum": [
+        "sqrt",
+        "table"
+       ]
+      },
+      "spread_bps": {
+       "type": "number",
+       "minimum": 0
+      },
+      "coef": {
+       "type": "number",
+       "minimum": 0
+      },
+      "points": {
+       "type": "array",
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       }
+      },
+      "source": {
+       "type": "string"
+      }
+     },
+     "additionalProperties": false
     }
-   }
+   },
+   "additionalProperties": false
   },
   "fees": {
    "type": "object",
@@ -70,7 +124,24 @@
    "exclusiveMinimum": 0
   },
   "margin": {
-   "type": "object"
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "leverage": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "maintenance": {
+     "type": [
+      "number",
+      "string"
+     ]
+    },
+    "liquidation_cost_bps": {
+     "type": "number",
+     "minimum": 0
+    }
+   }
   },
   "constraints": {
    "type": "object"
