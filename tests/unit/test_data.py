@@ -131,3 +131,26 @@ def test_cli_check(tmp_path):
     ok = tmp_path / "ok.json"; ok.write_text(json.dumps(spec(10)))
     bad = tmp_path / "bad.json"; bad.write_text(json.dumps(dict(spec(10), bar="7h", surprise=1)))
     assert main(["check", str(ok)]) == 0 and main(["check", str(bad)]) == 2
+
+
+def test_minute_bars_use_daily_files(tmp_path):
+    st = Store(str(tmp_path)); t0 = pd.Timestamp("2026-01-31 23:58").value
+    df = pd.DataFrame({"time": [t0 + k * 60 * 10**9 for k in range(4)], "instrument": "hl:perp:A", "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0})
+    st.write("s", "bars", "1m", df); st.write("s", "bars", "4h", df.assign(time=df["time"] // (14400 * 10**9) * 14400 * 10**9).drop_duplicates("time"))
+    assert st.files(bar="1m") == ["raw/s/bars/1m/2026-01-31.parquet", "raw/s/bars/1m/2026-02-01.parquet"]
+    assert st.files(bar="4h") == ["raw/s/bars/4h/2026-01.parquet", "raw/s/bars/4h/2026-02.parquet"]
+    assert st.last_times("s", "bars", "1m") == {"hl:perp:A": t0 + 3 * 60 * 10**9}
+
+
+def test_collector_survives_failing_instruments(tmp_path):
+    from bt.data.adapters import hyperliquid_api as hl
+    st = Store(str(tmp_path)); t0 = pd.Timestamp("2026-01-01 04:00").value
+    def fetch(i):
+        if i["coin"] == "BAD":
+            raise RuntimeError("boom")
+        return pd.DataFrame({"time": [t0], "instrument": i["instrument"], "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0})
+    items = [{"coin": c, "instrument": f"hl:perp:{c}"} for c in ("A", "BAD", "B")]
+    r = hl._collect(items, fetch, lambda d: st.write("s", "bars", "4h", d), "bars", 0.0, lambda m: None)
+    assert r["added"] == 2 and r["failed"] == 1
+    with pytest.raises(RuntimeError):
+        hl._collect(items[1:2], fetch, lambda d: st.write("s", "bars", "4h", d), "bars", 0.0, lambda m: None)

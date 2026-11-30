@@ -42,6 +42,11 @@ def month_of(ns: np.ndarray) -> np.ndarray:
     return pd.to_datetime(ns, unit="ns", utc=True).strftime("%Y-%m").to_numpy()
 
 
+def day_of(ns: np.ndarray) -> np.ndarray:
+    """'YYYY-MM-DD' of each timestamp (int64 ns)."""
+    return pd.to_datetime(ns, unit="ns", utc=True).strftime("%Y-%m-%d").to_numpy()
+
+
 def norm_epoch_ns(t: np.ndarray) -> np.ndarray:
     """Epoch timestamps in s, ms, us or ns -> ns. Exchanges change units without notice (Binance spot went to
     microseconds in 2025), so the unit is inferred per value from its magnitude. Integer arithmetic: a float64 cannot
