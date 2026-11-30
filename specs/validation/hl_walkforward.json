@@ -1,0 +1,5 @@
+{"schema": "validation/1", "name": "HL top-5 with monthly walk-forward refits of model C",
+ "split": {"type": "regimes", "data": "hl", "windows": {"hl_2025_2026": ["2025-03-15 04:00", null]}},
+ "refit": {"every": "30d", "from": "2025-03-12 04:00", "train_window": "expanding", "purge": "auto", "seeds": [0, 1, 2]},
+ "robustness": [{"delay_bars": 1}],
+ "pass": "all(regimes, net > 0 and sharpe >= 1) and robust(delay_bars=1).net > 0"}

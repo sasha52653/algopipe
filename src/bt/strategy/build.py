@@ -78,35 +78,44 @@ def _post_steps(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
 
 def universe_mask(spec: dict, panel) -> np.ndarray:
     """Eligible main-venue instruments per bar (partner columns added by a join are never in the universe)."""
-    u = {k: v for k, v in spec["universe"].items() if k not in ("venue", "kind")}
+    u = {k: v for k, v in spec["universe"].items() if k not in ("venue", "kind", "sample")}
     m = U.eligible(panel, u)
     if "main" in panel.meta:
         m = m & panel.meta["main"][None, :]
+    smp = spec["universe"].get("sample")
+    if smp:                                                   # robustness: a fixed random share of the instruments
+        import hashlib
+        keep = np.array([int(hashlib.sha256(f"{smp['seed']}:{i}".encode()).hexdigest()[:8], 16) / 2**32 < smp["share"] for i in panel.instruments])
+        m = m & keep[None, :]
     return m
 
 
-def signal(spec: dict, cx: Context, store) -> np.ndarray | None:
+def signal_of(spec: dict, cx: Context, store, override=None) -> np.ndarray | None:
     sig = spec["signal"]; t = sig["type"]
     if t == "none":
         return None
-    if t == "external":
+    if override is not None:
+        x = override
+    elif t == "external":
         x = SC.wide(SC.get(store, sig["scores_id"]), cx.panel.times, cx.panel.instruments)
     elif t == "expression":
         x = np.asarray(E.evaluate(E.parse(sig["expr"], cx.bpd), cx), float)
         x = np.broadcast_to(x, cx.panel.shape).copy() if x.ndim == 0 else x
     elif t == "model":
+        if "model_id" not in sig:
+            raise InvalidSpec("a model_spec signal is trained by bt validate (walk-forward refits); bt run needs a model_id")
         from .. import models
         x = models.predict(store, sig["model_id"], cx)
     x = np.where(cx.universe, x, np.nan)                     # no opinion outside the universe
     return _post(x, sig.get("post", []), cx)
 
 
-def decisions(spec: dict, cx: Context, store, full=None) -> np.ndarray:
+def decisions(spec: dict, cx: Context, store, full=None, signal=None) -> np.ndarray:
     """Wt: weights of the sub-book decided at each bar close, (n_times, n_instruments of `full`).
     Features, signals and conditions are computed on cx.panel, the main-venue columns; `full` (default cx.panel)
     may hold partner columns from a join, which only pair books trade."""
     full = full if full is not None else cx.panel
-    x = signal(spec, cx, store)
+    x = signal_of(spec, cx, store, override=signal)
     pf = dict(spec["portfolio"]); kind = pf.pop("type")
     pn = cx.panel
     if kind == "top_bottom":
@@ -122,7 +131,11 @@ def decisions(spec: dict, cx: Context, store, full=None) -> np.ndarray:
         if x is not None:
             mem &= np.isfinite(x)
         from ..data.universe import adv_usd
-        Wt = PF.basket(mem, pn["close"], factor_index=cx.fi, adv=adv_usd(pn, 7), universe=cx.universe, **pf)
+        hu = cx.universe
+        if (pf.get("hedge") or {}).get("universe"):          # majors are ranked in their own universe, not the basket's
+            hu = universe_mask({"universe": pf["hedge"]["universe"]}, pn)
+        hedge = {k: v for k, v in (pf.pop("hedge", None) or {}).items() if k != "universe"} or None
+        Wt = PF.basket(mem, pn["close"], factor_index=cx.fi, adv=adv_usd(pn, 7), universe=hu, hedge=hedge, **pf)
     elif kind == "pair":
         join = pf["join"]
         act = cx.universe.copy()

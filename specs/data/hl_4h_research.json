@@ -1,0 +1,2 @@
+{"schema": "data/1", "snapshot": "research-2026-11-30", "venue": "hyperliquid", "bar": "4h", "tables": ["bars", "funding"], "from": "2024-08-14 08:00", "to": "2026-11-25 12:00",
+ "factor": "hl:perp:BTC", "funding_time_round": "none"}

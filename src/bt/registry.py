@@ -48,6 +48,11 @@ def family_id(strategy: dict) -> str:
     return hash_obj(_blank(strategy))[:16]
 
 
+def config_id(strategy: dict, execution: dict) -> str:
+    """A trial is one strategy configuration (strategy + execution); evaluating it on more windows is not a new trial."""
+    return hash_obj({"s": {k: v for k, v in strategy.items() if k != "name"}, "e": {k: v for k, v in execution.items() if k != "name"}})[:16]
+
+
 def run_id(inputs: dict, snapshot_hash: str, commit: str) -> str:
     return hash_obj({"inputs": inputs, "snapshot": snapshot_hash, "commit": commit})[:16]
 
@@ -63,19 +68,41 @@ class Registry:
         return [json.loads(x) for x in open(self.path) if x.strip()]
 
     def trials(self, family: str | None = None) -> dict:
+        """Distinct configurations tried per family (lines with trial=true; older lines without a config count by run_id)."""
         seen = {}
         for r in self.lines():
             if r.get("trial"):
-                seen.setdefault(r["family"], set()).add(r["run_id"])
+                seen.setdefault(r["family"], set()).add(r.get("config") or r["run_id"])
         total = sum(len(v) for v in seen.values())
         return {"this_strategy_family": len(seen.get(family, ())) if family else None, "registry_total": total}
 
-    def append(self, row: dict) -> None:
+    def trials_union(self, families) -> dict:
+        """Distinct configurations tried across several family ids (a validation's family and its candidates' own)."""
+        fs, seen, total = set(families), set(), set()
+        for r in self.lines():
+            if r.get("trial"):
+                total.add((r["family"], r.get("config") or r["run_id"]))
+                if r["family"] in fs:
+                    seen.add(r.get("config") or r["run_id"])
+        return {"this_strategy_family": len(seen), "registry_total": len(total)}
+
+    def family_sharpes(self, family: str) -> list[float]:
+        """Daily Sharpe of each configuration tried in the family (last value recorded per configuration)."""
+        out = {}
+        for r in self.lines():
+            if r.get("trial") and r.get("family") == family and r.get("sharpe_daily") is not None:
+                out[r.get("config") or r["run_id"]] = float(r["sharpe_daily"])
+        return list(out.values())
+
+    def append(self, row: dict) -> int:
+        """Append one line; returns its line number (0-based), which orders runs against frozen-spec registrations."""
         row = dict(row, recorded=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-        with open(self.path, "a") as f:
+        with open(self.path, "a+") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
-            f.write(json.dumps(row, sort_keys=True) + "\n")
+            f.seek(0); n = sum(1 for x in f if x.strip())
+            f.write(json.dumps(row, sort_keys=True, default=float) + "\n")
             fcntl.flock(f, fcntl.LOCK_UN)
+        return n
 
     def run_dir(self, rid: str) -> str:
         return os.path.join(self.root, rid)

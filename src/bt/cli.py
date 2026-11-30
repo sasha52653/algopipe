@@ -135,6 +135,31 @@ def cmd_scores(a) -> dict:
     return {"scores_id": h, "rows": len(df), "instruments": int(df["instrument"].nunique())}
 
 
+def cmd_validate(a) -> dict:
+    from .validation import validate
+    data = {}
+    for d in a.data:
+        if "=" not in d:
+            raise ValueError(f"--data takes key=spec.json, got {d!r}")
+        k, v = d.split("=", 1); data[k] = v
+    res = validate(a.strategy, data, a.exec, a.scheme, _store(a), runs=_runs(a), log=_log)
+    keep = ("run_id", "spec_id", "verdict", "exit_code", "reasons", "pass", "selected", "windows", "robustness", "baseline", "deflated_sharpe", "alarms", "trials", "governance", "run_dir")
+    out = {k: res.get(k) for k in keep if k in res}
+    for w in out.get("windows", []):
+        w["metrics"] = {k: w["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "worst_day", "gross", "cost", "funding")}
+    return out
+
+
+def cmd_vault(a) -> dict:
+    from .validation import governance as GV
+    v = GV.Vault(_runs(a))
+    if a.action == "reserve":
+        return v.reserve(a.venue, a.frm, a.to, a.note or "")
+    if a.action == "release":
+        return v.release(a.id, a.note or "")
+    return v.list()
+
+
 def cmd_model(a) -> dict:
     from . import models
     feats = {"set": a.features} if not a.features.endswith(".json") else {"columns": json.load(open(a.features))}
@@ -166,6 +191,11 @@ def main(argv=None) -> int:
     md = sub.add_parser("model", help="store LightGBM boosters as one model bundle"); md.add_argument("action", choices=["import"])
     md.add_argument("files", nargs="+"); md.add_argument("--features", default="portable64", help="feature set name, or a JSON file of [name, feature, params] columns")
     md.add_argument("--note"); md.add_argument("--trained-through", help="last label time the training saw (in-sample alarm)")
+    va = sub.add_parser("validate", help="full validation of one strategy under one scheme")
+    va.add_argument("strategy"); va.add_argument("--data", action="append", required=True, help="key=spec.json, once per data key the scheme uses")
+    va.add_argument("--exec", required=True); va.add_argument("--scheme", required=True); va.add_argument("--runs", default=None)
+    vt = sub.add_parser("vault", help="holdout windows"); vt.add_argument("action", choices=["reserve", "release", "list"]); vt.add_argument("id", nargs="?")
+    vt.add_argument("--venue"); vt.add_argument("--from", dest="frm"); vt.add_argument("--to"); vt.add_argument("--note"); vt.add_argument("--runs", default=None)
     a = p.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -180,15 +210,22 @@ def main(argv=None) -> int:
             out = cmd_scores(a)
         elif a.cmd == "model":
             out = cmd_model(a)
+        elif a.cmd == "validate":
+            out = cmd_validate(a)
+            print(json.dumps(out, sort_keys=True, default=str)); return int(out.get("exit_code", 4))
+        elif a.cmd == "vault":
+            out = cmd_vault(a)
         else:
             out = cmd_data(a)
         print(json.dumps(out, sort_keys=True, default=str))
         return 1 if isinstance(out, dict) and out.get("stale") else 0
-    except (ValueError, FileNotFoundError, json.JSONDecodeError, jsonschema.ValidationError) as e:
-        print(json.dumps({"error": "invalid_input", "detail": str(e)})); return 2
     except Exception as e:                                       # noqa: BLE001
+        from .validation.governance import GovernanceError
+        if isinstance(e, GovernanceError):
+            print(json.dumps({"error": "refused", "detail": str(e)})); return 3
+        if isinstance(e, (ValueError, FileNotFoundError, json.JSONDecodeError, jsonschema.ValidationError, KeyError)):
+            print(json.dumps({"error": "invalid_input", "detail": str(e)})); return 2
         print(json.dumps({"error": "internal", "detail": f"{type(e).__name__}: {e}"})); return 4
-
 
 if __name__ == "__main__":
     sys.exit(main())

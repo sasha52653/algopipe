@@ -1,0 +1,111 @@
+"""Training: rows from data specs, and walk-forward refits of registered model types.
+
+rows(): one row per (bar, universe member) in [rows_from, rows_to): features as float32 (non-finite -> NaN), label as
+  float32, bar time, instrument. Rows are cached in <store>/cache/rows/<hash>.npz (a pure function of their inputs).
+walk_forward(): for each test block [s, e): train on pooled rows with time <= s - purge (and every k-th bar when
+  subsample_every_bars is set, and a finite label), fit one model per seed, predict the block's rows, average the seeds.
+  Fitted boosters are saved as text under <store>/models/fits/<hash>/ and listed in the result.
+"""
+from __future__ import annotations
+import gc, hashlib, json, os
+import numpy as np, pandas as pd
+from .util import canonical_json, hash_obj, to_ns, BAR_NS
+from .data import panel as P
+from .features import Context
+from .features.library import SETS
+from . import labels as LB
+
+MODEL_TYPES = {"lightgbm"}
+DEFAULT_LGB = dict(n_estimators=300, learning_rate=0.03, num_leaves=15, max_depth=4, min_child_samples=500,
+                   subsample=0.7, subsample_freq=1, colsample_bytree=0.7, reg_lambda=10.0, verbose=-1, n_jobs=1)
+
+
+def columns(features: dict) -> list:
+    if "set" in features:
+        return SETS[features["set"]](**features.get("params", {}))
+    return [tuple(c) for c in features["columns"]]
+
+
+def _universe(panel, uni: dict):
+    from .strategy.build import universe_mask
+    return universe_mask({"universe": uni}, panel)
+
+
+def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | None, rows_from: str | None, rows_to: str | None,
+         factor: str, panel=None, cache: bool = True) -> dict:
+    key = hash_obj({"data": data_spec, "universe": universe, "cols": cols, "label": label_spec, "from": rows_from, "to": rows_to, "factor": factor, "v": 1})[:16]
+    path = os.path.join(store.root, "cache", "rows", f"{key}.npz")
+    if cache and os.path.exists(path):
+        z = np.load(path, allow_pickle=False)
+        return {k: z[k] for k in z.files}
+    pn = panel if panel is not None else P.build(store, data_spec)
+    mv = pn.main_view()
+    cx = Context(mv, _universe(mv, universe), factor)
+    m = cx.universe.copy()
+    t = mv.times
+    if rows_from:
+        m &= (t >= to_ns(rows_from))[:, None]
+    if rows_to:
+        m &= (t < to_ns(rows_to))[:, None]
+    ti, ii = np.nonzero(m)
+    X = np.empty((len(ti), len(cols)), dtype=np.float32)
+    for j, (_, f, p) in enumerate(cols):
+        X[:, j] = cx.get(f, **p)[ti, ii]
+    X[~np.isfinite(X)] = np.nan
+    out = {"X": X, "t": t[ti], "ins": np.array(mv.instruments)[ii].astype(str)}
+    out["y"] = LB.compute(cx, label_spec)[ti, ii].astype(np.float32) if label_spec else np.full(len(ti), np.nan, np.float32)
+    del cx; gc.collect()
+    if cache:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        np.savez(path + ".tmp.npz", **out); os.replace(path + ".tmp.npz", path)
+    return out
+
+
+def blocks(start_ns: int, end_ns: int, every_ns: int) -> list[tuple[int, int]]:
+    out, s = [], start_ns
+    while s < end_ns:
+        out.append((s, min(s + every_ns, end_ns))); s += every_ns
+    return out
+
+
+def _fit_predict(model: dict, Xtr, ytr, Xte, seeds) -> tuple[np.ndarray, list[str]]:
+    import lightgbm as lgb
+    params = dict(DEFAULT_LGB, **model.get("params", {}))
+    out = np.zeros(len(Xte)); texts = []
+    for s in seeds:
+        m = lgb.LGBMRegressor(random_state=s, **params).fit(Xtr, ytr)
+        out += m.predict(Xte); texts.append(m.booster_.model_to_string())
+    return out / len(seeds), texts
+
+
+def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_ns: int, subsample_bars: int | None,
+                 bar_ns: int, seeds=(0, 1, 2), min_train_rows: int = 5000, log=None, save_fits: bool = True,
+                 train_window_ns: int | None = None) -> tuple[np.ndarray, list]:
+    """Returns (predictions aligned with test rows, [{block, train_rows, test_rows, fit}])."""
+    if model.get("type", "lightgbm") not in MODEL_TYPES:
+        raise ValueError(f"model type {model.get('type')!r} is not registered")
+    pred = np.full(len(test["t"]), np.nan); info = []
+    sub = np.isfinite(train["y"])
+    if subsample_bars:
+        sub &= (train["t"] // bar_ns) % subsample_bars == 0
+    for k, (s, e) in enumerate(blk):
+        tr = sub & (train["t"] <= s - purge_ns)
+        if train_window_ns:
+            tr &= train["t"] > s - purge_ns - train_window_ns
+        te = (test["t"] >= s) & (test["t"] < e)
+        if tr.sum() < min_train_rows or te.sum() == 0:
+            continue
+        pred[te], texts = _fit_predict(model, train["X"][tr], train["y"][tr], test["X"][te], seeds)
+        fit_id = None
+        if save_fits:
+            fit_id = hashlib.sha256("".join(texts).encode()).hexdigest()[:16]
+            d = os.path.join(store.root, "models", "fits", fit_id)
+            if not os.path.exists(d):
+                os.makedirs(d + ".tmp", exist_ok=True)
+                for i, txt in enumerate(texts):
+                    open(os.path.join(d + ".tmp", f"seed{seeds[i]}.txt"), "w").write(txt)
+                os.replace(d + ".tmp", d)
+        info.append({"block": [int(s), int(e)], "train_rows": int(tr.sum()), "test_rows": int(te.sum()), "fit": fit_id})
+        if log:
+            log(f"  refit {k + 1}/{len(blk)} {pd.Timestamp(s, tz='UTC').date()} train {int(tr.sum())} test {int(te.sum())}")
+    return pred, info

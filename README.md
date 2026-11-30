@@ -3,7 +3,7 @@
 Strategy research pipeline. The first module is `bt`, a deterministic backtester that runs strategies given as JSON files,
 for both historical tests and paper trading.
 
-Status: phases 1 (data), 2 (core engine) and 3 (strategy JSON) built and accepted on 2026-11-30. Phase 4 (validation) next.
+Status: phases 1 (data), 2 (core engine), 3 (strategy JSON) and 4 (validation) built and accepted on 2026-11-30. Phases 5 (event engine) and 6 (paper, portfolio) are not started.
 
 ## Quick start
 
@@ -22,6 +22,11 @@ bt run specs/strategies/hl_top5_modelC.json --data specs/hl_4h.json --exec specs
 bt report <run_id>                                    # runs/<run_id>/report/report.html (+ daily.csv, monthly.csv)
 bt registry list | show <run_id> | trials <family>
 bt model import seed0.txt seed1.txt --features portable64 --trained-through "2026-11-22 08:00"   # -> model_id
+
+bt validate specs/strategies/listing_short_base.json --exec specs/exec/research.json --scheme specs/validation/listing_study.json \
+    --data binance_dev=specs/data/binance_dev_research.json --data binance_confirm=specs/data/binance_confirm_research.json \
+    --data hl=specs/data/hl_4h_research.json       # exit 0 pass, 1 fail, 3 refused (unfrozen spec, vault)
+bt vault reserve --venue hyperliquid --from "2026-09-01"     # lock a holdout; bt vault release <id> --note "..." opens it once
 ```
 
 Strategy files (`specs/strategies/`) hold everything a strategy is: universe, signal (a formula, a stored model, stored
@@ -57,6 +62,23 @@ the 64 portable features equal the research features exactly (Binance dev window
 bundle gives the same predictions as the research boosters on 345,027 rows (difference 0); the listing short gives
 76.8 / 58.2 / 123.4 %/yr per bar equal to research; carry BTC / ETH / BTC+ETH gives 9.8 / 8.8 / 9.3 %/yr with funding,
 basis, costs and drawdown equal to hlcarry; the residual reversal written as a formula equals strat4 test 3 per bar.
+
+## Validation (phase 4)
+
+A scheme (`specs/validation/*.json`, schema `validation/1`) names a split (`dev_confirm`, `holdout`, `walk_forward`,
+`purged_kfold`, `regimes`; windows can use different data specs and per-window overrides), an optional search (grid or
+list of dotted-path overrides, the windows it may use, a selection rule), refits for model_spec signals, robustness
+variants (`delay_bars`, `cost_multiplier`, `universe_sample`, `bootstrap`), a baseline, and a pass rule such as
+`all(confirm, net > 0 and sharpe >= 1) and robust(delay_bars=1).net > 0`.
+
+Governance is enforced: the first validation of a strategy + scheme registers a frozen spec; a pass rule cannot hold on
+windows where the strategy's family already had results before that (verdict `unfrozen`, exit 3); every configuration
+tried is a trial and the deflated Sharpe uses that count; vault windows need a recorded, single-use release; runs from
+uncommitted code cannot pass.
+
+`scripts/accept_phase4.py`: the listing study from one strategy file and one scheme selects the research setting
+(age 1-30 days, BTC hedge, 40% guard) and gives 76.8 / 58.2 / 123.4 %/yr; the training rows equal the research rows
+(1,345,725 Binance and 345,203 HL rows, difference 0); walk-forward refits of model C reproduce the research predictions.
 
 ## Agreed decisions for version 1
 

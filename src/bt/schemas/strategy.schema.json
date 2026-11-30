@@ -81,6 +81,21 @@
     "min_dollar_volume_24h": {
      "type": "number",
      "minimum": 0
+    },
+    "sample": {
+     "type": "object",
+     "properties": {
+      "share": {
+       "type": "number"
+      },
+      "seed": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "share",
+      "seed"
+     ]
     }
    }
   },
@@ -312,6 +327,10 @@
       },
       "ratio": {
        "type": "number"
+      },
+      "universe": {
+       "type": "object",
+       "description": "universe in which majors are ranked by ADV"
       }
      }
     },

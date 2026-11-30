@@ -1,0 +1,153 @@
+"""Phase 4: rule language, splits, statistics, governance, and bt validate on the golden dataset."""
+import json, os, shutil, sys
+import numpy as np, pandas as pd, pytest
+HERE = os.path.dirname(os.path.abspath(__file__)); G = os.path.join(HERE, "..", "golden"); sys.path.insert(0, G)
+import make_golden as MG
+from bt.data.store import Store
+from bt.data import scores as SC
+from bt.validation import rules as RL, splits as SP, stats as STA, governance as GV, validate, apply_overrides, candidates
+from bt.util import to_ns
+
+
+@pytest.fixture()
+def gstore(tmp_path):
+    root = tmp_path / "store"
+    shutil.copytree(os.path.join(G, "store"), root, ignore=shutil.ignore_patterns("models", "cache"))
+    return Store(str(root))
+
+
+ENV = {"windows": {"a": {"net": 10.0, "sharpe": 1.5}, "b": {"net": -2.0, "sharpe": 0.5}, "d": {"net": 30.0, "sharpe": 3.0}},
+       "groups": {"confirm": ["a", "b"], "dev": ["d"]}, "primary": "confirm",
+       "robust": {"delay_bars=1": RL.Group([{"net": 5.0}, {"net": -1.0}])}, "vs_baseline": {"t": 2.5, "mean": 3.0}}
+
+
+@pytest.mark.parametrize("rule, want", [("all(confirm, net > 0)", False), ("any(confirm, net > 0)", True), ("share(confirm, net > 0) >= 0.5", True),
+                                        ("mean(confirm, sharpe) >= 1", True), ("confirm.net == 4", True), ("net == 4", True), ("a.net > d.net", False),
+                                        ("robust(delay_bars=1).net > 0", True), ("vs_baseline.t >= 2 and not any(confirm, sharpe > 2)", True),
+                                        ("min(confirm, net) > -5 or false", True)])
+def test_rules(rule, want):
+    assert bool(RL.evaluate(RL.parse(rule), ENV)) is want
+
+
+@pytest.mark.parametrize("bad", ["all(confirm)", "robust(delay_bars=2).net > 0", "nosuch > 1", "all(net, net > 0)", "a.b.c +"])
+def test_rules_errors(bad):
+    with pytest.raises(RL.RuleError):
+        RL.evaluate(RL.parse(bad), ENV)
+
+
+def test_splits():
+    w, g, p = SP.make({"type": "walk_forward", "data": "x", "from": "2024-01-01", "to": "2024-12-31", "train": "expanding", "min_train": "90d", "test": "30d"}, "4h")
+    tests = [x for x in w if "tests" in x["groups"]]
+    assert p == "tests" and tests[0]["from"] == "2024-03-31 00:00" and all(x["t1"] - x["t0"] <= 30 * 86400e9 for x in tests)
+    trains = [x for x in w if "trains" in x["groups"]]
+    assert all(t["t0"] == to_ns("2024-01-01") and t["t1"] == s["t0"] for t, s in zip(trains, tests))
+    w, g, p = SP.make({"type": "purged_kfold", "data": "x", "from": "2024-01-01", "to": "2024-11-01", "k": 5, "embargo": "3d"}, "4h")
+    f1, t1 = w[0], w[1]
+    assert f1["name"] == "fold_1" and len(t1["segments"]) == 1 and t1["segments"][0][0] == f1["t1"] + 3 * 86400 * 10**9
+    f3 = [x for x in w if x["name"] == "train_3"][0]
+    assert len(f3["segments"]) == 2
+    w, g, p = SP.make({"type": "dev_confirm", "dev": {"data": "a", "from": "2021-01-01", "to": "2022-01-01"}, "confirm": [{"data": "b", "from": "2023-01-01"}]}, "4h")
+    assert [x["name"] for x in w] == ["dev", "confirm_1"] and p == "confirm" and w[1]["t1"] is None
+
+
+def test_overrides_and_grid():
+    s = {"a": {"b": 1, "c": 2}}
+    assert apply_overrides(s, {"a.b": 5, "a.c": None, "x.y": [1]}) == {"a": {"b": 5}, "x": {"y": [1]}} and s == {"a": {"b": 1, "c": 2}}
+    c = candidates({"grid": {"p": [1, 2], "q": ["x", "y", "z"]}})
+    assert len(c) == 6 and c[0] == {"p": 1, "q": "x"} and c[1] == {"p": 1, "q": "y"}
+
+
+def test_stats():
+    rng = np.random.default_rng(0); x = rng.normal(0.002, 0.01, 700)
+    d1, d50 = STA.deflated_sharpe(x, 1), STA.deflated_sharpe(x, 50, list(rng.normal(0, 0.05, 50)))
+    assert d1["dsr"] > d50["dsr"] and d50["sharpe_expected_max_ann"] > 0
+    assert STA.block_bootstrap_sharpe(x, 50, 3) == STA.block_bootstrap_sharpe(x, 50, 3)
+    p = STA.paired({i: 0.01 for i in range(30)}, {i: 0.0 + (i % 2) * 0.001 for i in range(30)})
+    assert p["t"] > 10 and p["days"] == 30
+
+
+def test_vault_and_frozen_specs(tmp_path):
+    v = GV.Vault(str(tmp_path)); r = v.reserve("hyperliquid", "2026-09-01", None, "final")
+    w = [{"venue": "hyperliquid", "t0": to_ns("2026-10-01"), "t1": to_ns("2026-11-01")}]
+    assert v.check([{"venue": "binance", "t0": w[0]["t0"], "t1": w[0]["t1"]}], "x") == []           # other venue: fine
+    with pytest.raises(GV.GovernanceError):
+        v.check(w, "run1")
+    with pytest.raises(ValueError):
+        v.release(r["id"], " ")
+    v.release(r["id"], "final test of the frozen spec")
+    assert len(v.check(w, "run2")) == 1
+    with pytest.raises(GV.GovernanceError):                                                          # a release is used once
+        v.check(w, "run3")
+    f = GV.FrozenSpecs(str(tmp_path))
+    a = f.register("s1", "fam", {}, 7); b = f.register("s1", "fam", {}, 99)
+    assert a == b and a["registry_line"] == 7
+    lines = [{"family": "fam", "status": "ok", "windows": [{"venue": "hyperliquid", "t0": w[0]["t0"], "t1": w[0]["t1"]}]}]
+    assert GV.prior_results(lines, "fam", 1, [dict(w[0], name="c")]) and not GV.prior_results(lines, "fam", 0, [dict(w[0], name="c")])
+
+
+def golden_scheme(**kw):
+    s = {"schema": "validation/1", "split": {"type": "dev_confirm", "dev": {"data": "g", "from": "2026-03-17 00:00", "to": "2026-04-20 00:00"},
+                                             "confirm": [{"data": "g", "from": "2026-04-20 00:00"}]},
+         "search": {"on": "dev", "grid": {"portfolio.hold_bars": [3, 6, 12]}, "select": {"maximize": "sharpe"}},
+         "robustness": [{"delay_bars": 1}, {"bootstrap": 50}],
+         "baseline": {"strategy": {"schema": "strategy/1", "name": "flat btc", "universe": MG.UNI, "bar": "4h", "signal": {"type": "none"},
+                                   "portfolio": {"type": "fixed_weights", "weights": {"hl:perp:BTC": 0.0001}, "hold_bars": 1}}},
+         "pass": "all(confirm, net > -1000) and robust(delay_bars=1).net > -1000 and vs_baseline.t > -100"}
+    s.update(kw)
+    return s
+
+
+def golden_strategy():
+    return {"schema": "strategy/1", "name": "golden reversal", "universe": MG.UNI, "bar": "4h",
+            "signal": {"type": "expression", "expr": "-sum(lret, 3) / sigma", "post": [{"op": "demean_within", "by": "vol_bucket", "params": {"n": 3}}]},
+            "portfolio": {"type": "top_bottom", "n_long": 2, "n_short": 2, "gross": 1.0, "hold_bars": 6, "min_names": 6}}
+
+
+def test_validate_golden_search_select_and_governance(gstore, tmp_path):
+    runs = str(tmp_path / "runs")
+    res = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], golden_scheme(), gstore, runs=runs)
+    sh = {c["overrides"]["portfolio.hold_bars"]: c["metrics"]["sharpe"] for c in res["candidates"]}
+    assert res["selected"] == {"portfolio.hold_bars": max(sh, key=sh.get)}
+    assert {w["name"] for w in res["windows"]} == {"dev", "confirm_1"} and res["pass"]["value"] is True
+    assert res["verdict"] in ("pass", "fail") and (res["verdict"] == "pass") == (not res["dev"])
+    assert res["trials"]["this_strategy_family"] == 3 and res["deflated_sharpe"]["trials"] == 3
+    assert "bootstrap=50" in res["robustness"] and res["baseline"]["vs_baseline"]["days"] > 10
+    again = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], golden_scheme(), gstore, runs=runs)
+    assert again["selected"] == res["selected"] and again["governance"]["prior_results"] == [] and again["trials"] == res["trials"]
+    other = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], golden_scheme(robustness=[{"delay_bars": 2}], pass_="x") if False else
+                     dict(golden_scheme(), robustness=[{"delay_bars": 1}, {"delay_bars": 2}]), gstore, runs=runs)
+    assert other["verdict"] == "unfrozen" and other["exit_code"] == 3                               # a new scheme after looking at confirm
+    GV.Vault(runs).reserve("hyperliquid", "2026-05-01 00:00", None, "holdout")
+    refused = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], golden_scheme(), gstore, runs=runs)
+    assert refused["verdict"] == "refused" and refused["exit_code"] == 3
+
+
+def test_walk_forward_split_selects_per_step(gstore, tmp_path):
+    sch = golden_scheme(split={"type": "walk_forward", "data": "g", "from": "2026-03-10 00:00", "to": "2026-05-30 00:00", "min_train": "20d", "test": "20d"},
+                        search={"on": "trains", "grid": {"portfolio.hold_bars": [3, 12]}, "select": {"maximize": "net"}},
+                        pass_="x")
+    sch.pop("pass_"); sch["pass"] = "share(tests, net > -1000) == 1"; sch["robustness"] = []; sch.pop("baseline")
+    res = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r"))
+    n = len([w for w in SP.make(sch["split"], "4h")[0] if "tests" in w["groups"]])
+    assert n == 4 and set(res["selected"]) == {f"step_{k}" for k in range(1, n + 1)} and res["pass"]["value"] is True
+    assert {w["name"] for w in res["windows"]} >= {"test_1", "test_2", "test_3"}
+
+
+def test_model_spec_refit_on_golden(gstore, tmp_path):
+    pytest.importorskip("lightgbm")
+    s = golden_strategy()
+    s["signal"] = {"type": "model", "post": s["signal"]["post"],
+                   "model_spec": {"type": "lightgbm", "seeds": [0, 1], "params": {"n_estimators": 5, "num_leaves": 4, "min_child_samples": 20, "max_depth": 3},
+                                  "features": {"columns": [["mom_1d", "mom", {"bars": 6}], ["volr", "volr", {}], ["xr_mom_1d", "xr", {"name": "mom", "bars": 6}]]},
+                                  "label": {"name": "fwd_ret", "bars": 6, "vol_scaled": True, "clip": 4},
+                                  "train": [{"data": "g", "universe": MG.UNI}], "min_train_rows": 50}}
+    s["universe"] = dict(MG.UNI)
+    sch = {"schema": "validation/1", "split": {"type": "regimes", "data": "g", "windows": {"late": ["2026-04-25 00:00", None]}},
+           "refit": {"every": "10d", "from": "2026-04-20 00:00"}, "pass": "all(regimes, net > -1000)"}
+    a = validate(s, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r1"))
+    b = validate(s, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r2"))
+    assert a["refits"]["g"]["blocks"] and a["refits"]["g"]["scores_id"] == b["refits"]["g"]["scores_id"]
+    sc = SC.get(gstore, a["refits"]["g"]["scores_id"])
+    assert sc["time"].min() >= to_ns("2026-04-20 00:00") and len(sc) > 100
+    blk = a["refits"]["g"]["blocks"][0]
+    assert blk["block"][0] == to_ns("2026-04-20 00:00") and blk["train_rows"] > 0

@@ -39,17 +39,23 @@ class Panel:
 
     def truncated(self, t: int) -> "Panel":
         """The panel as it stood at times[t]: rows after t removed. Used by lookahead tests and paper trading."""
-        return Panel(self.times[:t + 1], self.instruments, self.bar, {k: v[:t + 1] for k, v in self.fields.items()}, self.snapshot_id, self.spec_hash, self.meta)
+        meta = {k: v for k, v in self.meta.items() if k != "_main_view"}
+        return Panel(self.times[:t + 1], self.instruments, self.bar, {k: v[:t + 1] for k, v in self.fields.items()}, self.snapshot_id, self.spec_hash, meta)
 
     def main_view(self) -> "Panel":
         """The panel restricted to its main-venue columns (joined partner columns removed); itself if there are none."""
         m = self.meta.get("main")
         if m is None or m.all():
             return self
+        if "_main_view" in self.meta:                          # built once per panel, so contexts can be reused
+            return self.meta["_main_view"]
         ix = np.flatnonzero(m)
         meta = dict(self.meta, main=np.ones(len(ix), bool), first_time=self.meta["first_time"][ix], full_index=ix)
-        return Panel(self.times, tuple(np.array(self.instruments, dtype=object)[ix]), self.bar,
-                     {k: v[:, ix] for k, v in self.fields.items()}, self.snapshot_id, self.spec_hash, meta)
+        meta.pop("_main_view", None)
+        mv = Panel(self.times, tuple(np.array(self.instruments, dtype=object)[ix]), self.bar,
+                   {k: v[:, ix] for k, v in self.fields.items()}, self.snapshot_id, self.spec_hash, meta)
+        self.meta["_main_view"] = mv
+        return mv
 
     @property
     def shape(self):

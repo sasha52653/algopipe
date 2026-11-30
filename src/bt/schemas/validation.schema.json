@@ -1,0 +1,282 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "bt validation scheme",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema",
+  "split",
+  "pass"
+ ],
+ "properties": {
+  "schema": {
+   "const": "validation/1"
+  },
+  "name": {
+   "type": "string"
+  },
+  "split": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "holdout",
+      "dev_confirm",
+      "walk_forward",
+      "purged_kfold",
+      "regimes"
+     ]
+    },
+    "data": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     ]
+    },
+    "dev": {
+     "type": "object",
+     "required": [
+      "from"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "data": {
+       "type": "string"
+      },
+      "from": {
+       "type": "string"
+      },
+      "to": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "overrides": {
+       "type": "object"
+      }
+     }
+    },
+    "confirm": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "from"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "data": {
+        "type": "string"
+       },
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "overrides": {
+        "type": "object"
+       }
+      }
+     },
+     "minItems": 1
+    },
+    "from": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string"
+    },
+    "test_from": {
+     "type": "string"
+    },
+    "train": {
+     "type": "string"
+    },
+    "test": {
+     "type": "string"
+    },
+    "step": {
+     "type": "string"
+    },
+    "min_train": {
+     "type": "string"
+    },
+    "k": {
+     "type": "integer",
+     "minimum": 2
+    },
+    "embargo": {
+     "type": "string"
+    },
+    "windows": {
+     "type": "object"
+    }
+   }
+  },
+  "refit": {
+   "type": "object",
+   "required": [
+    "every",
+    "from"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "every": {
+     "type": "string"
+    },
+    "from": {
+     "type": "string"
+    },
+    "train_window": {
+     "type": "string"
+    },
+    "purge": {
+     "anyOf": [
+      {
+       "const": "auto"
+      },
+      {
+       "type": "integer"
+      }
+     ]
+    },
+    "embargo": {
+     "type": "string"
+    },
+    "seeds": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    }
+   }
+  },
+  "search": {
+   "type": "object",
+   "required": [
+    "on",
+    "select"
+   ],
+   "properties": {
+    "grid": {
+     "type": "object"
+    },
+    "list": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     }
+    },
+    "on": {
+     "type": "string"
+    },
+    "select": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "maximize": {
+       "type": "string"
+      },
+      "minimize": {
+       "type": "string"
+      },
+      "where": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "oneOf": [
+    {
+     "required": [
+      "grid"
+     ]
+    },
+    {
+     "required": [
+      "list"
+     ]
+    }
+   ]
+  },
+  "robustness": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "delay_bars": {
+      "type": "integer"
+     },
+     "cost_multiplier": {
+      "type": "number"
+     },
+     "through_bps": {
+      "type": "number"
+     },
+     "universe_sample": {
+      "type": "number"
+     },
+     "seed": {
+      "type": "integer"
+     },
+     "bootstrap": {
+      "type": "integer"
+     }
+    }
+   }
+  },
+  "baseline": {
+   "type": "object",
+   "required": [
+    "strategy"
+   ],
+   "properties": {
+    "strategy": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "object"
+      }
+     ]
+    },
+    "execution": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "object"
+      }
+     ]
+    }
+   }
+  },
+  "pass": {
+   "type": "string"
+  }
+ }
+}
