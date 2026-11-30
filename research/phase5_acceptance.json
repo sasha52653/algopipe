@@ -725,7 +725,7 @@
     "maker_fill_share": null
    },
    "maker_stops": {
-    "seconds": 1.8,
+    "seconds": 1.7,
     "bars": 10950,
     "instruments": 100,
     "stops": 858,

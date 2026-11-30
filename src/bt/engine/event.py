@@ -109,7 +109,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                    ret: np.ndarray, funding: np.ndarray | None, sigma: np.ndarray, fee: np.ndarray, slip: np.ndarray, start: int, end: int,
                    delay: int = 0, rules: Rules | None = None, rebook=None, execution: dict | None = None, maker_fee: np.ndarray | None = None,
                    impact=None, margin: dict | None = None, open_: np.ndarray | None = None, lots_from: int | None = None,
-                   trade_from: int | None = None, bpd: int = 6, fallback=None) -> tuple[Ledger, dict]:
+                   trade_from: int | None = None, bpd: int = 6, fallback=None, close_missing: bool = True) -> tuple[Ledger, dict]:
     """Wt: sub-book weights decided at each bar (n_times, n_instruments). start: first measured bar; end: one past the
     last. Lots are opened from start - hold - delay - 1 (lots_from) and trading starts there too (trade_from), the
     vectorized engine's convention; the research maker simulation started its lots H-1 bars before trading.
@@ -118,6 +118,9 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
     fallback(t, d, want, age, bars) -> instruments whose maker order (size d) turns into a taker trade at close t;
     age counts the bars it has gone unfilled. It may read bars (close, high, low, sigma) only up to row t, which the
     poison test checks. Default: age >= fallback_after_bars.
+    close_missing: a maker order on an instrument with no price at t (its history has ended: gaps inside a history
+    are filled by the panel) is traded as taker at the last price, so a delisted position cannot stay in the book for
+    ever. The research maker simulation left such positions in place (False reproduces it).
     Returns (ledger, extras)."""
     rules = rules or Rules(); T, N = Wt.shape
     d0 = max(0, start - hold - delay - 1) if lots_from is None else max(0, lots_from)
@@ -280,6 +283,8 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
         d = target - q; want = np.abs(d) > TINY
         if maker and not force:
             go = (fallback(t, d, want, age, bars_view) & np.isfinite(close[t])) | (urgent & want)
+            if close_missing:
+                go = go | (want & ~np.isfinite(close[t]))
             dt = np.where(go, d, 0.0); post = want & ~go
             ok0 = np.isfinite(close[t]) & np.isfinite(sigma[t])
             posted = (close[t] * (1 - c_off * sigma[t]), close[t] * (1 + c_off * sigma[t]), np.where(post, d, 0.0), post, ok0)
@@ -329,7 +334,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
     extras = {"engine": "event", "stops": st["stops_measured"], "stops_per_week": round(st["stops_measured"] / weeks, 2) if weeks > 0 else None,
               "liquidated_at": int(times[flat_from]) if flat_from is not None else None, "kill_switch_trips": st["kills"],
               "leverage_capped_bars": n_capped,
-              "maker_fill_share": round(st["maker"] / st["req"], 4) if maker and st["req"] > 0 else None,
-              "taker_share": round(st["taker"] / max(st["maker"] + st["taker"], 1e-12), 4) if maker else None,
+              "maker_fill_share": round(float(st["maker"] / st["req"]), 4) if maker and st["req"] > 0 else None,
+              "taker_share": round(float(st["taker"] / max(st["maker"] + st["taker"], 1e-12)), 4) if maker else None,
               "events": ev, "state": state}
     return Ledger(bars, positions, fills, bi), extras

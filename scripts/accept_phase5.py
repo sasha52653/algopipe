@@ -17,7 +17,7 @@ Needs the research workspace (RESEARCH_DIR, default /home/claude/hl) and the sto
            catches the actual bug, not a stand-in
   speed    5 years x 100 instruments at 4h, stops with cool-off, vol target, taker or maker with fallback, under 2 minutes
 Research conventions are used where they differ from module defaults (float32 Binance panels, funding at the stamped
-time, the research maker simulation trading its full first book at a0)."""
+time, the research maker simulation trading its full first book at a0 and leaving positions on delisted coins in place)."""
 import gc, json, os, sys, time
 import numpy as np, pandas as pd
 
@@ -104,7 +104,7 @@ def maker_engine(pn, cx, Wt, H, a0, a1, ex, fee_m=2e-4, fallback=None, arrays=No
     A = arrays or {"close": pn["close"], "high": pn["high"], "low": pn["low"], "ret": cx.get("ret"), "funding": pn["funding"], "sigma": cx.get("sigma"), "Wt": Wt}
     n = len(pn.instruments)
     return simulate_event(A["Wt"], H, pn.times, pn.instruments, A["close"], A["high"], A["low"], A["ret"], A["funding"], A["sigma"], np.full(n, 7.5e-4), np.zeros(n),
-                          a0 + H, a1, execution=ex, maker_fee=np.full(n, fee_m), lots_from=a0 - H + 1, trade_from=a0, fallback=fallback)
+                          a0 + H, a1, execution=ex, maker_fee=np.full(n, fee_m), lots_from=a0 - H + 1, trade_from=a0, fallback=fallback, close_missing=False)
 
 
 def lookahead_fallback(c_off, eps, fb):

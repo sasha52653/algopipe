@@ -37,6 +37,15 @@ def load(path_or_obj) -> dict:
         parse_rules(s.get("risk"), int(s["portfolio"].get("hold_bars", 1)))
     except ValueError as e:
         raise InvalidSpec(str(e)) from None
+    if any(r["rule"] == "stop" for r in s.get("risk", [])) and int(s["portfolio"].get("hold_bars", 1)) < 2:
+        raise InvalidSpec("a stop rule acts on lots, and with hold_bars 1 every lot is replaced at the next close before a stop can act; "
+                          "use hold_bars >= 2 (a basket can use exclude_after_rise instead)")
+    for st in s["signal"].get("post", []):
+        if st["op"] not in ("demean_within", "demean", "rank", "zscore", "clip"):
+            raise InvalidSpec(f"post step {st['op']!r} is not available yet")
+    want_w = {"top_bottom": "equal", "bucket_neutral": "inverse_vol", "basket": "equal"}.get(pf)
+    if want_w and s["portfolio"].get("weight", want_w) != want_w:
+        raise InvalidSpec(f"portfolio {pf}: only weight {want_w!r} in this version")
     if sum(r["rule"] in ("vol_target",) for r in s.get("risk", [])) > 1 or sum(r["rule"] == "kill_switch" for r in s.get("risk", [])) > 1:
         raise InvalidSpec("at most one vol_target and one kill_switch rule")
     bpd = 6 if s["bar"] == "4h" else {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "1d": 1}[s["bar"]]

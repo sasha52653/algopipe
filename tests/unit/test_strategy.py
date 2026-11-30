@@ -52,7 +52,14 @@ def test_strategy_file_with_bad_formula_is_invalid():
     with pytest.raises(InvalidSpec):
         load(s)
     ok = dict(s, signal={"type": "expression", "expr": "mom(bars=6)"})
-    load(dict(ok, risk=[{"rule": "stop", "pct": 0.4}]))                       # path rules load; bt run routes them to the event engine
+    held = dict(ok, portfolio=dict(ok["portfolio"], hold_bars=6))
+    load(dict(held, risk=[{"rule": "stop", "pct": 0.4}]))                     # path rules load; bt run routes them to the event engine
+    with pytest.raises(InvalidSpec, match="hold_bars 1"):                     # a stop that could never act is refused, not ignored
+        load(dict(ok, risk=[{"rule": "stop", "pct": 0.4}]))
+    with pytest.raises(InvalidSpec, match="neutralize"):
+        load(dict(ok, signal=dict(ok["signal"], post=[{"op": "neutralize"}])))
+    with pytest.raises(InvalidSpec, match="only weight"):
+        load(dict(ok, portfolio=dict(ok["portfolio"], weight="signal")))
     with pytest.raises(InvalidSpec, match="fraction"):
         load(dict(ok, risk=[{"rule": "kill_switch", "drawdown_pct": 20}]))
 

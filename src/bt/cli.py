@@ -256,7 +256,15 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     try:
         if a.cmd == "check":
-            validate_file(a.file); out = {"valid": True, "file": a.file}
+            validate_file(a.file)
+            spec = json.load(open(a.file)); kind = str(spec.get("schema", "")).split("/")[0]
+            if kind == "strategy":                            # the checks bt run would make: formulas, rule values, options not built yet
+                from .strategy import load as _load; _load(spec)
+            elif kind == "execution":
+                from .execution import load as _load; _load(spec)
+            elif kind == "validation":
+                from .validation import load_scheme as _load; _load(spec)
+            out = {"valid": True, "file": a.file}
         elif a.cmd == "run":
             out = cmd_run(a)
         elif a.cmd == "report":

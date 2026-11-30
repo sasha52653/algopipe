@@ -197,3 +197,40 @@ def test_poison_passes_for_the_engine_and_catches_a_lookahead_fallback(gstore, s
         assert first_difference(run(A, None), run(Z, None), t) is None
         assert first_difference(run(A, None), run(Z, None), int(pn.times[-1])) is not None
         assert first_difference(run(A, lookahead), run(Z, lookahead), t) is not None
+
+
+def test_maker_position_is_closed_when_the_price_ends():
+    T = 14; close = np.full((T, 1), 100.0); close[8:] = np.nan       # delisted after bar 7
+    low = close.copy(); low[5] = 98.0                                # the entry order fills in bar 5
+    Wt = np.zeros((T, 1)); Wt[4:7] = 3.0                             # long lots of 1 at bars 4, 5, 6 (hold 3); the last expires at 9
+    ex = {"type": "maker", "offset_sigma": 1.0, "through_bps": 5, "fallback_after_bars": None}
+    led, _ = _run(Wt, close, 3, None, execution=ex, low=low, start=1)
+    q = _held(led, T)
+    assert q[9] > 0 and (q[10:] == 0).all()                          # the last lot expires at 9: its exit trades as taker, at the last price
+    assert list(led.fills["kind"])[-1] == "taker"
+    led, _ = _run(Wt, close, 3, None, execution=ex, low=low, start=1, close_missing=False)
+    assert (_held(led, T)[10:] > 0).all()                            # the research simulation's behaviour: it stays for ever
+
+
+def test_sigma_for_partner_columns_of_a_join():
+    from types import SimpleNamespace as NS
+    rng = np.random.default_rng(0); T = 200
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, (T, 3)), axis=0))
+    main_sigma = np.full((T, 2), 0.02)
+    pn = {"close": close}
+    class Pn:                                                        # the two attributes the helper reads
+        shape = (T, 3)
+        def __getitem__(self, k): return pn[k]
+    mv = NS(meta={"full_index": np.array([0, 2])}); cx = NS(get=lambda name: main_sigma, bpd=6)
+    out = api._sigma_full(cx, Pn(), mv)
+    assert (out[:, [0, 2]] == 0.02).all() and np.isnan(out[:41, 1]).all() and abs(out[-1, 1] / 0.01 - 1) < 0.2
+
+
+def test_report_renders_for_both_engines(gstore, sid, tmp_path):
+    from bt.report import render
+    s, e = MG.strategies(sid)["top"]
+    for strat in (s, dict(s, risk=[{"rule": "stop", "side": "short", "sigma": 2.0}])):
+        r = api.run(strat, MG.DATA, MG.EXEC[e], gstore, "2026-03-17 00:00", None, runs=str(tmp_path / "runs"))
+        page = open(render(r["run_dir"])["report"]).read()
+        assert "<svg" in page and ("Event engine" in page) == (r["engine"]["engine"] == "event")
+        assert os.path.exists(os.path.join(r["run_dir"], "ledger", "events.parquet")) == (r["engine"]["engine"] == "event")

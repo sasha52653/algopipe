@@ -58,7 +58,7 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
     fee, slip = EX.cost_rates(ex, pn.instruments)
     ret = pd.DataFrame(pn["close"]).pct_change(fill_method=None).to_numpy() if mv is not pn else cx.get("ret")
     fund = pn.fields.get("funding") if EX.funding_enabled(ex) else None
-    sigma = _full(cx.get("sigma"), pn, mv)
+    sigma = _sigma_full(cx, pn, mv)
     from .data.universe import adv_usd
     impact = EX.impact_model(ex, adv_usd(pn, 7) if ex["fill"]["type"] == "taker_impact" else None, sigma, cx.bpd)
     engine_info = {"engine": eng}
@@ -93,11 +93,19 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
             "factor_ret": cx.get("factor_ret")[rows], "alt_ret": cx.get("alt_ret")[rows], "engine": engine_info, "events": events, "state": state}
 
 
-def _full(x: np.ndarray, pn, mv) -> np.ndarray:
-    """A main-view feature spread to the full panel's columns (NaN for partner columns)."""
+def _sigma_full(cx, pn, mv) -> np.ndarray:
+    """Per-bar volatility for every column of the full panel: the sigma feature for main-venue columns, and the same
+    rolling window on their own log returns (no cross-sectional floor) for partner columns added by a join, so that
+    maker limits, stops and impact costs also work on the partner leg of a pair."""
+    x = cx.get("sigma")
     if mv is pn:
         return x
-    out = np.full(pn.shape, np.nan); out[:, mv.meta["full_index"]] = x
+    out = np.full(pn.shape, np.nan); ix = np.asarray(mv.meta["full_index"]); out[:, ix] = x
+    rest = np.setdiff1d(np.arange(pn.shape[1]), ix)
+    if len(rest):
+        with np.errstate(invalid="ignore", divide="ignore"):
+            lr = pd.DataFrame(np.log(pn["close"][:, rest])).diff()
+        out[:, rest] = lr.rolling(14 * cx.bpd, min_periods=7 * cx.bpd).std().to_numpy()
     return out
 
 
@@ -116,6 +124,8 @@ def run(strategy, data, execution, store: Store, frm: str, to: str | None = None
     man_snap = snap.load(store, ds["snapshot"])
     code = R.code_state()
     inputs = {"strategy": s, "data": ds, "execution": ex, "scheme": None, "window": {"from": frm, "to": to}}
+    if engine != "auto":
+        inputs["engine"] = engine                           # a forced engine is part of what was run
     rid = R.run_id(inputs, man_snap["content_hash"], code["commit"]); fam = R.family_id(s)
     reg = R.Registry(runs)
     reg.append({"run_id": rid, "family": fam, "config": R.config_id(s, ex), "kind": "run", "status": "ok", "trial": True, "dev": code["dev"], "campaign": campaign,
