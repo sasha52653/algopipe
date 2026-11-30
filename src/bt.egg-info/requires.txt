@@ -1,0 +1,7 @@
+numpy>=2.0
+pandas>=2.2
+pyarrow>=16
+jsonschema>=4.20
+
+[dev]
+pytest>=8

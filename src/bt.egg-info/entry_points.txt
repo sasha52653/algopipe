@@ -1,0 +1,2 @@
+[console_scripts]
+bt = bt.cli:main

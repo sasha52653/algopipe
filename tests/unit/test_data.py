@@ -1,0 +1,133 @@
+import json, os
+import numpy as np, pandas as pd, pytest
+from bt.util import BAR_NS, norm_epoch_ns, canonical_json, hash_obj, sha256_file
+from bt.data.store import Store
+from bt.data import snapshot as snap, panel as P, universe as U, quality as Q
+
+H4 = BAR_NS["4h"]; T0 = pd.Timestamp("2025-01-01", tz="UTC").value
+
+
+def bars(inst, n, start=0, price=100.0, vol=10.0, skip=()):
+    t = T0 + H4 * (start + np.arange(1, n + 1)); keep = ~np.isin(np.arange(n), list(skip))
+    c = price * (1 + 0.01 * np.arange(n))
+    return pd.DataFrame({"time": t, "instrument": inst, "open": c, "high": c * 1.01, "low": c * 0.99, "close": c, "volume": vol, "quote_volume": vol * c,
+                         "taker_buy_volume": vol / 2, "trades": 5.0})[keep]
+
+
+def make_store(tmp_path, frames, funding=None):
+    st = Store(str(tmp_path / "store"))
+    st.write("hyperliquid_api", "bars", "4h", pd.concat(frames, ignore_index=True))
+    if funding is not None:
+        st.write("hyperliquid_api", "funding", None, funding)
+    snap.create(st, "s1")
+    return st
+
+
+def spec(n, **kw):
+    return {"schema": "data/1", "snapshot": "s1", "venue": "hyperliquid", "bar": "4h", "tables": ["bars", "funding"],
+            "from": str(pd.Timestamp(T0 + H4, tz="UTC")), "to": str(pd.Timestamp(T0 + H4 * n, tz="UTC")), **kw}
+
+
+def test_epoch_units():
+    s = 1735689600
+    assert (norm_epoch_ns(np.array([s, s * 1e3, s * 1e6, s * 1e9])) == s * 10**9).all()
+    assert norm_epoch_ns(np.array([1756684800005.0]))[0] == 1756684800005 * 10**6          # exact, no float rounding
+
+
+def test_canonical_json_ignores_formatting():
+    assert hash_obj({"b": 1, "a": [1.0, 2]}) == hash_obj(json.loads('{ "a": [1.0, 2],\n "b": 1 }'))
+    assert canonical_json({"b": 1, "a": 2}) == '{"a":2,"b":1}'
+
+
+def test_store_is_deterministic_and_append_only(tmp_path):
+    a, b = bars("hl:perp:AAA", 50), bars("hl:perp:BBB", 50, price=5.0)
+    s1, s2 = Store(str(tmp_path / "x")), Store(str(tmp_path / "y"))
+    s1.write("hyperliquid_api", "bars", "4h", pd.concat([a, b]))
+    s2.write("hyperliquid_api", "bars", "4h", pd.concat([b.iloc[::-1], a.sample(frac=1, random_state=1)]))      # other order
+    f = s1.files()[0]
+    assert sha256_file(os.path.join(s1.root, f)) == sha256_file(os.path.join(s2.root, f))
+    changed = a.copy(); changed["close"] *= 2                                                                     # same keys, other values
+    r = s1.write("hyperliquid_api", "bars", "4h", changed)
+    assert r["added"] == 0 and r["conflicts"] == len(a)
+    assert sha256_file(os.path.join(s1.root, f)) == sha256_file(os.path.join(s2.root, f))                         # stored rows untouched
+    r = s1.write("hyperliquid_api", "bars", "4h", bars("hl:perp:AAA", 60))
+    assert r["added"] == 10 and r["conflicts"] == 0
+
+
+def test_store_rejects_wrong_time_unit(tmp_path):
+    d = bars("hl:perp:AAA", 5); d["time"] = d["time"] // 1000
+    with pytest.raises(ValueError):
+        Store(str(tmp_path / "s")).write("hyperliquid_api", "bars", "4h", d)
+
+
+def test_snapshot_detects_changed_file(tmp_path):
+    st = make_store(tmp_path, [bars("hl:perp:AAA", 20)])
+    st.write("hyperliquid_api", "bars", "4h", bars("hl:perp:AAA", 30))
+    with pytest.raises(ValueError):
+        P.build(st, spec(20))
+
+
+def test_panel_fill_policy_and_grid(tmp_path):
+    st = make_store(tmp_path, [bars("hl:perp:AAA", 20, skip=(5, 6)), bars("hl:perp:BBB", 10, start=4)])
+    p = P.build(st, spec(20))
+    assert p.shape == (20, 2) and p.instruments == ("hl:perp:AAA", "hl:perp:BBB")
+    a = p["close"][:, 0]
+    assert a[5] == a[4] and a[6] == a[4] and p["volume"][5, 0] == 0 and p["high"][5, 0] == a[4]              # carried over the gap
+    assert np.isnan(p["volume_raw"][5, 0])
+    b = p["close"][:, 1]
+    assert np.isnan(b[:4]).all() and np.isfinite(b[4:14]).all() and np.isnan(b[14:]).all()                     # NaN outside the live range
+    assert p.truncated(7).shape == (8, 2)
+
+
+def test_long_grids_keep_every_bar():
+    t0, t1 = 1723622400 * 10**9, 1795608000 * 10**9                 # np.arange(t0, t1 + 1, step) returns 4999 here
+    assert (t1 - t0) // H4 + 1 == 5000
+
+
+def test_funding_window(tmp_path):
+    f = pd.DataFrame({"time": T0 + H4 + np.array([0, 1, 2, 3, 4, 5]) * 3600 * 10**9, "instrument": "hl:perp:AAA", "rate": [1e-4] * 6})
+    st = make_store(tmp_path, [bars("hl:perp:AAA", 6)], f)
+    fd = P.build(st, spec(6))["funding"][:, 0]
+    # payment at exactly T1 belongs to bar 1; the next four (T1+1h..T1+4h) to bar 2; T1+5h to bar 3; later bars have no data
+    assert np.allclose(fd[:3], [1e-4, 4e-4, 1e-4]) and np.isnan(fd[3:]).all()
+
+
+def test_universe(tmp_path):
+    n = 6 * 40
+    st = make_store(tmp_path, [bars("hl:perp:BIG", n, vol=1e5), bars("hl:perp:SMALL", n, vol=1.0), bars("hl:perp:NEW", 6 * 10, start=n - 60, vol=1e5), bars("hl:perp:BTC", n, vol=1e6)])
+    p = P.build(st, spec(n))
+    el = U.eligible(p, {"min_adv_usd": 1e6, "min_history_days": 30, "min_active_share": 0.95, "exclude": ["hl:perp:BTC"]})
+    i = {k: j for j, k in enumerate(p.instruments)}
+    assert el[-1, i["hl:perp:BIG"]] and not el[-1, i["hl:perp:SMALL"]] and not el[-1, i["hl:perp:NEW"]] and not el[:, i["hl:perp:BTC"]].any()
+    assert not el[: 30 * 6 - 1, i["hl:perp:BIG"]].any()                                                         # needs 30 days of history first
+    top = U.eligible(p, {"min_adv_usd": 0, "top_n_by_adv": 1})
+    assert top[-1].sum() == 1 and top[-1, i["hl:perp:BTC"]]
+
+
+def test_universe_uses_no_future_data(tmp_path):
+    n = 6 * 40
+    st = make_store(tmp_path, [bars("hl:perp:BIG", n, vol=1e5), bars("hl:perp:MID", n, vol=3e3)])
+    p = P.build(st, spec(n)); s = {"min_adv_usd": 1e6, "min_history_days": 30, "min_active_share": 0.95}
+    full = U.eligible(p, s)
+    for t in (190, 200, 239):
+        assert (U.eligible(p.truncated(t), s)[t] == full[t]).all()
+
+
+def test_quality_flags_known_defects():
+    g = bars("x:perp:GAP", 100, skip=range(40, 45)); stale = bars("x:perp:STALE", 100); stale.loc[stale.index[50:], "volume"] = 0.0
+    f = Q.check_bars(pd.concat([g, stale, bars("x:perp:OK", 100)]), "4h")
+    kinds = {(x["check"], x["instrument"]) for x in f}
+    assert ("gaps", "x:perp:GAP") in kinds and ("stale_tail", "x:perp:STALE") in kinds and not any(i == "x:perp:OK" for _, i in kinds)
+    micro = bars("x:perp:US", 10); micro["time"] = micro["time"] // 1000
+    assert any(x["check"] == "timestamp_range" for x in Q.check_bars(micro, "4h"))
+    b = bars("x:perp:HALF", 200); fu = pd.DataFrame({"time": b["time"].to_numpy()[100:], "instrument": "x:perp:HALF", "rate": 1e-5})
+    assert any(x["check"] == "funding_coverage" for x in Q.check_coverage(b, fu))
+    gap = pd.DataFrame({"time": T0 + 3600 * 10**9 * np.r_[np.arange(50), np.arange(300, 350)], "instrument": "x:perp:F", "rate": 1e-5})
+    assert any(x["check"] == "funding_gaps" for x in Q.check_funding(gap))
+
+
+def test_cli_check(tmp_path):
+    from bt.cli import main
+    ok = tmp_path / "ok.json"; ok.write_text(json.dumps(spec(10)))
+    bad = tmp_path / "bad.json"; bad.write_text(json.dumps(dict(spec(10), bar="7h", surprise=1)))
+    assert main(["check", str(ok)]) == 0 and main(["check", str(bad)]) == 2

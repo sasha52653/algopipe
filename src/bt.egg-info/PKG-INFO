@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: bt
+Version: 0.1.0
+Summary: Deterministic backtester driven by JSON files
+Requires-Python: >=3.11
+Requires-Dist: numpy>=2.0
+Requires-Dist: pandas>=2.2
+Requires-Dist: pyarrow>=16
+Requires-Dist: jsonschema>=4.20
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
