@@ -176,7 +176,7 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
             for k in range(0, len(todo), CHUNK):
                 part = todo[k:k + CHUNK]
                 r = _collect(part, lambda i: funding(i["coin"], since_ns, now_ns, pause), lambda d: store.write(SOURCE, "funding", None, d),
-                             f"funding backfill {k + len(part)}/{len(todo)}", pause, log)
+                             f"funding backfill (instruments {k + 1}-{k + len(part)} of {len(todo)})", pause, log)
                 for kk in tot:
                     if kk in r:
                         tot[kk] += r[kk]
