@@ -1,0 +1,1437 @@
+{
+ "0G": {
+  "symbol": "0GUSDT",
+  "scale": 0.9997779258272264,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 2600
+ },
+ "2Z": {
+  "symbol": "2ZUSDT",
+  "scale": 0.9994413556436381,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 2510
+ },
+ "AAVE": {
+  "symbol": "AAVEUSDT",
+  "scale": 0.9995604942849383,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 4995
+ },
+ "ACE": {
+  "symbol": "ACEUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0047,
+  "overlap_bars": 4995
+ },
+ "ADA": {
+  "symbol": "ADAUSDT",
+  "scale": 0.9999158081411641,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 4995
+ },
+ "AERO": {
+  "symbol": "AEROUSDT",
+  "scale": 0.999806720730458,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 3271
+ },
+ "AI": {
+  "symbol": "AIUSDT",
+  "scale": 0.9997092121588089,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 1442
+ },
+ "AI16Z": {
+  "symbol": "AI16ZUSDT",
+  "scale": 0.9997296807229525,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 1847
+ },
+ "AIXBT": {
+  "symbol": "AIXBTUSDT",
+  "scale": 0.9999019794261566,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4225
+ },
+ "ALGO": {
+  "symbol": "ALGOUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "ALT": {
+  "symbol": "ALTUSDT",
+  "scale": 1.000160256476108,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "ANIME": {
+  "symbol": "ANIMEUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4021
+ },
+ "APE": {
+  "symbol": "APEUSDT",
+  "scale": 0.9999001796676306,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "APEX": null,
+ "APT": {
+  "symbol": "APTUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4995
+ },
+ "AR": {
+  "symbol": "ARUSDT",
+  "scale": 0.9996328494798217,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "ARB": {
+  "symbol": "ARBUSDT",
+  "scale": 0.9998868970193748,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4995
+ },
+ "ARK": {
+  "symbol": "ARKUSDT",
+  "scale": 0.9999314956641977,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0016,
+  "overlap_bars": 4081
+ },
+ "ASTER": {
+  "symbol": "ASTERUSDT",
+  "scale": 0.9997125610807703,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 2588
+ },
+ "ATOM": {
+  "symbol": "ATOMUSDT",
+  "scale": 1.0000465355274324,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "AVAX": {
+  "symbol": "AVAXUSDT",
+  "scale": 0.9998291503104553,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 4995
+ },
+ "AVNT": {
+  "symbol": "AVNTUSDT",
+  "scale": 0.9996902586340405,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 2648
+ },
+ "AXS": {
+  "symbol": "AXSUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 2864
+ },
+ "AZTEC": {
+  "symbol": "AZTECUSDT",
+  "scale": 0.999722972471802,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0017,
+  "overlap_bars": 1713
+ },
+ "BABY": {
+  "symbol": "BABYUSDT",
+  "scale": 0.9996695307336417,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 3590
+ },
+ "BADGER": {
+  "symbol": "BADGERUSDT",
+  "scale": 0.9993959694690023,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0019,
+  "overlap_bars": 1442
+ },
+ "BANANA": {
+  "symbol": "BANANAUSDT",
+  "scale": 0.9997371750299466,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 4991
+ },
+ "BCH": {
+  "symbol": "BCHUSDT",
+  "scale": 0.9998816233795684,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 4995
+ },
+ "BERA": {
+  "symbol": "BERAUSDT",
+  "scale": 1.0000955201069825,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 3938
+ },
+ "BIGTIME": {
+  "symbol": "BIGTIMEUSDT",
+  "scale": 0.9998390398356685,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "BIO": {
+  "symbol": "BIOUSDT",
+  "scale": 0.9999335415697482,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4142
+ },
+ "BLAST": null,
+ "BLUR": {
+  "symbol": "BLURUSDT",
+  "scale": 1.000045534726601,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "BLZ": {
+  "symbol": "BLZUSDT",
+  "scale": 0.9998360516022038,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 781
+ },
+ "BNB": {
+  "symbol": "BNBUSDT",
+  "scale": 1.0004996411983602,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0005,
+  "overlap_bars": 4995
+ },
+ "BOME": {
+  "symbol": "BOMEUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.995,
+  "log_ratio_std": 0.0022,
+  "overlap_bars": 4995
+ },
+ "BRETT": {
+  "symbol": "BRETTUSDT",
+  "scale": 0.9998743242956596,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4959
+ },
+ "BSV": {
+  "symbol": "BSVUSDT",
+  "scale": 0.9999359631081891,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "CAKE": {
+  "symbol": "CAKEUSDT",
+  "scale": 0.9996125103495022,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "CASHCAT": null,
+ "CATI": {
+  "symbol": "CATIUSDT",
+  "scale": 0.9999813342787518,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 1219
+ },
+ "CC": {
+  "symbol": "CCUSDT",
+  "scale": 0.9990060739922694,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0044,
+  "overlap_bars": 2336
+ },
+ "CELO": {
+  "symbol": "CELOUSDT",
+  "scale": 0.9999078423777378,
+  "ret_corr": 0.985,
+  "log_ratio_std": 0.0026,
+  "overlap_bars": 4995
+ },
+ "CFX": {
+  "symbol": "CFXUSDT",
+  "scale": 0.999709808320859,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "CHILLGUY": {
+  "symbol": "CHILLGUYUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.002,
+  "overlap_bars": 3263
+ },
+ "CHIP": {
+  "symbol": "CHIPUSDT",
+  "scale": 0.9989995055240877,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 1301
+ },
+ "COMP": {
+  "symbol": "COMPUSDT",
+  "scale": 0.9998815594023516,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "CRV": {
+  "symbol": "CRVUSDT",
+  "scale": 0.9992749532152593,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4995
+ },
+ "DASH": {
+  "symbol": "DASHUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 2864
+ },
+ "DOGE": {
+  "symbol": "DOGEUSDT",
+  "scale": 0.9998101936545574,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0005,
+  "overlap_bars": 4995
+ },
+ "DOOD": {
+  "symbol": "DOODUSDT",
+  "scale": 0.9996751664686115,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0017,
+  "overlap_bars": 2471
+ },
+ "DOT": {
+  "symbol": "DOTUSDT",
+  "scale": 0.9999488386069306,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "DYDX": {
+  "symbol": "DYDXUSDT",
+  "scale": 0.9995307518910312,
+  "ret_corr": 0.994,
+  "log_ratio_std": 0.002,
+  "overlap_bars": 4995
+ },
+ "DYM": {
+  "symbol": "DYMUSDT",
+  "scale": 1.0000216956797339,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 4995
+ },
+ "EIGEN": {
+  "symbol": "EIGENUSDT",
+  "scale": 0.9995873452544705,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4708
+ },
+ "ENA": {
+  "symbol": "ENAUSDT",
+  "scale": 0.9997952025912086,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "ENS": {
+  "symbol": "ENSUSDT",
+  "scale": 0.9994636226906055,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "ETC": {
+  "symbol": "ETCUSDT",
+  "scale": 1.0000721727149124,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4995
+ },
+ "ETH": {
+  "symbol": "ETHUSDT",
+  "scale": 0.9998620412166016,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0004,
+  "overlap_bars": 4995
+ },
+ "ETHFI": {
+  "symbol": "ETHFIUSDT",
+  "scale": 0.9996773047824222,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "FARTCOIN": {
+  "symbol": "FARTCOINUSDT",
+  "scale": 0.9996900701320122,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4225
+ },
+ "FET": {
+  "symbol": "FETUSDT",
+  "scale": 0.999737117932116,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "FIL": {
+  "symbol": "FILUSDT",
+  "scale": 0.9999590930176702,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "FOGO": {
+  "symbol": "FOGOUSDT",
+  "scale": 0.9996706192358366,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0055,
+  "overlap_bars": 1910
+ },
+ "FTM": {
+  "symbol": "FTMUSDT",
+  "scale": 0.9994204015010509,
+  "ret_corr": 0.982,
+  "log_ratio_std": 0.0214,
+  "overlap_bars": 905
+ },
+ "FTT": null,
+ "FXS": {
+  "symbol": "FXSUSDT",
+  "scale": 0.999584601936867,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 3061
+ },
+ "GALA": {
+  "symbol": "GALAUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "GAS": {
+  "symbol": "GASUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "GMT": {
+  "symbol": "GMTUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "GMX": {
+  "symbol": "GMXUSDT",
+  "scale": 0.9997344398267093,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "GOAT": {
+  "symbol": "GOATUSDT",
+  "scale": 0.9999526761629832,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4568
+ },
+ "GRAM": {
+  "symbol": "GRAMUSDT",
+  "scale": 0.9993356800552962,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 873
+ },
+ "GRASS": {
+  "symbol": "GRASSUSDT",
+  "scale": 0.9999008821488751,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 4478
+ },
+ "GRIFFAIN": {
+  "symbol": "GRIFFAINUSDT",
+  "scale": 0.9999039477475747,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4148
+ },
+ "HBAR": {
+  "symbol": "HBARUSDT",
+  "scale": 0.9997312116945598,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "HEMI": {
+  "symbol": "HEMIUSDT",
+  "scale": 0.9992003731591924,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0018,
+  "overlap_bars": 2716
+ },
+ "HMSTR": {
+  "symbol": "HMSTRUSDT",
+  "scale": 0.9994763026970411,
+  "ret_corr": 0.983,
+  "log_ratio_std": 0.0048,
+  "overlap_bars": 4736
+ },
+ "HPOS": null,
+ "HYPE": {
+  "symbol": "HYPEUSDT",
+  "scale": 1.0,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 3261
+ },
+ "HYPER": {
+  "symbol": "HYPERUSDT",
+  "scale": 0.9998042551910018,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.002,
+  "overlap_bars": 3488
+ },
+ "ICP": {
+  "symbol": "ICPUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 3290
+ },
+ "IMX": {
+  "symbol": "IMXUSDT",
+  "scale": 0.9997349624903813,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4995
+ },
+ "INIT": {
+  "symbol": "INITUSDT",
+  "scale": 0.9996135776607212,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0041,
+  "overlap_bars": 3526
+ },
+ "INJ": {
+  "symbol": "INJUSDT",
+  "scale": 0.9999487184570764,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "IO": {
+  "symbol": "IOUSDT",
+  "scale": 0.9999525525997801,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "IOTA": {
+  "symbol": "IOTAUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4995
+ },
+ "IP": {
+  "symbol": "IPUSDT",
+  "scale": 0.999902257843808,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 3004
+ },
+ "JELLY": null,
+ "JTO": {
+  "symbol": "JTOUSDT",
+  "scale": 0.9996079488370878,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "JUP": {
+  "symbol": "JUPUSDT",
+  "scale": 0.9997003030984364,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "KAITO": {
+  "symbol": "KAITOUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 3854
+ },
+ "KAS": {
+  "symbol": "KASUSDT",
+  "scale": 0.9996518195850532,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "LAUNCHCOIN": null,
+ "LAYER": {
+  "symbol": "LAYERUSDT",
+  "scale": 1.0000551602404986,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.002,
+  "overlap_bars": 3908
+ },
+ "LDO": {
+  "symbol": "LDOUSDT",
+  "scale": 0.9995903495399905,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "LINEA": {
+  "symbol": "LINEAUSDT",
+  "scale": 0.9989504278408973,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0037,
+  "overlap_bars": 2697
+ },
+ "LINK": {
+  "symbol": "LINKUSDT",
+  "scale": 0.9997359125223155,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 4995
+ },
+ "LISTA": {
+  "symbol": "LISTAUSDT",
+  "scale": 1.0000658371189677,
+  "ret_corr": 0.994,
+  "log_ratio_std": 0.0033,
+  "overlap_bars": 1442
+ },
+ "LIT": null,
+ "LOOM": {
+  "symbol": "LOOMUSDT",
+  "scale": 0.9999059354717337,
+  "ret_corr": 0.93,
+  "log_ratio_std": 0.026,
+  "overlap_bars": 720
+ },
+ "LTC": {
+  "symbol": "LTCUSDT",
+  "scale": 0.9997413477854611,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 4995
+ },
+ "MANTA": {
+  "symbol": "MANTAUSDT",
+  "scale": 0.9998467193680439,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 4995
+ },
+ "MAV": {
+  "symbol": "MAVUSDT",
+  "scale": 1.0000674044567823,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0016,
+  "overlap_bars": 3775
+ },
+ "MAVIA": null,
+ "ME": {
+  "symbol": "MEUSDT",
+  "scale": 1.0000563868128656,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 4285
+ },
+ "MEGA": {
+  "symbol": "MEGAUSDT",
+  "scale": 0.9987086713934166,
+  "ret_corr": 0.991,
+  "log_ratio_std": 0.0198,
+  "overlap_bars": 1790
+ },
+ "MELANIA": {
+  "symbol": "MELANIAUSDT",
+  "scale": 1.000376459495056,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4041
+ },
+ "MEME": {
+  "symbol": "MEMEUSDT",
+  "scale": 0.9998404147624462,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0017,
+  "overlap_bars": 4995
+ },
+ "MERL": {
+  "symbol": "MERLUSDT",
+  "scale": 0.9995791241940404,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0021,
+  "overlap_bars": 3267
+ },
+ "MET": {
+  "symbol": "METUSDT",
+  "scale": 0.9993864612448021,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.002,
+  "overlap_bars": 2456
+ },
+ "MEW": {
+  "symbol": "MEWUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.994,
+  "log_ratio_std": 0.002,
+  "overlap_bars": 3774
+ },
+ "MINA": {
+  "symbol": "MINAUSDT",
+  "scale": 0.9999260642119929,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 4995
+ },
+ "MKR": {
+  "symbol": "MKRUSDT",
+  "scale": 0.999387533233322,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 2323
+ },
+ "MNT": null,
+ "MON": {
+  "symbol": "MONUSDT",
+  "scale": 0.9991390443392165,
+  "ret_corr": 0.995,
+  "log_ratio_std": 0.0085,
+  "overlap_bars": 2464
+ },
+ "MOODENG": {
+  "symbol": "MOODENGUSDT",
+  "scale": 1.0000695792062715,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4563
+ },
+ "MORPHO": {
+  "symbol": "MORPHOUSDT",
+  "scale": 0.9995629370629371,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4364
+ },
+ "MOVE": {
+  "symbol": "MOVEUSDT",
+  "scale": 1.0003105539301418,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0016,
+  "overlap_bars": 4292
+ },
+ "MYRO": {
+  "symbol": "MYROUSDT",
+  "scale": 1.000051179691898,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 1364
+ },
+ "NEAR": {
+  "symbol": "NEARUSDT",
+  "scale": 0.9995341675165863,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "NEIROETH": {
+  "symbol": "NEIROETHUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0022,
+  "overlap_bars": 2303
+ },
+ "NEO": {
+  "symbol": "NEOUSDT",
+  "scale": 0.9999326168193831,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "NIL": {
+  "symbol": "NILUSDT",
+  "scale": 0.9990880291830662,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 3662
+ },
+ "NOT": {
+  "symbol": "NOTUSDT",
+  "scale": 0.9997090697489883,
+  "ret_corr": 0.986,
+  "log_ratio_std": 0.0028,
+  "overlap_bars": 4995
+ },
+ "NXPC": {
+  "symbol": "NXPCUSDT",
+  "scale": 0.9996851385390428,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 3352
+ },
+ "OGN": {
+  "symbol": "OGNUSDT",
+  "scale": 1.0000853245560215,
+  "ret_corr": 0.993,
+  "log_ratio_std": 0.002,
+  "overlap_bars": 2131
+ },
+ "OM": {
+  "symbol": "OMUSDT",
+  "scale": 1.0,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 3230
+ },
+ "OMNI": {
+  "symbol": "OMNIUSDT",
+  "scale": 1.000359079663669,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.003,
+  "overlap_bars": 2443
+ },
+ "ONDO": {
+  "symbol": "ONDOUSDT",
+  "scale": 0.999817470734889,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "OP": {
+  "symbol": "OPUSDT",
+  "scale": 1.0001379924455223,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "ORBS": null,
+ "ORDI": {
+  "symbol": "ORDIUSDT",
+  "scale": 0.9998310896268006,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "PAXG": {
+  "symbol": "PAXGUSDT",
+  "scale": 0.9998609418047012,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0004,
+  "overlap_bars": 3645
+ },
+ "PENDLE": {
+  "symbol": "PENDLEUSDT",
+  "scale": 0.999608533949264,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "PENGU": {
+  "symbol": "PENGUUSDT",
+  "scale": 0.999726650640258,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4243
+ },
+ "PEOPLE": {
+  "symbol": "PEOPLEUSDT",
+  "scale": 1.000096060833903,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "PNUT": {
+  "symbol": "PNUTUSDT",
+  "scale": 0.999918200408998,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4460
+ },
+ "POL": {
+  "symbol": "POLUSDT",
+  "scale": 0.9997780367349203,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4814
+ },
+ "POLYX": {
+  "symbol": "POLYXUSDT",
+  "scale": 0.9998906625112124,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 4995
+ },
+ "PONS": {
+  "symbol": "PONSUSDT",
+  "scale": 1.0001726987886412,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 478
+ },
+ "POPCAT": {
+  "symbol": "POPCATUSDT",
+  "scale": 0.999595149505504,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4946
+ },
+ "PROMPT": {
+  "symbol": "PROMPTUSDT",
+  "scale": 0.9991443017452316,
+  "ret_corr": 0.995,
+  "log_ratio_std": 0.0029,
+  "overlap_bars": 2335
+ },
+ "PROVE": {
+  "symbol": "PROVEUSDT",
+  "scale": 0.9997584198299652,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 2857
+ },
+ "PUMP": {
+  "symbol": "PUMPUSDT",
+  "scale": 0.9993673555461832,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0029,
+  "overlap_bars": 3016
+ },
+ "PURR": null,
+ "PYTH": {
+  "symbol": "PYTHUSDT",
+  "scale": 0.9999295561192488,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "RDNT": {
+  "symbol": "RDNTUSDT",
+  "scale": 1.000506443081425,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 1442
+ },
+ "RENDER": {
+  "symbol": "RENDERUSDT",
+  "scale": 0.9996749899245292,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "RESOLV": {
+  "symbol": "RESOLVUSDT",
+  "scale": 0.9994217053267366,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0018,
+  "overlap_bars": 3194
+ },
+ "REZ": {
+  "symbol": "REZUSDT",
+  "scale": 0.9997257142163569,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0017,
+  "overlap_bars": 4995
+ },
+ "RSR": {
+  "symbol": "RSRUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.994,
+  "log_ratio_std": 0.0019,
+  "overlap_bars": 4995
+ },
+ "RUNE": {
+  "symbol": "RUNEUSDT",
+  "scale": 0.9995632392801114,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "S": {
+  "symbol": "SUSDT",
+  "scale": 0.9996431013344462,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4065
+ },
+ "SAGA": {
+  "symbol": "SAGAUSDT",
+  "scale": 0.9995085189214881,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0024,
+  "overlap_bars": 4995
+ },
+ "SAND": {
+  "symbol": "SANDUSDT",
+  "scale": 1.0001060606324783,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "SCR": {
+  "symbol": "SCRUSDT",
+  "scale": 0.9999708333028396,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 3359
+ },
+ "SEI": {
+  "symbol": "SEIUSDT",
+  "scale": 0.9999343585937015,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "SKR": {
+  "symbol": "SKRUSDT",
+  "scale": 0.9998391086824204,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 1839
+ },
+ "SKY": {
+  "symbol": "SKYUSDT",
+  "scale": 0.9992542878448919,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 2650
+ },
+ "SNX": {
+  "symbol": "SNXUSDT",
+  "scale": 0.9997198282453997,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 4995
+ },
+ "SOL": {
+  "symbol": "SOLUSDT",
+  "scale": 0.999824575213121,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0005,
+  "overlap_bars": 4995
+ },
+ "SOPH": {
+  "symbol": "SOPHUSDT",
+  "scale": 0.9998234619119075,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0021,
+  "overlap_bars": 3272
+ },
+ "SPX": {
+  "symbol": "SPXUSDT",
+  "scale": 0.9997623574144487,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4286
+ },
+ "STABLE": {
+  "symbol": "STABLEUSDT",
+  "scale": 0.9998834295039927,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0017,
+  "overlap_bars": 2300
+ },
+ "STBL": {
+  "symbol": "STBLUSDT",
+  "scale": 1.000545256270447,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0016,
+  "overlap_bars": 2602
+ },
+ "STG": {
+  "symbol": "STGUSDT",
+  "scale": 0.9999633014847293,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 2131
+ },
+ "STRK": {
+  "symbol": "STRKUSDT",
+  "scale": 0.9995953873999888,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "STX": {
+  "symbol": "STXUSDT",
+  "scale": 0.9999150693312855,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "SUI": {
+  "symbol": "SUIUSDT",
+  "scale": 0.9998419660421709,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 4995
+ },
+ "SUPER": {
+  "symbol": "SUPERUSDT",
+  "scale": 0.9996414539608648,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 4995
+ },
+ "SUSHI": {
+  "symbol": "SUSHIUSDT",
+  "scale": 0.9999838920016,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "SYRUP": {
+  "symbol": "SYRUPUSDT",
+  "scale": 0.9991292692198921,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 3399
+ },
+ "TAO": {
+  "symbol": "TAOUSDT",
+  "scale": 0.9995667673138053,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "TIA": {
+  "symbol": "TIAUSDT",
+  "scale": 0.9998788117485057,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "TNSR": {
+  "symbol": "TNSRUSDT",
+  "scale": 0.9997922399680274,
+  "ret_corr": 0.995,
+  "log_ratio_std": 0.0023,
+  "overlap_bars": 4995
+ },
+ "TON": {
+  "symbol": "TONUSDT",
+  "scale": 0.9997324043932694,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4021
+ },
+ "TRB": {
+  "symbol": "TRBUSDT",
+  "scale": 0.999960408061648,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 4995
+ },
+ "TRUMP": {
+  "symbol": "TRUMPUSDT",
+  "scale": 1.0,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4052
+ },
+ "TRX": {
+  "symbol": "TRXUSDT",
+  "scale": 0.9999587285423168,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0005,
+  "overlap_bars": 4995
+ },
+ "TST": {
+  "symbol": "TSTUSDT",
+  "scale": 0.9997039193662478,
+  "ret_corr": 0.976,
+  "log_ratio_std": 0.0104,
+  "overlap_bars": 2819
+ },
+ "TURBO": {
+  "symbol": "TURBOUSDT",
+  "scale": 0.9998866211694474,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 4995
+ },
+ "UMA": {
+  "symbol": "UMAUSDT",
+  "scale": 0.9999344405716187,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 4995
+ },
+ "UNI": {
+  "symbol": "UNIUSDT",
+  "scale": 0.9996150131836969,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "USELESS": {
+  "symbol": "USELESSUSDT",
+  "scale": 0.9996803215287976,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.001,
+  "overlap_bars": 463
+ },
+ "USTC": {
+  "symbol": "USTCUSDT",
+  "scale": 0.9997476199406883,
+  "ret_corr": 0.995,
+  "log_ratio_std": 0.0019,
+  "overlap_bars": 3775
+ },
+ "USUAL": {
+  "symbol": "USUALUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0018,
+  "overlap_bars": 4238
+ },
+ "VINE": null,
+ "VIRTUAL": {
+  "symbol": "VIRTUALUSDT",
+  "scale": 0.9996730423410168,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4286
+ },
+ "VVV": {
+  "symbol": "VVVUSDT",
+  "scale": 0.9997375014724752,
+  "ret_corr": 0.981,
+  "log_ratio_std": 0.0052,
+  "overlap_bars": 3987
+ },
+ "W": {
+  "symbol": "WUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "WCT": {
+  "symbol": "WCTUSDT",
+  "scale": 0.9998803251289544,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0015,
+  "overlap_bars": 3531
+ },
+ "WIF": {
+  "symbol": "WIFUSDT",
+  "scale": 0.9997059236894379,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "WLD": {
+  "symbol": "WLDUSDT",
+  "scale": 0.9997263115465963,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 4995
+ },
+ "WLFI": {
+  "symbol": "WLFIUSDT",
+  "scale": 1.000328084024816,
+  "ret_corr": 0.988,
+  "log_ratio_std": 0.009,
+  "overlap_bars": 2751
+ },
+ "XAI": {
+  "symbol": "XAIUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0016,
+  "overlap_bars": 4995
+ },
+ "XLM": {
+  "symbol": "XLMUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4995
+ },
+ "XMR": {
+  "symbol": "XMRUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0008,
+  "overlap_bars": 2880
+ },
+ "XPL": {
+  "symbol": "XPLUSDT",
+  "scale": 0.9991181995792033,
+  "ret_corr": 0.979,
+  "log_ratio_std": 0.0377,
+  "overlap_bars": 2757
+ },
+ "XRP": {
+  "symbol": "XRPUSDT",
+  "scale": 0.999848154122197,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0005,
+  "overlap_bars": 4995
+ },
+ "YGG": {
+  "symbol": "YGGUSDT",
+  "scale": 0.9999547221678231,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "YZY": null,
+ "ZEC": {
+  "symbol": "ZECUSDT",
+  "scale": 0.9998913680320283,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0006,
+  "overlap_bars": 3509
+ },
+ "ZEN": {
+  "symbol": "ZENUSDT",
+  "scale": 0.9999215132250217,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "ZEREBRO": {
+  "symbol": "ZEREBROUSDT",
+  "scale": 0.9999443749876818,
+  "ret_corr": 0.996,
+  "log_ratio_std": 0.0057,
+  "overlap_bars": 2927
+ },
+ "ZETA": {
+  "symbol": "ZETAUSDT",
+  "scale": 1.0002288108702035,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0012,
+  "overlap_bars": 4995
+ },
+ "ZK": {
+  "symbol": "ZKUSDT",
+  "scale": 0.9993088486567998,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "ZORA": {
+  "symbol": "ZORAUSDT",
+  "scale": 0.999284734990413,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0014,
+  "overlap_bars": 2925
+ },
+ "ZRO": {
+  "symbol": "ZROUSDT",
+  "scale": 0.9991931145193595,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "kBONK": {
+  "symbol": "1000BONKUSDT",
+  "scale": 0.9996869456115858,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "kDOGS": {
+  "symbol": "DOGSUSDT",
+  "scale": 0.0009998655446673565,
+  "ret_corr": 0.997,
+  "log_ratio_std": 0.0016,
+  "overlap_bars": 2011
+ },
+ "kFLOKI": {
+  "symbol": "1000FLOKIUSDT",
+  "scale": 0.9999667194952662,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0009,
+  "overlap_bars": 4995
+ },
+ "kLUNC": {
+  "symbol": "1000LUNCUSDT",
+  "scale": 0.9998071821967707,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0011,
+  "overlap_bars": 4995
+ },
+ "kNEIRO": {
+  "symbol": "NEIROUSDT",
+  "scale": 0.001,
+  "ret_corr": 0.998,
+  "log_ratio_std": 0.0013,
+  "overlap_bars": 4574
+ },
+ "kPEPE": {
+  "symbol": "1000PEPEUSDT",
+  "scale": 0.9997370181339996,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4995
+ },
+ "kSHIB": {
+  "symbol": "1000SHIBUSDT",
+  "scale": 1.0,
+  "ret_corr": 0.999,
+  "log_ratio_std": 0.0007,
+  "overlap_bars": 4995
+ },
+ "BTC": {
+  "symbol": "BTCUSDT",
+  "scale": 0.9998205801266342,
+  "ret_corr": 1.0,
+  "log_ratio_std": 0.0004,
+  "overlap_bars": 4995
+ }
+}

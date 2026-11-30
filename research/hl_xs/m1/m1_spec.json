@@ -1,0 +1,10 @@
+{"written": "2026-11-27, before any 1-minute data was downloaded",
+ "data": "Binance USD-M perp and Binance spot 1-minute klines, funding from the monthly fundingRate archive; 2024-01..2026-10",
+ "universe": "per quarter (ex ante): top 60 perps with Binance spot by previous-quarter volume, plus coins with a >=0.5% 4h gap event in the previous 12 months; 284 coins overall, 80-116 per quarter",
+ "candidates": "minutes in the universe with gap >= 0.15%, or a funding settlement within 60 min with last rate >= 0.1%",
+ "target": "short perp + long spot, entered at the close of the next minute and held 60 minutes: convergence + funding settled in the hold",
+ "model": "LightGBM (500 trees, 63 leaves), refit each quarter from 2024-07 on all earlier candidate rows, 1-day gap",
+ "trade": "enter when the forecast >= 0.5% (also 0.3%, 1%), exit when it falls below 0.05% or the minute leaves the candidate set, max 24h; executed 1, 2 or 5 minutes after the signal minute; costs 0.15% (maker both legs), 0.3% (taker), 0.6% round trip",
+ "baseline": "gap rule at 1-minute resolution: enter gap >= 0.5% (1%), exit gap < 0.1%",
+ "pass": "forecast >= 0.5% at 0.3% cost: total net > 0 with 1-minute and 5-minute delay, positive in each calendar year 2024H2/2025/2026, and above the gap rule (1-minute delay)",
+ "caveats": "1-minute closes, not order-book prices; no queue position or partial fills; spot volume at entry reported for capacity"}
