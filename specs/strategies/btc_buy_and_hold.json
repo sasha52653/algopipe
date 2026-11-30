@@ -1,0 +1,22 @@
+{
+ "schema": "strategy/1",
+ "name": "BTC buy and hold",
+ "bar": "4h",
+ "universe": {
+  "venue": "binance",
+  "kind": "perp",
+  "include": [
+   "binance:perp:BTCUSDT"
+  ]
+ },
+ "signal": {
+  "type": "none"
+ },
+ "portfolio": {
+  "type": "fixed_weights",
+  "weights": {
+   "binance:perp:BTCUSDT": 1.0
+  },
+  "hold_bars": 1
+ }
+}

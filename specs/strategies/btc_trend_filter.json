@@ -1,0 +1,23 @@
+{
+ "schema": "strategy/1",
+ "name": "BTC trend filter: long above the 50-day average, else flat",
+ "bar": "4h",
+ "universe": {
+  "venue": "binance",
+  "kind": "perp",
+  "include": [
+   "binance:perp:BTCUSDT"
+  ]
+ },
+ "signal": {
+  "type": "none"
+ },
+ "portfolio": {
+  "type": "basket",
+  "side": "long",
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 1,
+  "when": "field('close') > mean(field('close'), 300)"
+ }
+}
