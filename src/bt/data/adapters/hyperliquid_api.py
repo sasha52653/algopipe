@@ -127,12 +127,33 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
         res["instruments"] = store.write(SOURCE, "instruments", None, inst)
     if "asset_ctx" in tables:
         res["asset_ctx"] = store.write(SOURCE, "asset_ctx", None, ctx)
-    sel = inst[inst["active"] & inst["kind"].isin(list(kinds))]
+    sel = inst[inst["kind"].isin(list(kinds))]
     if coins:
         sel = sel[sel["coin"].isin(coins) | sel["instrument"].isin(coins)]
-    items = sel[["coin", "instrument", "kind"]].to_dict("records")
+    items = sel[sel["active"]][["coin", "instrument", "kind"]].to_dict("records")
+    # delisted instruments: fetched once (whatever history the API still serves), so later backtests are not
+    # limited to the survivors; after that they are skipped, as no new rows can arrive
+    gone = sel[~sel["active"]][["coin", "instrument", "kind"]].to_dict("records")
+
+    import json as _json, os as _os
+
+    def _seen_path(table, bar_):
+        return _os.path.join(store.root, "state", f"delisted_seen_{table}_{bar_ or '-'}.json")
+
+    def with_gone(table, bar_):
+        if not gone:
+            return items
+        p = _seen_path(table, bar_)
+        seen = set(_json.load(open(p))) if _os.path.exists(p) else set()
+        new = [g for g in gone if g["instrument"] not in seen and (table != "funding" or g["kind"] != "spot")]
+        if new:                                                  # attempted once, whether or not the API still has rows
+            _os.makedirs(_os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w") as f:
+                _json.dump(sorted(seen | {g["instrument"] for g in new}), f)
+            _os.replace(p + ".tmp", p)
+        return items + new
     if "bars" in tables:
-        for table, its in (("bars", [i for i in items if i["kind"] != "spot"]), ("spot", [i for i in items if i["kind"] == "spot"])):
+        for table, its in (("bars", [i for i in with_gone("bars", bar) if i["kind"] != "spot"]), ("spot", [i for i in items if i["kind"] == "spot"])):
             if not its:
                 continue
             last = store.last_times(SOURCE, table, bar)
@@ -141,7 +162,7 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
                 return d[d["time"] > last.get(i["instrument"], 0)] if len(d) else d
             res[table] = _collect(its, fetch, lambda d, table=table: store.write(SOURCE, table, bar, d), f"{table} {bar}", pause, log)
     if "funding" in tables:
-        its = [i for i in items if i["kind"] != "spot"]
+        its = [i for i in (with_gone("funding", None) if since_ns is not None else items) if i["kind"] != "spot"]
         last = store.last_times(SOURCE, "funding", None, lookback=6)
         if since_ns is None:
             start = lambda i: last.get(i["instrument"], now_ns - 30 * 86400 * 10**9) + 1
