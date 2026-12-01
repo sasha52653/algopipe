@@ -61,6 +61,13 @@ def alarms(metrics: dict, by_instrument: pd.DataFrame, bars: pd.DataFrame, th: d
         out.append(f"book empty on {(ge == 0).mean():.0%} of the measured bars")
     if metrics.get("sharpe", 0) > th["sharpe_above"]:
         out.append(f"sharpe {metrics['sharpe']} above {th['sharpe_above']}")
+    if "funding_cov" in bars and len(ge):                       # held positions in months where the funding table has no rates
+        held = bars[(bars["gross_exposure"] > 0) & np.isfinite(bars["funding_cov"])]
+        if len(held):
+            cov = held["funding_cov"].groupby(pd.to_datetime(held["time"] - 1, unit="ns").dt.strftime("%Y-%m").to_numpy()).mean()
+            low = cov[cov < 0.9]
+            if len(low):
+                out.append("funding data missing for " + ", ".join(f"{m} ({c:.0%} covered)" for m, c in low.items()) + ": positions held then carry no funding in the P&L")
     total = float(bars["net"].sum())
     if total > 0 and len(by_instrument):
         top = by_instrument.sort_values("net", ascending=False).iloc[0]

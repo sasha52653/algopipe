@@ -77,3 +77,14 @@ def test_registry_counts_distinct_runs(tmp_path):
     for rid, trial in (("r1", True), ("r1", True), ("r2", True), (None, False)):
         reg.append({"run_id": rid, "family": "f", "trial": trial})
     assert reg.trials("f") == {"this_strategy_family": 2, "registry_total": 2}
+
+
+def test_alarm_when_funding_is_missing_for_a_month_with_positions():
+    import numpy as np, pandas as pd
+    from bt import metrics as M
+    t = (pd.Timestamp("2026-10-01").value + np.arange(1, 6 * 61 + 1) * 4 * 3600 * 10**9).astype("int64")
+    cov = np.where(pd.to_datetime(t - 1, unit="ns").month == 11, 0.0, 1.0)
+    bars = pd.DataFrame({"time": t, "net": 0.001, "gross_exposure": 1.0, "funding_cov": cov})
+    al = M.alarms({"sharpe": 1.0}, pd.DataFrame(columns=["instrument", "net"]), bars)
+    assert any("funding data missing for 2026-11 (0% covered)" in a for a in al)
+    assert not any("funding data missing" in a for a in M.alarms({"sharpe": 1.0}, pd.DataFrame(columns=["instrument", "net"]), bars.assign(funding_cov=1.0)))
