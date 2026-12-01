@@ -718,7 +718,7 @@
  "speed": {
   "speed": {
    "taker_stops": {
-    "seconds": 1.5,
+    "seconds": 1.6,
     "bars": 10950,
     "instruments": 100,
     "stops": 858,

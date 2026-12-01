@@ -6,7 +6,9 @@ bar-by-bar loop written from the documented conventions, and compares every bar 
 
 kinds (default: the name): btc_cross, btc_hold, btc_cross_maker, hl_eth_trend, hl_momentum, hl_momentum_stop,
        hl_momentum_cool (stop with cool-off and replacement), hl_momentum_impact (size-dependent costs),
-       hl_basket_hedged (coins above their 50-day average, BTC-hedged), carry_simple (short HL perp, long Binance spot)
+       hl_basket_hedged (coins above their 50-day average, BTC-hedged), carry_simple (short HL perp, long Binance spot),
+       positions (any taker strategy: the run's own positions taken as given, its P&L, costs and funding recomputed from
+       the raw files: a check of the data path and the ledger, not of the strategy's decisions)
 --api: for btc_cross, btc_hold and hl_eth_trend also recompute from data fetched now from Binance / Hyperliquid.
 
 Conventions being checked (README and design doc):
@@ -236,6 +238,8 @@ def simulate(kind, times, D, ins, start, ex):
         above = (C > C.rolling(300).mean()).to_numpy(copy=True); above[:, btc] = False
         k = above.sum(1); W = np.where(above, 1.0 / np.maximum(k, 1)[:, None], 0.0); W[:, btc] = np.where(k > 0, -1.0, 0.0)
         return weights_book(C, D["funding"], W, start, np.full(len(names), taker))
+    if kind == "positions":
+        return weights_book(D["close"], D["funding"], D["W"], start, np.full(D["close"].shape[1], taker))
     if kind == "carry_simple":
         C = D["close"]; names = list(C.columns); perps = [n for n in names if n.startswith("hl:")]; W = np.zeros(C.shape)
         for p_ in perps:
@@ -271,13 +275,20 @@ def check(name, kind, run_dir, store, api):
     ds = man["inputs"]["data"]; ex = man["inputs"]["execution"]; s = man["inputs"]["strategy"]
     led = pd.read_parquet(os.path.join(run_dir, "ledger", "bars.parquet")); led = led[led["phase"] == "measure"].reset_index(drop=True)
     t0, t1 = ns(ds["from"]), ns(ds["to"])
-    ins_all = ds.get("instruments") or s["universe"]["include"]; ins = s["universe"]["include"][0]
+    if kind == "positions":
+        P = pd.read_parquet(os.path.join(run_dir, "ledger", "positions.parquet"))
+        ins_all = sorted(P["instrument"].unique()); ins = ins_all[0]
+    else:
+        ins_all = ds.get("instruments") or s["universe"]["include"]; ins = s["universe"]["include"][0]
     out = {"run": res["run_id"], "strategy": s["name"], "engine": res.get("engine", {}).get("engine"), "bars": len(led)}
     def stored_files():
         times, D = from_store(store, ds["snapshot"], ds["venue"], ins_all, t0, t1)
         if kind == "hl_scores":                                 # scores file named in the strategy: the value at a bar's time, universe members only
             sc = pd.read_parquet(os.path.join(store, "scores", s["signal"]["scores_id"] + ".parquet"))
             D["scores"] = sc.pivot(index="time", columns="instrument", values="score").reindex(index=times, columns=ins_all).where(D["close"].notna()).to_numpy()
+        if kind == "positions":                                 # a weight held over (t-1, t] was decided at close t-1
+            Wp = P.pivot(index="time", columns="instrument", values="weight").reindex(index=times, columns=ins_all).fillna(0.0)
+            D["W"] = Wp.shift(-1).fillna(0.0).to_numpy()
         if kind == "carry_simple":                              # the spot leg comes from the Binance spot table of the same snapshot
             spots = ["binance:spot:" + i.split(":")[-1] + "USDT" for i in ins_all]
             _, S = from_store(store, ds["snapshot"], "binance", spots, t0, t1, table="spot")

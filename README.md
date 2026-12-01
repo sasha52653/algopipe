@@ -52,8 +52,23 @@ Every command prints one JSON object. Exit codes: 0 ok, 1 pass rule failed, 2 in
 All data is on the VPS (65.109.3.27); RunPod is used only for ML jobs.
 
 - `~/algopipe-store`: the live store filled by the scheduled Hyperliquid collector.
-- `~/algopipe-research/btstore`: the research store (snapshot `research-2026-11-30`, predictions, model bundles) that the
-  acceptance scripts read; `~/algopipe-research/hl` and `hlpaper`: the research workspace they compare against.
+- `~/algopipe-research/btstore`: the research store (predictions, model bundles) with two snapshots.
+  `research-2026-11-30` is what the research used; the acceptance scripts read it, so it never changes.
+  `research-2026-12-01` is the one to use for new work (`specs/data/binance_research_repaired.json`): the same data with
+  the Binance repairs below, November 2026 funding and bars to 30 November.
+  `~/algopipe-research/hl` and `hlpaper`: the research workspace the acceptances compare against.
+
+Binance repairs (`src/bt/data/repair.py`, run by `scripts/repair_binance.py`; nothing stored is edited, every repair
+is logged in `meta/repairs.jsonl` and carried by the snapshot):
+- relisted symbols: a symbol Binance delisted and listed again is two instruments; the earlier listing is read as
+  `<symbol>@<its first day>` (declared in `meta/relistings.csv`; 14 symbols, e.g. `binance:perp:LITUSDT@20210218`).
+  The old panels carried the last old price over the delisting and booked a false return when trading resumed
+  (LIT +518%, MDT +149,639%, BNX -98%); listing age now counts from the relisting.
+- bars rebuilt from 1-minute data (source `binance_repair`, read before the archive): 1,482 bars the archive's 4h
+  files lack (26 Feb-1 Mar, 1-3 Apr 2022 and a few more) and 10 bars whose high, low or close disagree with the minutes
+  (BTC and STEEM at 2023-11-10 16:00, eight lows at 2025-01-29 04:00). A bar is rebuilt only from complete minutes;
+  one that agrees with its minutes stays as stored (the other 240 checked did).
+- `binance_api` (read last): rows from the REST API before the archive publishes them.
 
 To rerun an acceptance there:
 `RESEARCH_DIR=~/algopipe-research/hl PAPER_DIR=~/algopipe-research/hlpaper BT_STORE=~/algopipe-research/btstore python3 scripts/accept_phase5.py`
@@ -72,8 +87,10 @@ Binance and Hyperliquid APIs; details in `research/data_crosscheck_2026-12-01.js
 | Binance bars only at the exchange | 1,958 bars | | all inside histories: ~40 older coins miss 26 Feb-1 Mar and 1-3 Apr 2022 in the archive; no listing misses its first bars (Binance's listing date can precede first trading) |
 | Binance bars and funding only in the store | 65,293 bars, 10,063 settlements | | 14 symbols Binance delisted and relisted (LIT, CTK, CVC, MDT, CVX, ANT, SLP, TLM, ICP, MAVIA, BNX, NU, AIA, PUMP): the API serves only the new listing. 12 of them hold both listings in one series, so the panel carries the old price across the gap and the relisting bar shows a false return |
 
-Open: split relisted symbols at the delisting gap (or drop the old listing), fill the 2022 archive gaps and the 21 bad
-archive bars from 1m data, and sync November 2026 Binance funding before the next research snapshot.
+Done on 1 December in snapshot `research-2026-12-01` (see "Where the data lives"). Checked against the archive's
+1-minute data: at 2023-11-10 16:00 the minutes confirmed 228 stored bars and corrected BTC and STEEM (there both 4h
+sources were off); of the 21 other disagreeing bars they confirmed 12 (the two exchange sources' minutes differ too)
+and corrected 8; the listing bar of ALLUSDT stays as stored (only 150 minutes exist).
 
 ## Phase 1 acceptance
 
