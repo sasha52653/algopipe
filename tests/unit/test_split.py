@@ -146,7 +146,7 @@ def test_demean_within_a_continuous_feature_is_an_error_not_a_hang(cfg):
 
 def test_resume_after_a_round_stopped_before_its_rows_were_saved(cfg):
     c = dict(cfg, budget={"proposals": 3, "usd": 1.0})
-    pl = LP.Pilot(c, PR.ScriptedProposer([A, C]), log=lambda m: None)
+    pl = LP.Pilot(dict(c, budget={"proposals": 2, "usd": 1.0}), PR.ScriptedProposer([A, C]), log=lambda m: None)
     pl.run()
     import pandas as pd
     d = pd.read_parquet(pl.p_daily); d["3"] = d["1"]; d.to_parquet(pl.p_daily)     # evaluated, then the process was killed
