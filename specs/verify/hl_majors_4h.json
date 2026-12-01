@@ -1,0 +1,30 @@
+{
+ "schema": "data/1",
+ "snapshot": "vps-2026-11-30",
+ "venue": "hyperliquid",
+ "bar": "4h",
+ "tables": [
+  "bars",
+  "funding"
+ ],
+ "from": "2024-09-01 00:00",
+ "to": "2026-11-30 16:00",
+ "factor": "hl:perp:BTC",
+ "instruments": [
+  "hl:perp:BTC",
+  "hl:perp:ETH",
+  "hl:perp:SOL",
+  "hl:perp:XRP",
+  "hl:perp:DOGE",
+  "hl:perp:AVAX",
+  "hl:perp:LINK",
+  "hl:perp:BNB",
+  "hl:perp:ADA",
+  "hl:perp:LTC",
+  "hl:perp:DOT",
+  "hl:perp:ARB",
+  "hl:perp:OP",
+  "hl:perp:SUI",
+  "hl:perp:APT"
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "schema": "strategy/1",
+ "name": "HL ETH trend filter: long above the 50-day average",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "include": [
+   "hl:perp:ETH"
+  ]
+ },
+ "signal": {
+  "type": "none"
+ },
+ "portfolio": {
+  "type": "basket",
+  "side": "long",
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 1,
+  "when": "field('close') > mean(field('close'), 300)"
+ }
+}
