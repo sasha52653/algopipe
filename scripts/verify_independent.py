@@ -23,7 +23,7 @@ import numpy as np, pandas as pd
 
 BAR = 4 * 3600 * 10**9
 MIN = 60 * 10**9
-SRC = {"binance": "binance_archive", "hyperliquid": "hyperliquid_api"}
+SRC = {"binance": ["binance_repair", "binance_archive", "binance_api"], "hyperliquid": ["hyperliquid_api"]}    # a row from an earlier source wins
 
 
 def ns(s):
@@ -33,11 +33,22 @@ def ns(s):
 # ------------------------------------------------------------------------------------------------ data, two sources
 def from_store(store, snapshot, venue, instruments, t0, t1, table="bars"):
     """close/high/low/volume per bar and funding per bar, straight from the snapshot's Parquet files."""
-    root = os.path.join(store, "snapshots", snapshot, "raw", SRC[venue])
+    snap_dir = os.path.join(store, "snapshots", snapshot)
+    rel_path = os.path.join(snap_dir, "meta", "relistings.csv")       # earlier listings of a relisted symbol: <symbol>@<date>
+    rel = pd.read_csv(rel_path) if os.path.exists(rel_path) else pd.DataFrame(columns=["instrument", "until", "old_id"])
+    base = {r.old_id: r.instrument for r in rel.itertuples()}
+    stored = sorted(set(instruments) | {base[i] for i in instruments if i in base})
     def read(table, sub, cols):
-        parts = [pd.read_parquet(f, columns=cols, filters=[("instrument", "in", instruments)]) for f in sorted(glob.glob(os.path.join(root, table, sub, "*.parquet")))]
-        d = pd.concat(parts, ignore_index=True)
-        return d.drop_duplicates(["time", "instrument"], keep="last")
+        parts = []
+        for src in SRC[venue]:                                       # one source after another; within a source the last copy of a row
+            files = sorted(glob.glob(os.path.join(snap_dir, "raw", src, table, sub, "*.parquet")))
+            if files:
+                parts.append(pd.concat([pd.read_parquet(f, columns=cols, filters=[("instrument", "in", stored)]) for f in files]).drop_duplicates(["time", "instrument"], keep="last"))
+        d = pd.concat(parts, ignore_index=True).drop_duplicates(["time", "instrument"], keep="first")
+        orig = d["instrument"].copy()
+        for r in rel.sort_values("until", ascending=False).itertuples():     # latest boundary first, so earlier ones overwrite
+            d.loc[(orig == r.instrument) & (d["time"] < ns(r.until)), "instrument"] = r.old_id
+        return d[d["instrument"].isin(instruments)]
     bars = read(table, "4h", ["time", "instrument", "high", "low", "close", "volume"])
     fund = read("funding", "-", ["time", "instrument", "rate"]) if table == "bars" else pd.DataFrame({"time": pd.Series(dtype="int64"), "instrument": pd.Series(dtype="str"), "rate": pd.Series(dtype="float64")})
     return grid(bars, fund, instruments, t0, t1)

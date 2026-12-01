@@ -81,8 +81,9 @@ def cmd_data(a) -> dict:
         m = snap.create(st, a.id, a.note or "")
         return {"id": m["id"], "content_hash": m["content_hash"], "n_files": m["n_files"], "n_rows": m["n_rows"]}
     if a.action == "check":
-        man = snap.load(st, a.id); src = {"hyperliquid": "hyperliquid_api", "binance": "binance_archive"}[a.venue]
-        bars = st.read(snap.select(man, src, "bars", a.bar)); fund = st.read(snap.select(man, src, "funding", None))
+        from .data import panel as P
+        man = snap.load(st, a.id); src = a.venue                       # every source of the venue, relistings applied: what panels see
+        bars = P.read_effective(st, man, a.venue, "bars", a.bar); fund = P.read_effective(st, man, a.venue, "funding", None)
         f = quality.check_bars(bars, a.bar, src) + quality.check_funding(fund, src) + quality.check_coverage(bars, fund, src)
         by = {}
         for x in f: by[x["check"]] = by.get(x["check"], 0) + 1

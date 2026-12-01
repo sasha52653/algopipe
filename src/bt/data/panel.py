@@ -6,6 +6,11 @@ Funding per bar = sum of rates settled in (T - bar, T]; NaN before an instrument
 Settlement times are rounded first (funding_time_round, default 1m): venues stamp a payment due at 08:00 a few
 milliseconds later, which would otherwise push it into the next bar. 'none' reproduces the research convention.
 Several sources for one venue: a (time, instrument) row comes from the first source in spec['sources'] that has it.
+Binance reads binance_repair (bars rebuilt from 1-minute data where the archive's bar was missing or wrong), then
+binance_archive, then binance_api (rows fetched from the REST API before the archive publishes them).
+Relisted symbols: a snapshot may carry meta/relistings.csv (instrument, until, old_id). Rows of the instrument before
+`until` (bars, funding, any table) belong to an earlier listing and are read as old_id, so a delisting gap is the end of
+one instrument and the start of another, never a gap the close is carried across.
 """
 from __future__ import annotations
 import os
@@ -15,7 +20,7 @@ from ..util import BAR_NS, to_ns, month_of, hash_obj
 from . import snapshot as snap
 from .store import Store
 
-SOURCE_OF = {"hyperliquid": "hyperliquid_api", "binance": "binance_archive"}
+SOURCE_OF = {"hyperliquid": ("hyperliquid_api",), "binance": ("binance_repair", "binance_archive", "binance_api")}     # first wins
 VENUE_CODE = {"hyperliquid": "hl", "binance": "binance"}
 PRICE = ("open", "high", "low", "close")
 FLOW = ("volume", "quote_volume", "taker_buy_volume", "trades")
@@ -127,8 +132,45 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
     return out
 
 
+def relistings(store: Store, man: dict) -> pd.DataFrame:
+    """The snapshot's relisting table: instrument, until (ns, exclusive), old_id; empty when it has none."""
+    p = snap.meta_path(store, man, "relistings.csv")
+    if not p:
+        return pd.DataFrame({"instrument": [], "until": np.array([], "int64"), "old_id": []})
+    r = pd.read_csv(p)
+    r["until"] = [to_ns(x) for x in r["until"]]
+    return r.sort_values(["instrument", "until"]).reset_index(drop=True)
+
+
+def apply_relistings(df: pd.DataFrame, rel: pd.DataFrame) -> pd.DataFrame:
+    """Rows of a relisted instrument dated before a listing boundary take that earlier listing's id (the earliest
+    boundary after the row wins, so a symbol listed three times becomes three instruments)."""
+    if not len(rel) or not len(df) or "instrument" not in df.columns:
+        return df
+    hit = df["instrument"].isin(set(rel["instrument"]))
+    if not hit.any():
+        return df
+    df = df.copy(); ins = df["instrument"].to_numpy(dtype=object).copy(); t = df["time"].to_numpy()
+    for name, g in rel.groupby("instrument"):
+        m = np.flatnonzero(ins == name)
+        if not len(m):
+            continue
+        ub = g["until"].to_numpy(); ids = g["old_id"].to_numpy(dtype=object)
+        k = np.searchsorted(ub, t[m], side="right")                 # number of boundaries at or before each row
+        old = k < len(ub)
+        ins[m[old]] = ids[k[old]]
+    df["instrument"] = ins.astype(str)
+    return df
+
+
 def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, months: set, verify: bool, key=("time", "instrument"), instruments=None) -> tuple:
-    """Rows of one table from several sources; a key present in an earlier source wins. Returns (df, rows per source)."""
+    """Rows of one table from several sources; a key present in an earlier source wins; relisted symbols split into
+    their listings (relistings.csv). Returns (df, rows per source)."""
+    rel = relistings(store, man)
+    want = None
+    if instruments is not None and len(rel):                         # an earlier listing is stored under the current symbol
+        want = set(instruments); back = dict(zip(rel["old_id"], rel["instrument"]))
+        instruments = sorted(want | {back[i] for i in want if i in back})
     parts, counts = [], {}
     for src in sources:
         rels = snap.select(man, src, table, bar, months)
@@ -142,7 +184,16 @@ def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, m
     df = pd.concat(parts, ignore_index=True)
     if len(parts) > 1:
         df = df.drop_duplicates(list(key), keep="first")
+    df = apply_relistings(df, rel)
+    if want is not None:
+        df = df[df["instrument"].isin(want)]
     return df, counts
+
+
+def read_effective(store: Store, man: dict, venue: str, table: str, bar: str | None) -> pd.DataFrame:
+    """Every row of a table as panels see it: the venue's sources in priority order, relistings applied."""
+    df, _ = _read(store, man, list(SOURCE_OF[venue]), table, bar, None, True)
+    return df
 
 
 TABLE_OF_KIND = {"perp": "bars", "hip3": "bars", "spot": "spot"}
@@ -182,7 +233,7 @@ def _first_times(store: Store, man: dict, sources: list, table: str, bar: str, i
     rels = [snap.frozen(store, man, r) for r in sel]
     if not rels:
         return np.full(len(insts), -1, np.int64), -1
-    t = store.read(rels, columns=["time", "instrument"], absolute=True)
+    t = apply_relistings(store.read(rels, columns=["time", "instrument"], absolute=True), relistings(store, man))
     pre = ":".join(insts[0].split(":")[:2]) + ":" if insts else ""
     t = t[t["instrument"].str.startswith(pre)]
     first = t.groupby("instrument")["time"].min(); start = int(t["time"].min())
@@ -199,7 +250,7 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     With "trade": true the partner instruments are also added as columns of their own (filled like main bars, no
     funding) so a pair strategy can hold them; meta["main"] marks the main columns, meta["joins"][A] the mapping."""
     man = snap.load(store, spec["snapshot"])
-    bar = spec["bar"]; bar_ns = BAR_NS[bar]; sources = spec.get("sources") or [SOURCE_OF[spec["venue"]]]
+    bar = spec["bar"]; bar_ns = BAR_NS[bar]; sources = spec.get("sources") or list(SOURCE_OF[spec["venue"]])
     kind = spec.get("kind", "perp"); table = TABLE_OF_KIND[kind]
     t0, t1 = to_ns(spec["from"]), to_ns(spec["to"])
     t0 = -(-t0 // bar_ns) * bar_ns; t1 = t1 // bar_ns * bar_ns          # align to the bar grid
@@ -237,7 +288,7 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     extra_cols = {}
     for ex in spec.get("extra", []):
         alias = ex.get("as") or f"{VENUE_CODE[ex['venue']]}_{ex.get('kind', 'perp')}"
-        ekind = ex.get("kind", "perp"); esrc = [SOURCE_OF[ex["venue"]]]
+        ekind = ex.get("kind", "perp"); esrc = list(SOURCE_OF[ex["venue"]])
         pm = partner_map(_symbols(store, man), insts, ex["venue"], ekind)
         meta["joins"][alias] = pm
         partners = sorted(set(pm.values()))

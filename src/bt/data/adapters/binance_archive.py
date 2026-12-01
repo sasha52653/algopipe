@@ -47,6 +47,25 @@ def klines(kind: str, symbol: str, bar: str, month: str) -> pd.DataFrame:
     return out
 
 
+def klines_daily(kind: str, symbol: str, bar: str, date: str) -> pd.DataFrame:
+    """One day's file (published the next day, before the month's file): same columns as klines()."""
+    sub = {"perp": "futures/um", "spot": "spot", "premium": "futures/um"}[kind]; what = "premiumIndexKlines" if kind == "premium" else "klines"
+    b = get_bytes(f"{BASE}/data/{sub}/daily/{what}/{symbol}/{bar}/{symbol}-{bar}-{date}.zip")
+    if b is None:
+        return pd.DataFrame()
+    d = _csv(b); t = norm_epoch_ns(d[0].to_numpy()) + BAR_NS[bar]
+    out = pd.DataFrame({"time": t, "instrument": f"binance:{'spot' if kind == 'spot' else 'perp'}:{symbol}", "open": d[1].to_numpy(), "high": d[2].to_numpy(),
+                        "low": d[3].to_numpy(), "close": d[4].to_numpy()})
+    if kind != "premium":
+        out["volume"], out["quote_volume"], out["trades"], out["taker_buy_volume"] = d[5].to_numpy(), d[7].to_numpy(), d[8].to_numpy(), d[9].to_numpy()
+    return out
+
+
+def minutes(symbol: str, date: str) -> pd.DataFrame:
+    """A perp's 1-minute bars of one UTC day (empty if the archive has no file for that day)."""
+    return klines_daily("perp", symbol, "1m", date)
+
+
 def funding(symbol: str, month: str) -> pd.DataFrame:
     b = get_bytes(f"{BASE}/{ROOT['funding']}/{symbol}/{symbol}-fundingRate-{month}.zip")
     if b is None:

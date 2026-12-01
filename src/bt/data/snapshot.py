@@ -12,6 +12,7 @@ from .store import Store
 
 
 COLLECTOR_LOCKS = (".sync.lock", ".funding.lock")
+META_FILES = ("symbols.csv", "relistings.csv", "repairs.jsonl")     # symbol map; relisted symbols; the log of data repairs
 
 
 def create(store: Store, snapshot_id: str | None = None, note: str = "", lock_wait: float = 3600.0) -> dict:
@@ -48,7 +49,7 @@ def create(store: Store, snapshot_id: str | None = None, note: str = "", lock_wa
                 shutil.copy2(os.path.join(store.root, rel), dst)
             files[rel] = {"sha256": sha256_file(dst), "rows": pq.ParquetFile(dst).metadata.num_rows}
         meta = {}
-        for name in ("symbols.csv",):                                 # reference tables travel with the snapshot
+        for name in META_FILES:                                       # reference tables travel with the snapshot
             src = os.path.join(store.root, "meta", name)
             if os.path.exists(src):
                 dst = os.path.join(tmp, "meta", name); os.makedirs(os.path.dirname(dst), exist_ok=True)

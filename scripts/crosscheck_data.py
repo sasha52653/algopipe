@@ -38,6 +38,20 @@ def read(store, snapshot, source, table, sub, cols):
     return d.drop_duplicates(["time", "instrument"], keep="last")
 
 
+def read_binance(store, snapshot, table, sub, cols):
+    """The rows a panel sees: binance_repair, then binance_archive, then binance_api (an earlier source wins), with
+    the snapshot's relisted symbols split into <symbol>@<date> for their earlier listings."""
+    parts = [read(store, snapshot, src, table, sub, cols) for src in ("binance_repair", "binance_archive", "binance_api")
+             if glob.glob(os.path.join(store, "snapshots", snapshot, "raw", src, table, sub, "*.parquet"))]
+    d = pd.concat(parts, ignore_index=True).drop_duplicates(["time", "instrument"], keep="first")
+    rp = os.path.join(store, "snapshots", snapshot, "meta", "relistings.csv")
+    if os.path.exists(rp):
+        orig = d["instrument"].copy()
+        for r in pd.read_csv(rp).sort_values("until", ascending=False).itertuples():
+            d.loc[(orig == r.instrument) & (d["time"] < pd.Timestamp(r.until, tz="UTC").value), "instrument"] = r.old_id
+    return d
+
+
 def compare_bars(mine, fresh):
     """mine, fresh: DataFrames indexed by time with close/high/low."""
     both = mine.index.intersection(fresh.index); r = {"bars_store": len(mine), "bars_exchange": len(fresh), "bars_compared": len(both),
@@ -63,17 +77,22 @@ def done_set(path):
 
 def binance(a):
     out = os.path.join(a.out, "binance.jsonl"); done = done_set(out)
-    bars = read(a.store, a.snapshot, "binance_archive", "bars", "4h", ["time", "instrument", "high", "low", "close"])
-    fund = read(a.store, a.snapshot, "binance_archive", "funding", "-", ["time", "instrument", "rate"])
+    bars = read_binance(a.store, a.snapshot, "bars", "4h", ["time", "instrument", "high", "low", "close"])
+    fund = read_binance(a.store, a.snapshot, "funding", "-", ["time", "instrument", "rate"])
     info = {s["symbol"]: s for s in http("https://fapi.binance.com/fapi/v1/exchangeInfo")["symbols"]}
     t_end = int(bars["time"].max()); ins_all = sorted(bars["instrument"].unique())
     listed_now = {"binance:perp:" + k for k, v in info.items() if v["contractType"] == "PERPETUAL" and v["quoteAsset"] == "USDT" and v["onboardDate"] * 10**6 <= t_end}
     json.dump({"instruments_in_store": len(ins_all), "listed_at_exchange_before_snapshot_end": len(listed_now), "listed_but_not_in_store": sorted(listed_now - set(ins_all)),
                "in_store_not_listed_now": len(set(ins_all) - listed_now)}, open(os.path.join(a.out, "binance_universe.json"), "w"))
     gb = dict(tuple(bars.groupby("instrument"))); gf = dict(tuple(fund.groupby("instrument")))
-    todo = [i for i in ins_all if i not in done][: a.limit or None]
+    only = set(a.instruments.split(",")) if a.instruments else None
+    todo = [i for i in ins_all if i not in done and (only is None or i in only or i.split("@")[0] in only)][: a.limit or None]
     for n, ins in enumerate(todo):
         sym = ins.split(":")[-1]; mine = gb[ins].set_index("time").sort_index(); t0 = int(mine.index.min())
+        if "@" in sym:                                               # an earlier listing: the exchange serves only the current one
+            open(out, "a").write(json.dumps({"instrument": ins, "status": "earlier listing", "bars_store": len(mine), "only_in_store": len(mine),
+                                             "first_bar": str(pd.Timestamp(t0))[:16], "last_bar": str(pd.Timestamp(int(mine.index.max())))[:16]}) + "\n")
+            continue
         row = {"instrument": ins, "status": info.get(sym, {}).get("status", "not listed")}
         rows, s = [], (t0 - BAR) // 10**6
         while s <= t_end // 10**6:
@@ -176,5 +195,6 @@ def stores(a):
 
 ap = argparse.ArgumentParser(); ap.add_argument("what", choices=["binance", "hyperliquid", "stores"]); ap.add_argument("--store", required=True); ap.add_argument("--snapshot", required=True)
 ap.add_argument("--out", required=True); ap.add_argument("--limit", type=int, default=0); ap.add_argument("--funding-sample", type=int, default=25)
-ap.add_argument("--other"); ap.add_argument("--other-snapshot"); a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+ap.add_argument("--other"); ap.add_argument("--other-snapshot"); ap.add_argument("--instruments", help="comma-separated: check only these (binance)")
+a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
 {"binance": binance, "hyperliquid": hyperliquid, "stores": stores}[a.what](a)
