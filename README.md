@@ -300,7 +300,8 @@ rewrites the files and the chain by hand: keep the folder writable only by the a
 (1,345,725 Binance and 345,203 HL rows, difference 0); 21 monthly walk-forward refits of model C reproduce the research
 predictions bit for bit (269,044 rows; the last three bars differ because the research flow files end earlier) and the
 top-5 book's 98.6 %/yr. Both validations pass from committed code; the walk-forward one reruns in seconds from the
-prediction cache.
+prediction cache. Rerun from scratch on 1 Dec 2026 after the training changes for model strategies (formula columns,
+fit reuse, library versions in the keys): maximum difference 0.0, 98.6 %/yr, 5/5.
 
 ## Event engine (phase 5)
 
