@@ -80,6 +80,14 @@ def summarize(out: str, first: int | None = None) -> dict:
     s["dev"] = {"valid": len(ok), "net_positive": _q((dv["net"] > 0).mean()), "sharpe_median": _q(dv["sharpe"].median()), "sharpe_p90": _q(dv["sharpe"].quantile(0.9)),
                 "sharpe_max": _q(dv["sharpe"].max()), "gate_passed": len(gate), "gate_rate": _q(len(gate) / len(ok)),
                 "cost_median": _q(dv["cost"].median()), "turnover_median": _q(dv["turn_day"].median())}
+    two = [r for r in ok if r.get("dev_second")]
+    if two:                                                                   # dev.split: the first part shown, the second only as passed or not
+        f1 = [r for r in two if r.get("gate_first")]
+        sh = pd.DataFrame([{"a": r["dev"]["sharpe"], "b": r["dev_second"]["sharpe"]} for r in two])
+        s["dev"]["second_part"] = {"strategies": len(two), "passed_first": len(f1), "passed_second_of_those": sum(bool(r.get("gate_second")) for r in f1),
+                                   "passed_second_all": _q(np.mean([bool(r.get("gate_second")) for r in two])),
+                                   "sharpe_median_first": _q(sh["a"].median()), "sharpe_median_second": _q(sh["b"].median()),
+                                   "rank_corr_first_second": _q(sh["a"].corr(sh["b"], method="spearman")) if len(sh) >= 5 else None}
     conf = [r for r in ok if r.get("confirm")]
     s["confirmation"] = {"sent": len(conf), "verdicts": dict(Counter(r["confirm"]["verdict"] for r in conf))}
     parts = []
@@ -105,7 +113,8 @@ def summarize(out: str, first: int | None = None) -> dict:
         ws = (r.get("confirm") or {}).get("windows") or (audit.get(r["n"]) or {}).get("windows") or {}
         for w, m in ws.items():
             if w != "dev" and m.get("sharpe") is not None:
-                pairs.append({"n": r["n"], "window": w, "dev": r["dev"]["sharpe"], "confirm": m["sharpe"], "confirm_net": m.get("net"), "gate": bool(r.get("gate"))})
+                pairs.append({"n": r["n"], "window": w, "dev": r["dev"]["sharpe"], "confirm": m["sharpe"], "confirm_net": m.get("net"), "gate": bool(r.get("gate")),
+                              "second": (r.get("dev_second") or {}).get("sharpe"), "critic": (r.get("critique") or {}).get("score")})
     if pairs:
         p = pd.DataFrame(pairs); d = {}
         for w, g in p.groupby("window"):
@@ -114,6 +123,9 @@ def summarize(out: str, first: int | None = None) -> dict:
                     "rank_corr_dev_confirm": _q(g["dev"].corr(g["confirm"], method="spearman")) if len(g) >= 5 else None,
                     "gated_confirm_sharpe_mean": _q(g.loc[g["gate"], "confirm"].mean()) if g["gate"].any() else None,
                     "not_gated_confirm_sharpe_mean": _q(g.loc[~g["gate"], "confirm"].mean()) if (~g["gate"]).any() else None}
+            for k in ("second", "critic"):                                    # does the second part, or the critic's score, rank the hidden results?
+                h = g.dropna(subset=[k])
+                d[w][f"rank_corr_{k}_confirm"] = _q(h[k].astype(float).corr(h["confirm"], method="spearman")) if len(h) >= 5 else None
         s["decay"] = d
     # diversity
     feats = Counter(f for r in ok for f in features_of(r["strategy"]))
@@ -136,7 +148,7 @@ def summarize(out: str, first: int | None = None) -> dict:
                      "dev_sharpe_median": _q(np.median([r["dev"]["sharpe"] for r in om])) if om else None,
                      "new_at_proposal": _q(np.mean([not r.get("nearest") or r["nearest"][1] < float(cfg.get("same_idea_corr", 0.7)) for r in om])) if om else None,
                      "gate": sum(bool(r.get("gate")) for r in om), "sent": sum(bool(r.get("confirm")) for r in om), "held": sum(bool(r.get("held")) for r in om),
-                     "critic_said_send": sum((r.get("critique") or {}).get("recommend") == "send" for r in om)}
+                     "critic_score_median": _q(np.median(sc)) if (sc := [r["critique"]["score"] for r in om if (r.get("critique") or {}).get("score") is not None]) else None}
         s["by_member"] = bm
         s["cost"]["by_purpose"] = {k: _q(v) for k, v in pd.DataFrame(calls).groupby("purpose")["cost"].sum().items()} if calls and "purpose" in pd.DataFrame(calls) else None
     # learning curve: quarters of the run, in order
@@ -207,16 +219,22 @@ def markdown(arms: list[dict], overlap_table: dict | None = None) -> str:
     for a, c in zip(arms, cols):
         L += ["", f"## {c}", ""]
         if a.get("by_member"):
-            L += ["| member | model | proposals | valid | repaired | median dev Sharpe | new when proposed | passed gate | sent | held by the lead | critic said send |",
+            L += ["| member | model | proposals | valid | repaired | median dev Sharpe | new when proposed | passed gate | sent | held by the lead | median critic score |",
                   "|---|---|---|---|---|---|---|---|---|---|---|"]
             L += [f"| {m} | {x['model']} | {x['proposals']} | {x['valid']} | {x['repaired']} | {x['dev_sharpe_median']} | {x['new_at_proposal']} | {x['gate']} | "
-                  f"{x['sent']} | {x['held']} | {x['critic_said_send']} |" for m, x in a["by_member"].items()]
+                  f"{x['sent']} | {x['held']} | {x.get('critic_score_median')} |" for m, x in a["by_member"].items()]
             if (a.get("cost") or {}).get("by_purpose"):
                 L.append("- cost by purpose: " + ", ".join(f"{k} ${v}" for k, v in a["cost"]["by_purpose"].items()))
             L.append("")
+        sp = (a.get("dev") or {}).get("second_part")
+        if sp:
+            L.append(f"- second part of development: {sp['passed_first']} passed the gate on the first part, {sp['passed_second_of_those']} of them on the second too; "
+                     f"median Sharpe first {sp['sharpe_median_first']} -> second {sp['sharpe_median_second']}, rank correlation {sp['rank_corr_first_second']}")
         for w, d in (a.get("decay") or {}).items():
             L.append(f"- {w}: {d['strategies']} strategies, mean Sharpe dev {d['dev_sharpe_mean']} -> confirm {d['confirm_sharpe_mean']}, "
-                     f"rank correlation {d['rank_corr_dev_confirm']}, gated {d['gated_confirm_sharpe_mean']} vs not gated {d['not_gated_confirm_sharpe_mean']}")
+                     f"rank correlation {d['rank_corr_dev_confirm']}, gated {d['gated_confirm_sharpe_mean']} vs not gated {d['not_gated_confirm_sharpe_mean']}"
+                     + (f"; rank correlation with the hidden Sharpe: second part {d['rank_corr_second_confirm']}" if d.get("rank_corr_second_confirm") is not None else "")
+                     + (f", critic score {d['rank_corr_critic_confirm']}" if d.get("rank_corr_critic_confirm") is not None else ""))
         for p in (a.get("confirmation") or {}).get("strategies", []):
             nets = ", ".join(f"{k[:-4]} {v:.1f}%" for k, v in p.items() if k.endswith("_net") and k != "dev_net" and v is not None)
             L.append(f"- #{p['n']} {p['name']}: {p['verdict']}; dev Sharpe {p['dev_sharpe']:.2f}; confirm {nets}; DSR {p['dsr']} at {p['trials']} trials; "

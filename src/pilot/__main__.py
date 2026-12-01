@@ -1,7 +1,8 @@
 """python -m pilot run --config pilots/hl_pilot_1.json [--proposer random --seed 0] [--runs DIR --out DIR --campaign NAME] [--audit]
 python -m pilot audit --config ...           every valid proposal on the confirmation windows (after the run)
 python -m pilot report OUT [OUT ...] [--md report.md]
-python -m pilot prompt --config ...          the prompts the model gets (no key needed)"""
+python -m pilot prompt --config ...          the prompts the model gets (no key needed)
+python -m pilot backfill --config ...        with dev.split: earlier campaigns' strategies run on the first part too"""
 from __future__ import annotations
 import argparse, json, os, sys, time
 
@@ -37,7 +38,7 @@ def _proposer(cfg, a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m pilot"); sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "audit", "prompt", "council"):
+    for name in ("run", "audit", "prompt", "council", "backfill"):
         p = sub.add_parser(name); p.add_argument("--config", required=True)
         p.add_argument("--proposer", choices=["llm", "random"], default="llm"); p.add_argument("--seed", type=int, default=0)
         p.add_argument("--runs"); p.add_argument("--out"); p.add_argument("--campaign"); p.add_argument("--proposals", type=int); p.add_argument("--usd", type=float)
@@ -73,10 +74,13 @@ def main(argv=None):
         from . import proposers as PR
         p = PR.LLMProposer.__new__(PR.LLMProposer)
         p.brief = cfg["brief"].format(n_max=cfg["budget"]["proposals"]); p.n_max = cfg["budget"]["proposals"]
-        p.system = PR.system_prompt()
+        p.system = PR.system_prompt(cfg.get("ml"))
         print(p.system, "\n\n=====\n\n", p.user_prompt([]))
         return 0
     from .loop import Pilot
+    if a.cmd == "backfill":
+        Pilot(cfg, None, log).backfill()
+        return 0
     if a.cmd == "council":
         from .council import Council
         pl = Pilot(cfg, None, log)

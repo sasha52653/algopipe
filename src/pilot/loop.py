@@ -18,7 +18,7 @@ from bt.validation import Session, validate, apply_overrides, daily, rules, gove
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member")     # all a proposer ever sees of a row
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "second")     # all a proposer ever sees of a row
 DEV_KEYS = ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")
@@ -37,6 +37,17 @@ def load_config(path_or_dict) -> dict:
     return cfg
 
 
+def dev_parts(cfg: dict, frm: str | None = None) -> list[dict]:
+    """The development window as run: one part without dev.split; with it, the first part (results shown in full) and
+    the second (shown only as passed or not passed: a gate the proposers cannot tune to). Windows are [from, to)."""
+    d = cfg["dev"]; frm = frm or d["from"]; sp = d.get("split")
+    if not sp:
+        return [{"part": "dev", "from": frm, "to": d["to"]}]
+    if not to_ns(frm) < to_ns(sp["at"]) < to_ns(d["to"]):
+        raise ValueError(f"dev.split.at {sp['at']} must lie inside the development window ({frm} .. {d['to']})")
+    return [{"part": "first", "from": frm, "to": sp["at"]}, {"part": "second", "from": sp["at"], "to": d["to"]}]
+
+
 def ml_refit(cfg: dict) -> dict | None:
     ml = cfg.get("ml")
     if not ml:
@@ -52,6 +63,7 @@ def scheme_ml(cfg: dict) -> dict | None:
     if r is None:
         return None
     sc = scheme(cfg); sc["split"]["dev"] = dict(sc["split"]["dev"], **{"from": r["from"]}); sc["refit"] = r
+    dev_parts(cfg, r["from"])                                                  # the split lies inside the model strategies' window too
     sc["name"] += " (model strategies)"
     return sc
 
@@ -59,9 +71,11 @@ def scheme_ml(cfg: dict) -> dict | None:
 def scheme(cfg: dict) -> dict:
     """The one frozen scheme every gated strategy is validated with. The development window is the search window (one
     candidate: the strategy as written), so it is not a pass window and the recorded development run does not make
-    the validation 'unfrozen'."""
-    return {"schema": "validation/1", "name": f"{cfg['name']}: develop on {cfg['dev']['data']}, confirm on {', '.join(c['name'] for c in cfg['confirm'])}",
-            "split": {"type": "dev_confirm", "dev": dict(cfg["dev"]), "confirm": [dict(c) for c in cfg["confirm"]]},
+    the validation 'unfrozen'. With dev.split the search window is the first part, where the trials' results are
+    measured and shown (the deflated Sharpe's variance comes from those trials)."""
+    d = cfg["dev"]; first = dev_parts(cfg)[0]
+    return {"schema": "validation/1", "name": f"{cfg['name']}: develop on {d['data']}, confirm on {', '.join(c['name'] for c in cfg['confirm'])}",
+            "split": {"type": "dev_confirm", "dev": {"data": d["data"], "from": first["from"], "to": first["to"]}, "confirm": [dict(c) for c in cfg["confirm"]]},
             "search": {"on": "dev", "list": [{}], "select": {"maximize": "sharpe"}},
             "robustness": cfg.get("robustness", []), "pass": cfg["pass"]}
 
@@ -128,6 +142,8 @@ class Pilot:
             self.jobs = Runner.from_config(self.store, self.datas, self.ml["compute"], lambda m: self.log(m))
         self.signals = SIGNALS + (("model",) if self.ml else ())
         self.gate = rules.parse(cfg["gate"]); rules.parse(cfg["pass"])
+        self.parts = dev_parts(cfg); sp = cfg["dev"].get("split")
+        self.gate2 = rules.parse(sp.get("gate", cfg["gate"])) if sp else None    # the second part's gate (shown as passed or not)
         self.n_max = int(cfg["budget"]["proposals"]); self.usd_max = float(cfg["budget"]["usd"])
         self.campaign = cfg["campaign"]
         self.sess = Session(self.store, self.datas, lambda m: self.log("  " + m))
@@ -141,7 +157,7 @@ class Pilot:
         self.p_daily = os.path.join(self.out, "dev_daily.parquet")
         self.daily = pd.read_parquet(self.p_daily) if os.path.exists(self.p_daily) else pd.DataFrame()
         self.prior_daily, self.prior_meta = pd.DataFrame(), pd.DataFrame()   # earlier campaigns' strategies on the same window (knowledge base)
-        self.kb = None
+        self.kb = self.view = None
 
     def related(self, d: pd.Series) -> dict:
         """Earlier strategies by correlation of development daily returns with d (at least 30 common days): this
@@ -173,10 +189,11 @@ class Pilot:
         k = self.cfg["kb"]; self.kb = KB(k["path"])
         r = self.kb.sync(k.get("sources", []), k.get("pilots", []))
         vis, judge = windows_for(self.cfg)
-        view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign])
+        view = self.view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign])
         if hasattr(self.proposer, "knowledge"):
             self.proposer.knowledge = view.digest(int(k.get("digest_chars", 12000)), self.idea_corr)
-        dev = [{"venue": v, "from": self.cfg["dev"]["from"], "to": self.cfg["dev"]["to"]} for v in api.venues(self.datas[self.dk])]
+        p0 = self.parts[0]
+        dev = [{"venue": v, "from": p0["from"], "to": p0["to"]} for v in api.venues(self.datas[self.dk])]
         self.prior_daily, self.prior_meta = view.prior(dev)
         self.log(f"knowledge base: {json.dumps(r)}; {len(self.prior_meta)} earlier strategies on the development window")
 
@@ -207,24 +224,52 @@ class Pilot:
         cid = R.config_id(s, self.ex)
         if cid in self.configs:
             return f"this is identical to strategy #{self.configs[cid]}; propose a different one"
-        d = self.cfg["dev"]
+        err = self.tradable(s)
+        if err:
+            return err
+        model = s["signal"]["type"] == "model"
+        kw = dict(runs=self.runs, panel=self.sess.panel(self.dk), campaign=self.campaign)
         try:
-            if s["signal"]["type"] == "model":
+            if model:
                 try:
                     sig = self.ml_signal(s)
                 except GovernanceError:
                     raise
                 except Exception as e:                                        # noqa: BLE001
                     return f"the model could not be trained: {type(e).__name__}: {str(e)[:600]}"
-                out = api.run(s, self.datas[self.dk], self.ex, self.store, self.refit["from"], d["to"], runs=self.runs, panel=self.sess.panel(self.dk),
-                              campaign=self.campaign, signal=sig, signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
-            else:
-                out = api.run(s, self.datas[self.dk], self.ex, self.store, d["from"], d["to"], runs=self.runs, panel=self.sess.panel(self.dk), campaign=self.campaign)
+                kw.update(signal=sig, signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
+            outs = [api.run(s, self.datas[self.dk], self.ex, self.store, w["from"], w["to"], **kw)    # each part a recorded run; one trial (one config)
+                    for w in dev_parts(self.cfg, self.refit["from"] if model else None)]
         except GovernanceError:
             raise
         except Exception as e:                                                # noqa: BLE001
             return f"the backtest failed: {type(e).__name__}: {str(e)[:600]}"
-        self.last = (s, out)
+        self.last = (s, outs[0], outs[1] if len(outs) > 1 else None)
+        return None
+
+    def tradable(self, s: dict) -> str | None:
+        """Enough coins in the universe for the book on every confirmation window's data in the 30 days before that window
+        starts (never the window itself), so a strategy that could hardly trade on another exchange is fixed before it
+        uses a trial. None when it can trade; config tradable_check false turns the check off."""
+        if not self.cfg.get("tradable_check", True):
+            return None
+        from bt.strategy.build import universe_mask
+        pf = s["portfolio"]
+        need = max(int(pf.get("min_names", 15)), int(pf.get("n_long", 5)) + int(pf.get("n_short", 5))) if pf["type"] == "top_bottom" else 1
+        for w in self.cfg["confirm"]:
+            if w["data"] == self.dk:
+                continue
+            pn = self.sess.panel(w["data"]); t1 = to_ns(w["from"]); t0 = t1 - 30 * 86400 * 10**9
+            rows = (pn.times >= t0) & (pn.times < t1)
+            if rows.sum() < 6:
+                continue
+            n = universe_mask(s, pn)[rows].sum(axis=1); med = float(np.median(n))
+            if med < need:
+                venue = self.datas[w["data"]]["venue"]
+                return (f"on {venue} (the month before its later test period) this universe holds a median of {med:.0f} coins per bar "
+                        f"(at most {int(n.max())}), and this book needs {need}" + (" (n_long + n_short, and at least min_names)" if pf["type"] == "top_bottom" else "")
+                        + f": it would hardly trade there. Use a universe that exists on {venue} too (e.g. top_n_by_adv 30-60, or min_adv_usd of 1-5 million) "
+                        "or a book that needs fewer coins.")
         return None
 
     # ---- model strategies
@@ -303,12 +348,16 @@ class Pilot:
         if not p["valid"]:
             row.update(status="invalid", error=p["error"], strategy=p.get("strategy"), eligible=False)
         else:
-            s, out = p["checked"] if p.get("checked") else self.last
+            s, out, out2 = p["checked"] if p.get("checked") else self.last
             fam, cid = R.family_id(s), R.config_id(s, self.ex)
             mb = out["ledger"].bars[out["ledger"].bars["phase"] == "measure"]
-            row.update(status="ok", strategy=s, family=fam, config=cid, dev_run=out["run_id"],
-                       dev={k: (round(out["metrics"][k], 4) if isinstance(out["metrics"].get(k), float) else out["metrics"].get(k)) for k in DEV_KEYS},
+            pick = lambda m: {k: (round(m[k], 4) if isinstance(m.get(k), float) else m.get(k)) for k in DEV_KEYS}
+            row.update(status="ok", strategy=s, family=fam, config=cid, dev_run=out["run_id"], dev=pick(out["metrics"]),
                        by_year=by_year(mb, s["bar"]), alarms=out["alarms"], gate=gate_ok(self.gate, out["metrics"]), eligible=False)
+            if out2 is not None:                                              # the second part: the proposers see only passed / not passed
+                ok2 = gate_ok(self.gate2, out2["metrics"])
+                row.update(dev_second=pick(out2["metrics"]), dev_second_run=out2["run_id"], gate_first=row["gate"], gate_second=ok2,
+                           second="passed" if ok2 else "not passed", gate=row["gate"] and ok2)
             self.configs[cid] = n
             dd = daily(mb); rel = self.related(dd)
             if rel:
@@ -317,7 +366,9 @@ class Pilot:
             row["same_idea"] = sorted(self.label(k) for k in same)
             row["_also"] = sorted({self.family_of(k) for k in same if self.family_of(k)})
             seen = sorted((k for k in same if self.judged(k)), key=lambda k: -same[k])
-            if not row["gate"]:
+            if not row["gate"] and row.get("gate_first"):
+                row["stage"] = "development only (passed the gate on the first part, not on the second)"
+            elif not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
             elif fam in self.confirmed:
                 row["stage"] = "development only (an earlier strategy of this family already went to confirmation)"
@@ -395,17 +446,28 @@ class Pilot:
         recorded, so these families count as seen on the confirmation windows from now on (a later validation of one
         of them is 'unfrozen', as it should be)."""
         path = os.path.join(self.out, "audit.jsonl")
-        done = {json.loads(x)["n"] for x in open(path)} if os.path.exists(path) else set()
+        done = set()                                                          # strategies audited without an error (an error is tried again)
+        for x in (open(path) if os.path.exists(path) else []):
+            a = json.loads(x)
+            if a["windows"] and not any("error" in v for v in a["windows"].values()):
+                done.add(a["n"])
         out = []
         for r in self.rows:
             if r["status"] != "ok" or r.get("confirm") or r["n"] in done:
                 continue
             res = {"n": r["n"], "windows": {}}
+            model = r["strategy"]["signal"]["type"] == "model"
+            if model and getattr(self, "jobs", None) is not None:
+                self.jobs.ensure([(r["strategy"], w["data"], self.refit) for w in self.cfg["confirm"]])
             for w in self.cfg["confirm"]:
                 s = ST.load(apply_overrides(r["strategy"], {k: v for k, v in (w.get("overrides") or {}).items() if not k.startswith("execution.")}))
                 try:
+                    kw = {}
+                    if model:                                                 # the walk-forward model, trained on the development data only
+                        kw = dict(signal=self.sess.model_signal(s, w["data"], self.refit),
+                                  signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
                     o = api.run(s, self.datas[w["data"]], self.ex, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
-                                campaign=self.campaign)
+                                campaign=self.campaign, **kw)
                     res["windows"][w["name"]] = {k: o["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day")}
                 except GovernanceError:
                     raise
@@ -415,4 +477,54 @@ class Pilot:
                 f.write(json.dumps(res, default=float) + "\n")
             out.append(res)
             self.log(f"audit #{r['n']}: " + ", ".join(f"{k} {v.get('net', float('nan')):.1f}%/yr" for k, v in res["windows"].items() if "net" in v))
+        return out
+
+    # ---- with dev.split: earlier knowledge on the first part
+    def backfill(self) -> dict:
+        """Earlier campaigns ran their strategies on the whole development window, which a split config's proposers may
+        not see (it holds the second part). Run each of them on the first part too: a recorded run under its own
+        campaign, with the data and execution it was run with (the same configuration: no new trial), so the knowledge
+        base digest and the same-idea rule keep the earlier knowledge, measured on the first part only."""
+        from kb import KB
+        if not self.cfg["dev"].get("split") or not self.cfg.get("kb"):
+            raise ValueError("backfill needs dev.split and a kb block")
+        k = self.cfg["kb"]; kb = KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
+        srcs = k.get("read_sources", ["research"])
+        res = kb.q(f"SELECT * FROM results WHERE kind='run' AND is_test=0 AND source IN ({','.join('?' * len(srcs))}) ORDER BY id", srcs)
+        venues = api.venues(self.datas[self.dk]); d = self.cfg["dev"]; at = to_ns(d["split"]["at"])
+        whole = lambda vs, a, b: str(vs).split(",") == venues and a < at < b and b <= to_ns(d["to"]) + 10 * 86400 * 10**9
+        first = {c for c, vs, a, b in zip(res["config"], res["venues"], res["t0"], res["t1"]) if str(vs).split(",") == venues and b <= at}
+        todo = res[[whole(vs, a, b) and c not in first for c, vs, a, b in zip(res["config"], res["venues"], res["t0"], res["t1"])]]
+        todo = todo.drop_duplicates("config", keep="last")
+        reg = R.Registry(self.runs); dirs = {x["run_id"]: x.get("run_dir") for x in reg.lines() if x.get("kind") == "run"}
+        sessions, done, failed = {}, 0, []
+        for _, x in todo.iterrows():
+            try:
+                man = json.load(open(os.path.join(dirs[x["run_id"]], "manifest.json")))
+                inp = man["inputs"]; s, ds, ex = inp["strategy"], inp["data"], inp["execution"]
+                si = inp.get("signal_inputs") or {}
+                datas = {**(si.get("train") or {}), "d": ds}                  # a model's training data keys, as it was trained
+                key = json.dumps(datas, sort_keys=True)
+                if key not in sessions:
+                    sessions[key] = Session(self.store, datas, lambda m: self.log("  " + m))
+                    for o in sessions.values():                               # one panel per data spec
+                        for a, sa in datas.items():
+                            for b, sb in o.datas.items():
+                                if sa == sb and b in o.panels and a not in sessions[key].panels:
+                                    sessions[key].panels[a] = o.panels[b]
+                se = sessions[key]; kw = {}
+                frm = inp["window"]["from"]
+                if s["signal"]["type"] == "model":
+                    kw = dict(signal=se.model_signal(s, "d", si["refit"]), signal_inputs=si)
+                api.run(s, ds, ex, self.store, frm, d["split"]["at"], runs=self.runs, panel=se.panel("d"), campaign=x["campaign"], **kw)
+                done += 1
+            except GovernanceError:
+                raise
+            except Exception as e:                                            # noqa: BLE001
+                failed.append({"config": x["config"], "error": f"{type(e).__name__}: {str(e)[:200]}"})
+            if done and done % 50 == 0:
+                self.log(f"backfill: {done} of {len(todo)}")
+        kb.sync(k.get("sources", []), k.get("pilots", []))
+        out = {"earlier_strategies": len(todo), "run_on_first_part": done, "failed": failed}
+        self.log(f"backfill: {json.dumps(out)[:2000]}")
         return out

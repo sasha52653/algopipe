@@ -41,7 +41,7 @@ def lead_fn(decisions):
 
 def crit_rebut(system, user):
     if system.startswith("You review"):
-        return json.dumps({"recommend": "send", "concerns": ["one year"], "fix": "fewer conditions"})
+        return json.dumps({"score": 60, "concerns": ["one year"], "fix": "fewer conditions"})
     if system.startswith("You proposed"):
         return json.dumps({"response": "fair", "concede": False})
     return None

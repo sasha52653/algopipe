@@ -22,12 +22,16 @@ def _win(w: dict) -> dict:
 
 
 def windows_for(cfg: dict) -> tuple[list[dict], list[dict]]:
-    """(visible, judging) windows of a pilot config: visible = kb.visible if given, else the development window; judging
-    = the confirmation windows and the holdout, on every venue their data reads."""
-    ds = cfg["data"]
+    """(visible, judging) windows of a pilot config: visible = kb.visible if given, else the development window (its
+    first part when dev.split is set); judging = the confirmation windows, the holdout and the development window's
+    second part (shown to the proposers only as passed or not), on every venue their data reads."""
+    ds = cfg["data"]; d = cfg["dev"]; sp = d.get("split")
     exp = lambda w: [{"venue": v, "from": w["from"], "to": w.get("to")} for v in api.venues(ds[w["data"]])]
-    vis = (cfg.get("kb") or {}).get("visible") or exp(cfg["dev"])
+    first = dict(d, to=sp["at"]) if sp else d
+    vis = (cfg.get("kb") or {}).get("visible") or exp(first)
     judge = [x for c in cfg["confirm"] for x in exp(c)] + [{"venue": v, "from": cfg["holdout"]["from"], "to": None} for v in cfg["holdout"]["venues"]]
+    if sp:
+        judge += exp({"data": d["data"], "from": sp["at"], "to": d["to"]})
     return vis, judge
 
 

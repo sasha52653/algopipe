@@ -29,8 +29,8 @@ ROLE = {
 
 LEAD = """You lead a research council searching for systematic strategies on crypto perpetual futures (4-hour bars).
 Members: {members}. Each round every member proposes one strategy for the task you set; a deterministic backtester runs
-it on the development period, and a critic from another lab reviews it. A strategy with positive development net and
-Sharpe >= 1 that does not repeat an idea already judged is eligible, and you decide whether it goes to the hidden
+it on the development period, and a critic from another lab reviews it. A strategy that passes the development gate (see
+the brief) and does not repeat an idea already judged is eligible, and you decide whether it goes to the hidden
 judgement: later periods on Binance and on Hyperliquid, costs doubled, trades one bar late, a correction for the number
 of strategies tried, and no coin or month may make more than 30% of the profit. An idea is judged only once, so send
 only strategies you expect to hold up: an economic reason, steady across years, not concentrated, simple. You never see
@@ -49,8 +49,10 @@ hypothesis and its results on the development period. It may later be judged on 
 with costs doubled, trades one bar late, and no coin or month allowed to make more than 30% of the profit. Be skeptical
 and specific: is there an economic reason; does one year carry it; is it fragile (many conditions, thresholds tuned to
 the period); does its turnover leave room for doubled costs; does it repeat an earlier idea (the closest earlier
-strategy is shown)? Answer with one JSON object:
-{"recommend": "send" | "hold", "concerns": ["..."], "fix": "<one change that would make it more robust>"}"""
+strategy is shown)? Score how likely it is to pass that judgement, 0 to 100: most strategies that look good on the
+development period fail it, so 50 means a strategy you would bet on, and use the whole range to separate strong from weak.
+Answer with one JSON object:
+{"score": <0-100>, "concerns": ["..."], "fix": "<one change that would make it more robust>"}"""
 
 REBUT = """You proposed the strategy below and a critic from another lab reviewed it. Answer the concerns briefly and
 honestly, and concede where the critic is right. Answer with one JSON object: {"response": "...", "concede": true | false}"""
@@ -65,6 +67,15 @@ def _parse(text: str):
         return ans, s, (None if isinstance(s, dict) else "no 'strategy' object in the answer")
     except Exception as e:                                                    # noqa: BLE001
         return {}, None, f"answer is not valid JSON: {e}"
+
+
+def score_of(x) -> int | None:
+    """A critic's score as an integer in 0..100, None when it gave none."""
+    try:
+        v = float(str(x).strip().rstrip("%").split("/")[0])
+    except (TypeError, ValueError):
+        return None
+    return int(round(min(100.0, max(0.0, v)))) if v == v else None
 
 
 def _obj(text: str) -> dict:
@@ -86,6 +97,8 @@ class Council:
         self.critics = spec.get("critics") or {}
         self.repairer = mk(spec["repairer"]) if spec.get("repairer") else None
         self.system = PR.system_prompt(pilot.ml); self.knowledge = ""
+        # the lead reads a shorter context than the members: a shorter digest, fewer earlier strategies, condensed critiques
+        self.lead_rows, self.lead_chars, self.lead_knowledge = int(spec.get("lead_rows", 24)), int(spec.get("lead_digest_chars", 5000)), ""
         self.pool = cf.ThreadPoolExecutor(max_workers=8); self.pending: dict = {}
         self.p_rounds = os.path.join(pilot.out, "rounds.jsonl")
         past = [json.loads(x) for x in open(self.p_rounds)] if os.path.exists(self.p_rounds) else []
@@ -152,7 +165,8 @@ class Council:
                       f"THE STRATEGY ({r['member']}'s proposal #{r['n']})\nhypothesis: {r.get('hypothesis')}\n{json.dumps(r['strategy'])}\n\n"
                       f"DEVELOPMENT RESULTS\n{self.one_row(r)}")
         self.log_calls([c], r["n"])
-        return dict(_obj(c.get("text") or ""), by=critic)
+        o = _obj(c.get("text") or "")
+        return dict(o, score=score_of(o.get("score")), by=critic)
 
     def rebut(self, r: dict) -> dict:
         c = self.chat(self.members[r["member"]]["client"], r["member"], "rebuttal", REBUT,
@@ -167,17 +181,19 @@ class Council:
               "Each takes minutes to evaluate and adds more freedom to overfit: assign a model task only when several inputs already look "
               "useful, at most one per round, usually to the refiner, naming the inputs to combine.") if self.P.ml else ""
         system = LEAD.format(members="; ".join(f"{k} ({m['id']})" for k, m in self.members.items()), roles=roles, ml=ml)
-        parts = [f"RESEARCH BRIEF\n{self.brief}", self.knowledge,
-                 f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{self.history([visible(r) for r in self.P.rows])}"]
+        parts = [f"RESEARCH BRIEF\n{self.brief}", self.lead_knowledge or self.knowledge,
+                 f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table([visible(r) for r in self.P.rows], limit=self.lead_rows)}"]
         if rows:
             L = ["THIS ROUND"]
             for r in rows:
                 L.append(f"#{r['n']} by {r['member']} ({r.get('model')}): {r['status']}" + (f", {r['stage']}" if r.get("stage") else "")
                          + (" -- ELIGIBLE" if r.get("eligible") else ""))
-                if r.get("critique"):
-                    L.append(f"   critique by {r['critique'].get('by')}: {json.dumps({k: v for k, v in r['critique'].items() if k != 'by'})[:1200]}")
-                if r.get("rebuttal"):
-                    L.append(f"   author's answer: {json.dumps(r['rebuttal'])[:800]}")
+                cr, rb = r.get("critique") or {}, r.get("rebuttal") or {}
+                if cr:
+                    L.append(f"   critic ({cr.get('by')}): score {cr.get('score')}/100; " + "; ".join(str(x) for x in cr.get("concerns") or [])[:500]
+                             + (f"; fix: {str(cr.get('fix'))[:200]}" if cr.get("fix") else ""))
+                if rb:
+                    L.append(f"   author's answer: {str(rb.get('response', ''))[:400]}" + (" (concedes)" if rb.get("concede") is True else ""))
             parts.append("\n".join(L))
             parts.append("Decide which ELIGIBLE strategies to send, and set each member's next task.")
         else:
@@ -252,6 +268,8 @@ class Council:
         check_holdout(P.cfg)
         if P.cfg.get("kb"):
             P.knowledge()                                                     # sets self.knowledge
+            if getattr(P, "view", None) is not None:
+                self.lead_knowledge = P.view.digest(self.lead_chars, P.idea_corr, top=6, worst=3, insights=3)
         with open(os.path.join(P.out, "config.json"), "w") as f:
             json.dump({**P.cfg, "scheme": P.scheme, "proposer": "council"}, f, indent=1, default=str)
         if not self.plan:

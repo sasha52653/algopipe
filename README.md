@@ -126,7 +126,8 @@ PYTHONPATH=src python3 -m pilot report ~/algopipe-runs/pilots/pilot-1 ~/algopipe
   the closest earlier strategy for each of its proposals. Pass rule: positive net and Sharpe >= 1 on both
   confirmation windows with no coin and no month making more than 30% of the profit, positive net with one bar of
   delay and with doubled costs, DSR >= 0.95.
-- `--audit` runs every valid proposal on the confirmation windows afterwards (recorded, never shown), so the decay
+- `--audit` runs every valid proposal on the confirmation windows afterwards (recorded, never shown; model strategies
+  with their walk-forward signal), so the decay
   from development to confirmation is measured on all of them, not only the gated ones. Those families count as seen
   on the confirmation windows from then on.
 - Logs in the out folder: `calls.jsonl` (every model call: tokens, cost, reasoning), `proposals.jsonl` (every proposal,
@@ -168,6 +169,26 @@ Each round:
 `rounds.jsonl` records each round's tasks, eligible, sent and held strategies and the orchestrator's notes;
 `calls.jsonl` every model call with its role and purpose. The report adds a table per member. No prompt to any model
 holds a confirmation result (tested).
+
+Council-1 (1 Dec 2026, 90 strategies, $9.61): 8 passed the gate, 3 sent, none passed; the critics said "hold" to all
+90, the development Sharpe ranked the hidden results poorly (rank correlation 0.19), two strategies had no coins on
+Hyperliquid, and the orchestrator cost half the money. Changes since (`pilots/council_2.json`):
+- Development in two parts (`dev.split`: `{"at": "2023-08-01 00:00", "gate": "net > 0 and sharpe >= 0.5"}`). Each
+  strategy is run on both parts (two recorded runs of one configuration: one trial). Proposers, critics and the lead
+  see the first part's results and, of the second, only "passed" or "not passed"; a strategy is eligible only when it
+  passes both gates. The frozen validation's development window is the first part. The knowledge base shows only
+  first-part results (the second part is one of the reader's judging windows), so `python -m pilot backfill --config
+  pilots/council_2.json` first runs every earlier campaign's strategy on the first part as well (under its own campaign
+  and configuration: no new trials). The report adds how many strategies passed the second part and how well the
+  second part ranks the hidden results.
+- Critics score each strategy 0-100 (how likely it passes the hidden judgement) instead of send / hold; the lead sees
+  the scores, and the report gives each member's median score and the rank correlation of scores with hidden results.
+- Tradability: before a strategy is run, its universe is counted on every confirmation window's data in the month
+  before that window starts (never the window itself); if the median count is below what the book needs (n_long +
+  n_short, and at least min_names), the strategy goes back to its author with the counts (`tradable_check`, on by default).
+- The lead reads a shorter context: a 5,000-character digest instead of 12,000, the 24 most relevant earlier
+  strategies instead of 60 (`lead_rows`, `lead_digest_chars`), and condensed critiques. In council-1 its prompts
+  averaged 20,600 tokens.
 
 ## Knowledge base (`src/kb`)
 

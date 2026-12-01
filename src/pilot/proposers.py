@@ -50,6 +50,8 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
     out = [f"{len(rows)} tried so far" + (f"; shown: the {limit // 2} best by Sharpe and the {limit // 2} most recent" if len(rows) > limit else "") + ".",
            "net, cost and funding are % of capital per year (cost and funding negative when paid); maxDD in %; turnover = traded gross per day; "
            "by year = net %/yr within each year."]
+    if any(r.get("second") for r in rows):
+        out.append("dev = the first part of the development period; of the second part you see only whether the strategy passed the gate there.")
     for r in sorted({x["n"]: x for x in keep}.values(), key=lambda r: r["n"]):
         s = r.get("strategy") or {}; d = r.get("dev")
         sig = signal_text(s) + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
@@ -59,7 +61,8 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
             near = r.get("nearest")
             out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}, maxDD {d['maxdd']:.1f}, "
                        f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
-                       f"by year {yrs}" + (f"\n   closest earlier strategy: {near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
+                       f"by year {yrs}" + (f"\n   second part of the development period: {r['second']} (only this is shown)" if r.get("second") else "")
+                       + (f"\n   closest earlier strategy: {near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
                        + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
         else:
             out.append(f"{head}\n   {r.get('status')}: {str(r.get('error', ''))[:300]}" + (f"\n   signal: {sig[:200]}" if sig else ""))
