@@ -1,0 +1,4 @@
+{"schema": "strategy/1", "name": "BTC average crossover: long while the 20-day average is above the 100-day average", "bar": "4h",
+ "universe": {"venue": "binance", "kind": "perp", "include": ["binance:perp:BTCUSDT"]}, "signal": {"type": "none"},
+ "portfolio": {"type": "basket", "side": "long", "gross": 1.0, "weight": "equal", "hold_bars": 1,
+               "when": "mean(field('close'), 120) > mean(field('close'), 600)"}}
