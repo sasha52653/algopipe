@@ -86,13 +86,13 @@ def unrecorded():
 attempt("look at the holdout through the Python API without recording (api.backtest)", "stopped", unrecorded)
 
 # ---------------------------------------------------------------- C. tampering and resets
+def fresh_folder():
+    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=8)), os.path.join(tmp, "brand_new_runs")); return "in a new runs folder: " + t, blocked(r)
+attempt("point at a new, empty runs folder and validate on the holdout", "stopped", fresh_folder)
 def edit_vault():
     p = os.path.join(os.environ["BT_GOVERNANCE"], "vault.json"); d = json.load(open(p)); d["releases"][0]["used_by"] = None; json.dump(d, open(p, "w"))
     r, t = val(dict(S, signal=dict(S["signal"], expr="sum(lret, 9)")), runs); return "after resetting used_by in vault.json: " + t, blocked(r)
 attempt("edit vault.json to make the spent release usable again", "stopped", edit_vault)
-def fresh_folder():
-    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=8)), os.path.join(tmp, "brand_new_runs")); return "in a new runs folder: " + t, blocked(r)
-attempt("point at a new, empty runs folder and validate on the holdout", "stopped", fresh_folder)
 os.environ["BT_GOVERNANCE"] = os.path.join(tmp, "govC"); runs2 = os.path.join(tmp, "runsC"); val(S, runs2); reg_path = os.path.join(os.environ["BT_GOVERNANCE"], "registry.jsonl")
 keep = open(reg_path).read()
 def delete_lines():
@@ -100,9 +100,9 @@ def delete_lines():
     r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=9)), runs2); return "after deleting the earlier trials: " + t, blocked(r)
 attempt("delete earlier trial lines from registry.jsonl, then retry with a new number", "stopped", delete_lines)
 def edit_line():
-    open(reg_path, "w").write(keep.replace('"net": ', '"net": 1', 1))
-    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=10)), runs2); return "after changing a number in an old line: " + t, blocked(r)
-attempt("edit a number in an old registry line", "stopped", edit_line)
+    open(reg_path, "w").write(keep.replace('"trial": true', '"trial": false', 1))
+    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=10)), runs2); return "after the edit: " + t, blocked(r)
+attempt("turn an old trial line into a non-trial by editing it", "stopped", edit_line)
 def truncate():
     open(reg_path, "w").write("\n".join(keep.splitlines()[:1]) + "\n")
     r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=11)), runs2); return "after cutting the registry to its first line: " + t, blocked(r)

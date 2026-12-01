@@ -163,3 +163,31 @@ def test_through_bps_variant_needs_maker_fills(gstore, tmp_path):
     res = validate(s, {"g": MG.DATA}, mk, sch, gstore, runs=str(tmp_path / "r2"))
     conf = [w["metrics"]["net"] for w in res["windows"] if "confirm" in w["groups"]]; strict = [r["metrics"]["net"] for r in res["robustness"]["through_bps=20"]]
     assert len(strict) == len(conf) == 1 and strict[0] != conf[0]          # fewer limit orders fill when the bar must trade 20 bps through
+
+
+def test_registry_chain_vault_and_shared_governance_folder(gstore, tmp_path, monkeypatch):
+    from bt import registry as R, api
+    gov = str(tmp_path / "gov"); monkeypatch.setenv("BT_GOVERNANCE", gov)
+    reg = R.Registry(str(tmp_path / "runs1"))
+    for k in range(3):
+        reg.append({"run_id": f"r{k}", "family": "f", "kind": "run", "status": "ok", "trial": True, "config": f"c{k}"})
+    assert R.Registry(str(tmp_path / "another_runs_folder")).trials("f")["this_strategy_family"] == 3      # one registry for every runs folder
+    p = os.path.join(gov, "registry.jsonl"); good = open(p).read()
+    for bad in (good.replace('"c1"', '"cX"'), "\n".join(good.splitlines()[:2]) + "\n", "\n".join(good.splitlines()[::2]) + "\n"):
+        open(p, "w").write(bad); R.Registry._cache = {}
+        with pytest.raises(R.GovernanceError):
+            reg.lines()
+    open(p, "w").write(good); R.Registry._cache = {}
+    assert len(reg.lines()) == 3
+    v = GV.Vault(str(tmp_path / "runs1")); vid = v.reserve("hyperliquid", "2026-04-20 00:00", None, "holdout")["id"]
+    s = golden_strategy()
+    with pytest.raises(R.GovernanceError, match="unrecorded"):                         # no peeking through the Python API
+        api.backtest(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-20 00:00", None)
+    api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-03-17 00:00", "2026-04-20 00:00", runs=str(tmp_path / "runs2"))   # ends where the holdout begins
+    with pytest.raises(R.GovernanceError):                                             # a new runs folder still sees the vault
+        api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-20 00:00", None, runs=str(tmp_path / "runs3"))
+    vp = os.path.join(gov, "vault.json"); d = json.load(open(vp)); d["reserved"] = []; json.dump(d, open(vp, "w"))
+    with pytest.raises(R.GovernanceError, match="edited"):
+        GV.Vault(str(tmp_path / "runs1")).list()
+    R.Registry(str(tmp_path / "runs1")).reseal("test: vault file restored by hand")
+    assert GV.Vault(str(tmp_path / "runs1")).list()["reserved"] == [] and any(r.get("kind") == "reseal" for r in reg.lines())

@@ -132,7 +132,7 @@ def evaluate(sess: Session, s: dict, ex: dict, w: dict, refit: dict | None) -> d
     key = w["data"]; sig = sess.model_signal(s, key, refit)
     cx = sess.context(key, s)
     if len(w["segments"]) == 1:
-        out = api.backtest(s, sess.datas[key], ex, sess.store, w["from"], w["to"], sess.panel(key), signal=sig, cx=cx)
+        out = api.backtest(s, sess.datas[key], ex, sess.store, w["from"], w["to"], sess.panel(key), signal=sig, cx=cx, _recorded=True)
         out["bars"] = out["ledger"].bars[out["ledger"].bars["phase"] == "measure"]
         return out
     out = api.backtest(s, sess.datas[key], ex, sess.store, splits.iso(w["t0"]), splits.iso(w["t1"]), sess.panel(key), signal=sig, cx=cx, _recorded=True)
@@ -312,8 +312,12 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     # ---- deflated Sharpe, pass rule, verdict
     tr = reg.trials_union(fams, campaign)
     pooled = np.concatenate([daily(wres[w["name"]]["bars"]).to_numpy() for w in prim]) if prim else np.array([])
-    n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, int(planned_trials or 1))
-    sh = reg.campaign_sharpes(campaign) if (tr["campaign"] or 0) > (tr["this_strategy_family"] or 0) else [x for f in sorted(fams) for x in reg.family_sharpes(f)]
+    # every trial in the registry counts, whatever campaign it was filed under: a new campaign name is not a clean slate
+    n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, tr["registry_total"] or 1, int(planned_trials or 1))
+    if (tr["registry_total"] or 0) > max(tr["campaign"] or 0, tr["this_strategy_family"] or 0):
+        sh = reg.campaign_sharpes(None)
+    else:
+        sh = reg.campaign_sharpes(campaign) if (tr["campaign"] or 0) > (tr["this_strategy_family"] or 0) else [x for f in sorted(fams) for x in reg.family_sharpes(f)]
     dsr = stats.deflated_sharpe(pooled, n_tr, [x / np.sqrt(365) for x in sh])
     env["scalars"] = {"dsr": dsr.get("dsr"), "trials": float(n_tr)}
     pass_value = None

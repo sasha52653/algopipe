@@ -120,7 +120,8 @@ class FrozenSpecs:
     def lines(self) -> list[dict]:
         out = [json.loads(x) for x in open(self.path)] if os.path.exists(self.path) else []
         have = {r["spec_id"] for r in out}
-        gone = [r["spec_id"] for r in Registry(self.runs).lines() if r.get("kind") == "spec" and r["spec_id"] not in have]
+        reg = Registry(self.runs).lines(); void = {r["spec_id"] for r in reg if r.get("kind") == "spec_void"}
+        gone = [r["spec_id"] for r in reg if r.get("kind") == "spec" and r["spec_id"] not in have and r["spec_id"] not in void]
         if gone:
             raise GovernanceError(f"{self.path} no longer holds {len(gone)} frozen spec(s) the registry records: the file was edited or removed")
         return out

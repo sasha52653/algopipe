@@ -161,6 +161,12 @@ def cmd_registry(a) -> dict:
         return R.import_trials(reg, a.count, a.campaign or "default", fam, a.note or "")
     if a.action == "campaign":
         return campaign_summary(reg, a.campaign or "default")
+    if a.action == "verify":                                  # reads the chain, the vault and the frozen specs; raises if any was edited
+        from .validation import governance as GV
+        n = len(reg.lines()); v = GV.Vault(_runs(a)).list(); sp = GV.FrozenSpecs(_runs(a)).lines()
+        return {"registry_lines": n, "governance_folder": reg.gov, "vault_windows": len(v["reserved"]), "frozen_specs": len(sp), "intact": True}
+    if a.action == "reseal":
+        return reg.reseal(a.note or "")
     raise ValueError(a.action)
 
 
@@ -253,7 +259,7 @@ def main(argv=None) -> int:
     rp = sub.add_parser("report"); rp.add_argument("run_id"); rp.add_argument("--runs", default=None)
     rp.add_argument("--baseline", default=None, help="run id of a comparison run over the same bars (for example buy and hold), drawn on the chart")
     rp.add_argument("--avg", default=None, help="moving-average lengths in bars to draw on the chart, e.g. 120,600 (default: those in the strategy's rule)")
-    rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials", "import-trials", "campaign"]); rg.add_argument("run_id", nargs="?")
+    rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials", "import-trials", "campaign", "verify", "reseal"]); rg.add_argument("run_id", nargs="?")
     rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20); rg.add_argument("--campaign")
     rg.add_argument("--count", type=int); rg.add_argument("--strategy"); rg.add_argument("--note")
     sc = sub.add_parser("scores", help="import external predictions"); sc.add_argument("action", choices=["import"]); sc.add_argument("file")

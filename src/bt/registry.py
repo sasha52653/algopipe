@@ -112,6 +112,30 @@ class Registry:
         Registry._cache = {key: out}
         return out
 
+    def reseal(self, note: str) -> dict:
+        """After a deliberate manual repair: rebuild the chain and the head from the file as it stands, and record
+        that this was done and why. The record stays in the registry."""
+        if not note.strip():
+            raise ValueError("a reseal needs a note saying what was changed by hand and why")
+        raw = [json.loads(x) for x in open(self.path) if x.strip()] if os.path.exists(self.path) else []
+        out = []
+        for r in raw:
+            r["prev"] = _h(out[-1]) if out else ""; out.append(json.dumps(r, sort_keys=True, default=float))
+        with open(self.path, "w") as f:
+            f.write("".join(x + "\n" for x in out))
+        with open(self.head, "w") as h:
+            h.write(json.dumps({"n": len(out), "last": _h(out[-1]) if out else ""}))
+        Registry._cache = {}
+        vault = os.path.join(self.gov, "vault.json"); specs = os.path.join(self.gov, "specs.jsonl")
+        row = {"run_id": None, "family": None, "kind": "reseal", "status": "event", "trial": False, "note": note, "lines": len(out)}
+        self.append(row)
+        if os.path.exists(vault):
+            self.append({"run_id": None, "family": None, "kind": "vault", "status": "event", "trial": False, "vault_hash": hashlib.sha256(open(vault, "rb").read()).hexdigest()[:16]})
+        have = {json.loads(x)["spec_id"] for x in open(specs)} if os.path.exists(specs) else set()
+        for sid in sorted({r["spec_id"] for r in raw if r.get("kind") == "spec"} - have - {r["spec_id"] for r in raw if r.get("kind") == "spec_void"}):
+            self.append({"run_id": None, "family": None, "kind": "spec_void", "status": "event", "trial": False, "spec_id": sid})
+        return {"resealed_lines": len(out), "note": note}
+
     def trials(self, family: str | None = None) -> dict:
         """Distinct configurations tried per family (lines with trial=true; older lines without a config count by run_id)."""
         seen = {}
@@ -135,10 +159,11 @@ class Registry:
                     camp.add((r["family"], c))
         return {"this_strategy_family": len(seen), "campaign": len(camp) if campaign is not None else None, "registry_total": len(total)}
 
-    def campaign_sharpes(self, campaign: str) -> list[float]:
+    def campaign_sharpes(self, campaign: str | None) -> list[float]:
+        """Daily Sharpe of each configuration tried in the campaign (None: in the whole registry)."""
         out = {}
         for r in self.lines():
-            if r.get("trial") and r.get("campaign", "default") == campaign and r.get("sharpe_daily") is not None:
+            if r.get("trial") and (campaign is None or r.get("campaign", "default") == campaign) and r.get("sharpe_daily") is not None:
                 out[(r["family"], r.get("config") or r["run_id"])] = float(r["sharpe_daily"])
         return list(out.values())
 
