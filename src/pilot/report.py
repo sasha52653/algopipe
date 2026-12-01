@@ -36,12 +36,34 @@ def ideas(daily: pd.DataFrame, threshold: float) -> list[list[int]]:
     return groups
 
 
-def summarize(out: str) -> dict:
+def arm_daily(out: str, first: int | None = None) -> pd.DataFrame:
+    """Development daily returns of an arm's valid proposals (columns = proposal numbers as strings), from
+    dev_daily.parquet, or rebuilt from the recorded development runs for runs made before that file existed."""
+    p = os.path.join(out, "dev_daily.parquet")
+    if os.path.exists(p):
+        d = pd.read_parquet(p)
+    else:
+        from bt.validation import daily
+        cfg = json.load(open(os.path.join(out, "config.json"))) if os.path.exists(os.path.join(out, "config.json")) else {}
+        cols = {}
+        for r in _jl(os.path.join(out, "proposals.jsonl")):
+            f = os.path.join(cfg.get("runs", ""), str(r.get("dev_run")), "ledger", "bars.parquet")
+            if r.get("status") == "ok" and os.path.exists(f):
+                cols[str(r["n"])] = daily(pd.read_parquet(f))
+        d = pd.DataFrame(cols)
+    return d[[c for c in d.columns if first is None or int(c) <= first]] if len(d.columns) else d
+
+
+def summarize(out: str, first: int | None = None) -> dict:
+    """first: only the first N proposals (to compare arms of different lengths)."""
     rows = _jl(os.path.join(out, "proposals.jsonl")); calls = _jl(os.path.join(out, "calls.jsonl"))
     audit = {a["n"]: a for a in _jl(os.path.join(out, "audit.jsonl"))}
+    if first:
+        rows = rows[:first]; calls = [c for c in calls if c.get("n", 0) <= first]; audit = {k: v for k, v in audit.items() if k <= first}
     cfg = json.load(open(os.path.join(out, "config.json"))) if os.path.exists(os.path.join(out, "config.json")) else {}
     n = len(rows); ok = [r for r in rows if r["status"] == "ok"]
-    s = {"out": out, "name": cfg.get("name"), "proposer": rows[0]["proposer"] if rows else None, "model": (cfg.get("model") or {}).get("id") if rows and rows[0]["proposer"] == "llm" else None, "proposals": n}
+    s = {"out": out, "name": cfg.get("name"), "campaign": cfg.get("campaign"), "proposer": rows[0]["proposer"] if rows else None,
+         "model": (cfg.get("model") or {}).get("id") if rows and rows[0]["proposer"] == "llm" else None, "proposals": n}
     if not n:
         return s
     errs = [e for r in rows for e in (r.get("errors") or ([r["error"]] if r.get("error") else []))]
@@ -95,8 +117,8 @@ def summarize(out: str) -> dict:
         s["decay"] = d
     # diversity
     feats = Counter(f for r in ok for f in features_of(r["strategy"]))
-    dpath = os.path.join(out, "dev_daily.parquet")
-    groups = ideas(pd.read_parquet(dpath), float(cfg.get("same_idea_corr", 0.7))) if os.path.exists(dpath) else None
+    dd = arm_daily(out, first)
+    groups = ideas(dd, float(cfg.get("same_idea_corr", 0.7))) if len(dd.columns) else None
     s["diversity"] = {"families": len({r["family"] for r in ok}), "families_per_valid": _q(len({r["family"] for r in ok}) / len(ok)),
                       "features_used": dict(feats.most_common()), "distinct_features": len(feats),
                       "portfolios": dict(Counter(r["strategy"]["portfolio"]["type"] for r in ok)),
@@ -113,10 +135,45 @@ def summarize(out: str) -> dict:
     return s
 
 
-def markdown(arms: list[dict]) -> str:
+def overlap(dailies: dict, sharpe: dict, threshold: float = 0.7) -> dict:
+    """How much each arm's ideas overlap with the other arms'. dailies: arm -> development daily returns (columns =
+    proposals); sharpe: arm -> {proposal: development Sharpe}. Per arm: the share of its strategies whose returns
+    correlate below the threshold with every strategy of the other arms, and the ideas only it found when all arms'
+    strategies are grouped together (best strategies lead their idea)."""
+    allc = pd.concat({a: d for a, d in dailies.items() if len(d.columns)}, axis=1)
+    if allc.empty:
+        return {}
+    allc.columns = [f"{a}|{c}" for a, c in allc.columns]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        C = allc.corr(min_periods=30)
+    arm = lambda c: c.split("|")[0]
+    out = {}
+    for a in dailies:
+        mine = [c for c in C.columns if arm(c) == a]; other = [c for c in C.columns if arm(c) != a]
+        if not mine:
+            continue
+        mx = C.loc[mine, other].max(axis=1) if other else pd.Series(0.0, index=mine)
+        out[a] = {"strategies": len(mine), "new_vs_others": _q((mx.fillna(0) < threshold).mean()), "median_max_corr": _q(mx.median())}
+    order = sorted(C.columns, key=lambda c: -(sharpe.get(arm(c), {}).get(c.split("|")[1], -9)))
+    groups: list[list[str]] = []
+    for c in order:
+        for gp in groups:
+            v = C.loc[c, gp[0]]
+            if np.isfinite(v) and v >= threshold:
+                gp.append(c); break
+        else:
+            groups.append([c])
+    for a in out:
+        out[a]["ideas_found"] = sum(any(arm(c) == a for c in gp) for gp in groups)
+        out[a]["ideas_only_this_arm"] = sum(all(arm(c) == a for c in gp) for gp in groups)
+    out["_all"] = {"ideas": len(groups), "strategies": len(order)}
+    return out
+
+
+def markdown(arms: list[dict], overlap_table: dict | None = None) -> str:
     L = ["# Pilot report", ""]
     g = lambda a, *ks: (lambda v: "" if v is None else (f"{v:g}" if isinstance(v, (int, float)) else str(v)))(_dig(a, ks))
-    cols = [a.get("name") or os.path.basename(a["out"]) for a in arms]
+    cols = [a.get("label") or a.get("campaign") or a.get("name") or os.path.basename(a["out"]) for a in arms]
     rows = [("proposer", ("proposer",)), ("model", ("model",)), ("proposals", ("proposals",)), ("valid share", ("validity", "rate")),
             ("valid after a repair", ("validity", "valid_after_repair")), ("duplicate answers", ("validity", "duplicate_answers")),
             ("cost, $", ("cost", "usd")), ("$ per proposal", ("cost", "per_proposal")), ("minutes", ("cost", "minutes")),
@@ -128,6 +185,12 @@ def markdown(arms: list[dict]) -> str:
             ("distinct features", ("diversity", "distinct_features"))]
     L += ["| | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
     L += [f"| {lab} | " + " | ".join(g(a, *ks) for a in arms) + " |" for lab, ks in rows]
+    if overlap_table:
+        al = overlap_table.get("_all", {})
+        L += ["", f"## Overlap between arms ({al.get('strategies')} strategies, {al.get('ideas')} ideas in all; same idea = development daily returns correlated 0.7 or more)", "",
+              "| | strategies | new vs the other arms | median of max correlation with them | ideas it found | ideas only it found |", "|---|---|---|---|---|---|"]
+        L += [f"| {c} | {o['strategies']} | {o['new_vs_others']} | {o['median_max_corr']} | {o['ideas_found']} | {o['ideas_only_this_arm']} |"
+              for c, o in ((c, overlap_table.get(a.get("_key"))) for a, c in zip(arms, cols)) if o]
     for a, c in zip(arms, cols):
         L += ["", f"## {c}", ""]
         for w, d in (a.get("decay") or {}).items():

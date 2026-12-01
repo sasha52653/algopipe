@@ -141,3 +141,18 @@ def test_same_idea_by_returns_goes_to_confirmation_once(cfg):
     assert s["diversity"]["ideas"] == 2 and s["diversity"]["families"] == 3
     more = LP.Pilot(dict(cfg, budget={"proposals": 3, "usd": 1.0}), PR.ScriptedProposer([]), log=lambda m: None)
     assert list(more.daily.columns) == ["1", "2", "3"] and more.confirmed_n == {1, 3}         # resume keeps the returns
+
+
+def test_report_first_n_and_overlap_between_arms(cfg):
+    c1 = dict(cfg, budget={"proposals": 3, "usd": 1.0}, campaign="arm1", gate="net > 1000")
+    LP.Pilot(c1, PR.ScriptedProposer([A, C, strat("-mom(bars=24)")]), log=lambda m: None).run()
+    c2 = dict(cfg, budget={"proposals": 2, "usd": 1.0}, campaign="arm2", out=cfg["out"] + "2", gate="net > 1000")
+    LP.Pilot(c2, PR.ScriptedProposer([strat("-mom(bars=6) * 2 + 0"), strat("-res(bars=12)")]), log=lambda m: None).run()
+    assert RP.summarize(c1["out"], first=2)["proposals"] == 2 and list(RP.arm_daily(c1["out"], 2).columns) == ["1", "2"]
+    dl = {"a": RP.arm_daily(c1["out"]), "b": RP.arm_daily(c2["out"])}
+    sh = {"a": {"1": 1.0, "2": 0.5, "3": 0.2}, "b": {"1": 2.0, "2": 0.1}}
+    ov = RP.overlap(dl, sh)
+    assert ov["a"]["strategies"] == 3 and ov["b"]["strategies"] == 2
+    assert ov["b"]["new_vs_others"] <= 0.5                                       # b's first strategy is a's first, reworded
+    assert ov["_all"]["ideas"] <= 4 and ov["a"]["ideas_found"] >= 1
+    assert "Overlap between arms" in RP.markdown([dict(RP.summarize(c1["out"]), _key="a"), dict(RP.summarize(c2["out"]), _key="b")], ov)

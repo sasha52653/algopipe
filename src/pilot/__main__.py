@@ -18,6 +18,10 @@ def _cfg(a):
         cfg["budget"]["usd"] = a.usd
     if getattr(a, "proposer", None) == "random":
         cfg["model"] = None
+    elif getattr(a, "model", None):
+        cfg["model"] = dict(cfg["model"], id=a.model)
+    if getattr(a, "no_kb", False):
+        cfg.pop("kb", None)
     return cfg
 
 
@@ -34,15 +38,25 @@ def main(argv=None):
         p = sub.add_parser(name); p.add_argument("--config", required=True)
         p.add_argument("--proposer", choices=["llm", "random"], default="llm"); p.add_argument("--seed", type=int, default=0)
         p.add_argument("--runs"); p.add_argument("--out"); p.add_argument("--campaign"); p.add_argument("--proposals", type=int); p.add_argument("--usd", type=float)
+        p.add_argument("--model", help="OpenRouter model id in place of the config's"); p.add_argument("--no-kb", action="store_true", help="without the knowledge base")
         if name == "run":
             p.add_argument("--audit", action="store_true", help="afterwards, run every valid proposal on the confirmation windows")
     p = sub.add_parser("report"); p.add_argument("outs", nargs="+"); p.add_argument("--md"); p.add_argument("--json")
+    p.add_argument("--first", type=int, help="only the first N proposals of each arm")
     a = ap.parse_args(argv)
     log = lambda m: print(time.strftime("%H:%M:%S"), m, flush=True)
     if a.cmd == "report":
         from . import report as RP
-        arms = [RP.summarize(os.path.expanduser(o)) for o in a.outs]
-        md = RP.markdown(arms)
+        outs = [os.path.expanduser(o) for o in a.outs]
+        arms = [dict(RP.summarize(o, a.first), _key=o) for o in outs]
+        ov = None
+        if len(outs) > 1:
+            dl = {o: RP.arm_daily(o, a.first) for o in outs}
+            sh = {o: {str(r["n"]): r["dev"]["sharpe"] for r in RP._jl(os.path.join(o, "proposals.jsonl")) if r.get("status") == "ok"} for o in outs}
+            ov = RP.overlap(dl, sh)
+            for x in arms:
+                x["overlap"] = ov.get(x["_key"])
+        md = RP.markdown(arms, ov)
         if a.md:
             open(a.md, "w").write(md)
         if a.json:
