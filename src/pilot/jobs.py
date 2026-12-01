@@ -90,7 +90,7 @@ class SSH:
                          f"{self.python} -m pip install -q --break-system-packages numpy pandas pyarrow jsonschema lightgbm", timeout=1200)
                 self.ready = True
             self.rsync(os.path.join(REPO, "src") + "/", self.remote(f"{self.repo}/src/"), extra=("--delete", "--exclude", "__pycache__"))
-            for rel in J.snapshot_files(sp):
+            for rel in J.snapshot_files(self.store, sp):
                 if rel in self.synced:
                     continue
                 local = os.path.join(self.store.root, rel)

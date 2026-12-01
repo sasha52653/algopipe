@@ -41,10 +41,17 @@ def files(store: Store, sp: dict) -> list[str]:
     return out
 
 
-def snapshot_files(sp: dict) -> list[str]:
-    """Store-relative paths a machine needs to run the job: each snapshot's manifest and frozen copy."""
-    ids = sorted({d["snapshot"] for d in sp["datas"].values()})
-    return [x for i in ids for x in (os.path.join("snapshots", f"{i}.json"), os.path.join("snapshots", i))]
+def snapshot_files(store: Store, sp: dict) -> list[str]:
+    """Store-relative paths a machine needs to run the job: each snapshot's manifest and its frozen copy (or, for a
+    snapshot without one, the store files it lists)."""
+    out = []
+    for i in sorted({d["snapshot"] for d in sp["datas"].values()}):
+        out.append(os.path.join("snapshots", f"{i}.json"))
+        if os.path.isdir(os.path.join(store.root, "snapshots", i)):
+            out.append(os.path.join("snapshots", i))
+        else:
+            out += sorted(snap.load(store, i)["files"])
+    return out
 
 
 def run(store: Store, sp: dict, log=None) -> dict:
