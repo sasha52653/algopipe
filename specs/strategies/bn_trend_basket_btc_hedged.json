@@ -1,0 +1,7 @@
+{"schema": "strategy/1", "name": "Binance trend basket: top-30 coins above their 50-day average, BTC-hedged, 30% vol target", "bar": "4h",
+ "universe": {"venue": "binance", "kind": "perp", "min_adv_usd": 1000000, "adv_days": 7, "min_history_days": 60, "min_active_share": 0.95, "active_days": 30,
+              "top_n_by_adv": 30, "exclude": ["binance:perp:BTCUSDT"]},
+ "signal": {"type": "none"},
+ "portfolio": {"type": "basket", "side": "long", "gross": 1.0, "weight": "equal", "hold_bars": 1,
+               "when": "field('close') > mean(field('close'), 300)", "hedge": {"instrument": "factor", "ratio": 1.0}},
+ "risk": [{"rule": "vol_target", "annual_vol": 0.3, "lookback_days": 60, "max_scale": 2.0}]}
