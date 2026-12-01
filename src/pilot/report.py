@@ -1,0 +1,128 @@
+"""What a pilot run tells us: one summary per run folder (arm), and a side-by-side comparison of arms (the model
+against the random baseline) as JSON and Markdown."""
+from __future__ import annotations
+import json, os, re
+from collections import Counter
+import numpy as np, pandas as pd
+from bt.features import FEATURES
+
+
+def _jl(path):
+    return [json.loads(x) for x in open(path)] if os.path.exists(path) else []
+
+
+def features_of(s: dict) -> set:
+    txt = str(((s or {}).get("signal") or {}).get("expr") or "") + " " + str(((s or {}).get("portfolio") or {}).get("when") or "")
+    return {m for m in re.findall(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(", txt) if m in FEATURES}
+
+
+def _q(x):
+    return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else round(float(x), 3)
+
+
+def summarize(out: str) -> dict:
+    rows = _jl(os.path.join(out, "proposals.jsonl")); calls = _jl(os.path.join(out, "calls.jsonl"))
+    audit = {a["n"]: a for a in _jl(os.path.join(out, "audit.jsonl"))}
+    cfg = json.load(open(os.path.join(out, "config.json"))) if os.path.exists(os.path.join(out, "config.json")) else {}
+    n = len(rows); ok = [r for r in rows if r["status"] == "ok"]
+    s = {"out": out, "name": cfg.get("name"), "proposer": rows[0]["proposer"] if rows else None, "model": (cfg.get("model") or {}).get("id") if rows and rows[0]["proposer"] == "llm" else None, "proposals": n}
+    if not n:
+        return s
+    errs = [e for r in rows for e in (r.get("errors") or ([r["error"]] if r.get("error") else []))]
+    s["validity"] = {"valid_first_try": sum(1 for r in ok if not r.get("repaired")), "valid_after_repair": sum(1 for r in ok if r.get("repaired")),
+                     "invalid": n - len(ok), "rate": _q(len(ok) / n),
+                     "duplicate_answers": sum("identical to strategy" in str(e) for e in errs), "errors_by_kind": dict(Counter(str(e).split(":")[0][:60] for e in errs).most_common(8))}
+    cost = sum(c.get("cost") or 0 for c in calls)
+    s["cost"] = {"usd": _q(cost), "per_proposal": _q(cost / n), "per_valid": _q(cost / len(ok)) if ok else None,
+                 "calls": len(calls), "tokens_in": sum(c.get("prompt_tokens") or 0 for c in calls), "tokens_out": sum(c.get("completion_tokens") or 0 for c in calls),
+                 "minutes": _q(sum(r.get("seconds") or 0 for r in rows) / 60)}
+    if not ok:
+        return s
+    dv = pd.DataFrame([r["dev"] for r in ok]); gate = [r for r in ok if r.get("gate")]
+    s["dev"] = {"valid": len(ok), "net_positive": _q((dv["net"] > 0).mean()), "sharpe_median": _q(dv["sharpe"].median()), "sharpe_p90": _q(dv["sharpe"].quantile(0.9)),
+                "sharpe_max": _q(dv["sharpe"].max()), "gate_passed": len(gate), "gate_rate": _q(len(gate) / len(ok)),
+                "cost_median": _q(dv["cost"].median()), "turnover_median": _q(dv["turn_day"].median())}
+    conf = [r for r in ok if r.get("confirm")]
+    s["confirmation"] = {"sent": len(conf), "verdicts": dict(Counter(r["confirm"]["verdict"] for r in conf))}
+    parts = []
+    for r in conf:
+        c = r["confirm"]; ws = c.get("windows") or {}
+        if not ws:
+            continue
+        rob = {k: float(np.mean([x["net"] for x in v if x.get("net") is not None])) if v else None for k, v in (c.get("robustness") or {}).items()}
+        parts.append({"n": r["n"], "name": r["strategy"].get("name"), "verdict": c["verdict"], "dev_sharpe": r["dev"]["sharpe"], "dev_net": r["dev"]["net"],
+                      **{f"{w}_net": m.get("net") for w, m in ws.items() if w != "dev"}, **{f"{w}_sharpe": m.get("sharpe") for w, m in ws.items() if w != "dev"},
+                      "confirm_ok": all((m.get("net") or -1) > 0 and (m.get("sharpe") or 0) >= 1 for w, m in ws.items() if w != "dev"),
+                      "robust_ok": all(v is not None and v > 0 for v in rob.values()) if rob else None,
+                      "dsr": (c.get("dsr") or {}).get("dsr"), "trials": (c.get("dsr") or {}).get("trials")})
+    s["confirmation"]["strategies"] = parts
+    s["confirmation"]["confirm_ok"] = sum(bool(p["confirm_ok"]) for p in parts)
+    s["confirmation"]["confirm_and_robust_ok"] = sum(bool(p["confirm_ok"] and p["robust_ok"]) for p in parts)
+    s["confirmation"]["passed"] = sum(p["verdict"] == "pass" for p in parts)
+    # development -> confirmation, on every valid strategy with confirmation results (the gated ones and the audit)
+    pairs = []
+    for r in ok:
+        ws = (r.get("confirm") or {}).get("windows") or (audit.get(r["n"]) or {}).get("windows") or {}
+        for w, m in ws.items():
+            if w != "dev" and m.get("sharpe") is not None:
+                pairs.append({"n": r["n"], "window": w, "dev": r["dev"]["sharpe"], "confirm": m["sharpe"], "confirm_net": m.get("net"), "gate": bool(r.get("gate"))})
+    if pairs:
+        p = pd.DataFrame(pairs); d = {}
+        for w, g in p.groupby("window"):
+            d[w] = {"strategies": len(g), "dev_sharpe_mean": _q(g["dev"].mean()), "confirm_sharpe_mean": _q(g["confirm"].mean()),
+                    "confirm_net_positive": _q((g["confirm_net"] > 0).mean()),
+                    "rank_corr_dev_confirm": _q(g["dev"].corr(g["confirm"], method="spearman")) if len(g) >= 5 else None,
+                    "gated_confirm_sharpe_mean": _q(g.loc[g["gate"], "confirm"].mean()) if g["gate"].any() else None,
+                    "not_gated_confirm_sharpe_mean": _q(g.loc[~g["gate"], "confirm"].mean()) if (~g["gate"]).any() else None}
+        s["decay"] = d
+    # diversity
+    feats = Counter(f for r in ok for f in features_of(r["strategy"]))
+    s["diversity"] = {"families": len({r["family"] for r in ok}), "families_per_valid": _q(len({r["family"] for r in ok}) / len(ok)),
+                      "features_used": dict(feats.most_common()), "distinct_features": len(feats),
+                      "portfolios": dict(Counter(r["strategy"]["portfolio"]["type"] for r in ok)),
+                      "hold_bars": dict(sorted(Counter(int(r["strategy"]["portfolio"].get("hold_bars", 1)) for r in ok).items())),
+                      "with_risk_rules": sum(bool(r["strategy"].get("risk")) for r in ok)}
+    # learning curve: quarters of the run, in order
+    q = np.array_split(np.arange(n), min(4, n))
+    s["learning"] = [{"proposals": f"{int(ix[0]) + 1}-{int(ix[-1]) + 1}",
+                      "valid": _q(np.mean([rows[i]["status"] == "ok" for i in ix])),
+                      "dev_sharpe_median": _q(np.median([rows[i]["dev"]["sharpe"] for i in ix if rows[i]["status"] == "ok"])) if any(rows[i]["status"] == "ok" for i in ix) else None,
+                      "gate_rate": _q(np.mean([bool(rows[i].get("gate")) for i in ix]))} for ix in q if len(ix)]
+    return s
+
+
+def markdown(arms: list[dict]) -> str:
+    L = ["# Pilot report", ""]
+    g = lambda a, *ks: (lambda v: "" if v is None else (f"{v:g}" if isinstance(v, (int, float)) else str(v)))(_dig(a, ks))
+    cols = [a.get("name") or os.path.basename(a["out"]) for a in arms]
+    rows = [("proposer", ("proposer",)), ("model", ("model",)), ("proposals", ("proposals",)), ("valid share", ("validity", "rate")),
+            ("valid after a repair", ("validity", "valid_after_repair")), ("duplicate answers", ("validity", "duplicate_answers")),
+            ("cost, $", ("cost", "usd")), ("$ per proposal", ("cost", "per_proposal")), ("minutes", ("cost", "minutes")),
+            ("dev: share net > 0", ("dev", "net_positive")), ("dev: median Sharpe", ("dev", "sharpe_median")), ("dev: 90th pct Sharpe", ("dev", "sharpe_p90")),
+            ("passed the gate", ("dev", "gate_passed")), ("gate rate", ("dev", "gate_rate")), ("sent to confirmation", ("confirmation", "sent")),
+            ("confirm windows all OK", ("confirmation", "confirm_ok")), ("... and robust", ("confirmation", "confirm_and_robust_ok")),
+            ("passed (full rule incl. DSR)", ("confirmation", "passed")), ("families per valid", ("diversity", "families_per_valid")),
+            ("distinct features", ("diversity", "distinct_features"))]
+    L += ["| | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+    L += [f"| {lab} | " + " | ".join(g(a, *ks) for a in arms) + " |" for lab, ks in rows]
+    for a, c in zip(arms, cols):
+        L += ["", f"## {c}", ""]
+        for w, d in (a.get("decay") or {}).items():
+            L.append(f"- {w}: {d['strategies']} strategies, mean Sharpe dev {d['dev_sharpe_mean']} -> confirm {d['confirm_sharpe_mean']}, "
+                     f"rank correlation {d['rank_corr_dev_confirm']}, gated {d['gated_confirm_sharpe_mean']} vs not gated {d['not_gated_confirm_sharpe_mean']}")
+        for p in (a.get("confirmation") or {}).get("strategies", []):
+            nets = ", ".join(f"{k[:-4]} {v:.1f}%" for k, v in p.items() if k.endswith("_net") and k != "dev_net" and v is not None)
+            L.append(f"- #{p['n']} {p['name']}: {p['verdict']}; dev Sharpe {p['dev_sharpe']:.2f}; confirm {nets}; DSR {p['dsr']} at {p['trials']} trials")
+        if a.get("learning"):
+            L.append("- learning: " + "; ".join(f"{x['proposals']}: valid {x['valid']}, dev Sharpe {x['dev_sharpe_median']}, gate {x['gate_rate']}" for x in a["learning"]))
+        if (a.get("diversity") or {}).get("features_used"):
+            L.append("- features: " + ", ".join(f"{k} {v}" for k, v in a["diversity"]["features_used"].items()))
+    return "\n".join(L) + "\n"
+
+
+def _dig(d, ks):
+    for k in ks:
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d

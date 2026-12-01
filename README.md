@@ -3,7 +3,7 @@
 Strategy research pipeline. The first module is `bt`, a deterministic backtester that runs strategies given as JSON files,
 for both historical tests and paper trading.
 
-Status: phases 1 (data), 2 (core engine), 3 (strategy JSON), 4 (validation) and 5 (event engine) built and accepted on 2026-11-30. Phase 6 (paper, portfolio) is not started.
+Status: phases 1 (data), 2 (core engine), 3 (strategy JSON), 4 (validation) and 5 (event engine) built and accepted on 2026-11-30. Phase 6 (paper, portfolio) is not started. A pilot of the LLM strategy search (`src/pilot`) is built (1 Dec 2026).
 
 ## Quick start
 
@@ -95,6 +95,43 @@ instruments a repair touched finds no bar and no funding payment on one side onl
 the 72 values that still differ are bars where the REST API disagrees with the archive's 1-minute data, which the
 store follows (mostly the 2023-11-10 16:00 bar), plus the ALLUSDT listing bar. A strategy run
 on the repaired snapshot passes the independent recomputation from raw files (`verify_independent.py ...:positions`).
+
+## Pilot of the LLM strategy search (`src/pilot`)
+
+One model proposes strategies in bt's language; bt measures them; a frozen validation judges the promising ones on
+data the model never sees. It is there to learn how the production setup (several models, debate, contrarian rounds,
+cheap helper models) should be built: whether a model writes valid strategies, how many survive later data, how much
+development results decay, how diverse the ideas are, and what it costs, against a random proposer run through the
+same gates.
+
+```bash
+# the holdout must be reserved first (done on the VPS for both venues from 2026-06-01)
+PYTHONPATH=src python3 -m pilot prompt --config pilots/hl_pilot_1.json      # what the model is told
+PYTHONPATH=src python3 -m pilot run --config pilots/hl_pilot_1.json --audit # needs the OpenRouter key (below)
+PYTHONPATH=src python3 -m pilot run --config pilots/hl_pilot_1.json --proposer random --seed 0 --audit \
+    --runs ~/algopipe-baselines --out ~/algopipe-baselines/pilot-1-random --campaign pilot-1-random
+PYTHONPATH=src python3 -m pilot report ~/algopipe-runs/pilots/pilot-1 ~/algopipe-baselines/pilot-1-random --md report.md
+```
+
+- Windows (`pilots/hl_pilot_1.json`, snapshot `research-2026-12-01`, costs `specs/exec/hl_measured.json`):
+  development on Binance June 2021 - July 2024, results shown to the model; confirmation on Binance August 2024 -
+  May 2026 and Hyperliquid March 2025 - May 2026, never shown; the holdout from 1 June 2026 is not touched (the loop
+  refuses to start unless the vault holds it, and no window or data spec may reach it).
+- Each proposal: one model call, one repair if the file is invalid, the backtest fails or it repeats an earlier one.
+  Every strategy run on the development window is a recorded trial of the campaign. One that passes the gate
+  (`net > 0 and sharpe >= 1` on development) goes to `bt validate` with the frozen scheme (development as the search
+  window, robustness: one bar late and doubled costs, deflated Sharpe at no fewer than the planned number of
+  proposals); only the first strategy of each family goes. Pass rule: positive net and Sharpe >= 1 on both
+  confirmation windows, positive net with one bar of delay and with doubled costs, DSR >= 0.95.
+- `--audit` runs every valid proposal on the confirmation windows afterwards (recorded, never shown), so the decay
+  from development to confirmation is measured on all of them, not only the gated ones. Those families count as seen
+  on the confirmation windows from then on.
+- Logs in the out folder: `calls.jsonl` (every model call: tokens, cost, reasoning), `proposals.jsonl` (every proposal,
+  with its development and confirmation results), `audit.jsonl`, `report.md` / `report.json`. A run resumes where it
+  stopped; it stops at the proposal or dollar budget, or after 5 invalid proposals in a row.
+- The random baseline keeps its own governance folder, so its trials do not raise the trial count of real research.
+- The key: `OPENROUTER_API_KEY`, or a file only its owner can read (`~/.config/algopipe/openrouter.key`, chmod 600). It
+  is never logged.
 
 ## Phase 1 acceptance
 

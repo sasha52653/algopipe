@@ -1,0 +1,170 @@
+"""Proposers: where strategies come from. LLM (one model, one strategy per call, one repair round on an invalid file),
+Random (a baseline from the same language, no model), and Scripted (fixed answers, for tests)."""
+from __future__ import annotations
+import json, re
+import numpy as np
+from . import catalog
+from .llm import Client
+
+SYSTEM = """You are a quantitative researcher searching for systematic trading strategies on crypto perpetual futures.
+You write each strategy as a JSON file in the language below; a deterministic backtester runs it. You see the results
+of your earlier strategies on a development period only. Strategies are later judged, without your involvement, on
+later periods and another exchange you never see, with costs doubled and trades delayed by one bar, and after a
+correction for how many strategies were tried. So prefer ideas with an economic reason (risk premia, flows,
+behavioural effects, market structure) that should persist, robust to small parameter changes, with turnover the costs
+can carry. Fitting the development period closely is worthless. Diverse ideas are more useful than small variations:
+only the first strategy of each family (same formula and structure, numbers aside) that passes the development gate
+is judged on the later periods; later variants of it that differ only in numbers are not.
+
+{reference}
+
+EXAMPLES (formats only, not recommendations):
+{examples}
+
+Answer with one JSON object and nothing else:
+{{"hypothesis": "<why this should earn money, 1-3 sentences>", "differs_from_earlier": "<how it differs from your earlier strategies>",
+ "strategy": {{<the strategy file>}}}}"""
+
+
+def _book(s: dict) -> str:
+    pf = (s or {}).get("portfolio") or {}; u = (s or {}).get("universe") or {}
+    if pf.get("type") == "top_bottom":
+        b = f"top_bottom {pf.get('n_long')}/{pf.get('n_short')}"
+    elif pf.get("type") == "basket":
+        b = f"basket {pf.get('side', 'short')} when {pf.get('when')}" + (f" hedge {pf['hedge'].get('instrument', 'factor')}" if pf.get("hedge") else "")
+    else:
+        b = str(pf.get("type"))
+    uni = ",".join(f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in u.items() if k not in ("venue", "kind"))
+    risk = ",".join(r.get("rule", "?") for r in (s or {}).get("risk") or [])
+    return f"{b} hold {pf.get('hold_bars', 1)} | universe {uni}" + (f" | risk {risk}" if risk else "")
+
+
+def history_table(rows: list[dict], limit: int = 60) -> str:
+    """Earlier proposals with development results only (never anything from the confirmation periods)."""
+    if not rows:
+        return "No strategies tried yet."
+    keep = rows if len(rows) <= limit else (sorted(rows, key=lambda r: -(r.get("dev") or {}).get("sharpe", -9))[: limit // 2] + rows[-(limit // 2):])
+    out = [f"{len(rows)} tried so far" + (f"; shown: the {limit // 2} best by Sharpe and the {limit // 2} most recent" if len(rows) > limit else "") + ".",
+           "net, cost and funding are % of capital per year (cost and funding negative when paid); maxDD in %; turnover = traded gross per day; "
+           "by year = net %/yr within each year."]
+    for r in sorted({x["n"]: x for x in keep}.values(), key=lambda r: r["n"]):
+        s = r.get("strategy") or {}; d = r.get("dev")
+        sig = ((s.get("signal") or {}).get("expr") or "") + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
+        head = f"#{r['n']} {s.get('name', '')!s}"[:70]
+        if d:
+            yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (r.get("by_year") or {}).items())
+            out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}, maxDD {d['maxdd']:.1f}, "
+                       f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
+                       f"by year {yrs}" + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
+        else:
+            out.append(f"{head}\n   {r.get('status')}: {str(r.get('error', ''))[:300]}" + (f"\n   signal: {sig[:200]}" if sig else ""))
+    return "\n".join(out)
+
+
+def _json(text: str) -> dict:
+    """The answer's JSON object: the whole text, else the first decodable object with a 'strategy' key (prose or a
+    code fence around it is ignored), else the largest decodable object."""
+    try:
+        o = json.loads(text)
+        if isinstance(o, dict):
+            return o
+    except ValueError:
+        pass
+    dec, found = json.JSONDecoder(), []
+    for i in [m.start() for m in re.finditer(r"\{", text)]:
+        try:
+            o, end = dec.raw_decode(text, i)
+        except ValueError:
+            continue
+        if isinstance(o, dict):
+            if "strategy" in o:
+                return o
+            found.append((end - i, o))
+    if not found:
+        raise ValueError("no JSON object in the answer")
+    return max(found, key=lambda x: x[0])[1]
+
+
+def system_prompt() -> str:
+    return SYSTEM.format(reference=catalog.reference(), examples="\n".join(json.dumps(e) for e in catalog.EXAMPLES))
+
+
+class LLMProposer:
+    kind = "llm"
+
+    def __init__(self, model: dict, brief: str, n_max: int):
+        self.client = Client(model); self.brief = brief; self.n_max = n_max
+        self.system = system_prompt()
+
+    def user_prompt(self, history: list[dict], note: str = "") -> str:
+        return (f"RESEARCH BRIEF\n{self.brief}\n\nYOUR EARLIER STRATEGIES (development period only)\n{history_table(history)}\n\n"
+                + (note + "\n\n" if note else "") + f"Propose strategy {len(history) + 1} of {self.n_max}.")
+
+    def propose(self, history: list[dict], check) -> dict:
+        """check(strategy) -> None or an error message. Returns {strategy, hypothesis, calls, valid, errors, repaired}."""
+        calls, errors, note = [], [], ""
+        for attempt in range(2):                                          # the first answer, and one repair
+            prompt = self.user_prompt(history, note)
+            c = self.client.chat(self.system, prompt); c["prompt_chars"] = len(self.system) + len(prompt); calls.append(c)
+            if not c["text"].strip():
+                ans, s = {}, None
+                err = "the answer was empty" + (" (cut off at the token limit: keep the reasoning shorter)" if c.get("finish") == "length" else "")
+                errors.append(err); note = f"YOUR LAST ANSWER WAS REJECTED: {err}\nAnswer again in the same JSON format."
+                continue
+            try:
+                ans = _json(c["text"]); s = ans.get("strategy"); err = check(s) if isinstance(s, dict) else "no 'strategy' object in the answer"
+            except Exception as e:                                        # noqa: BLE001
+                ans, s, err = {}, None, f"answer is not valid JSON: {e}"
+            if err is None:
+                return {"strategy": s, "hypothesis": ans.get("hypothesis"), "differs": ans.get("differs_from_earlier"), "calls": calls, "valid": True,
+                        "repaired": attempt > 0, "errors": errors, "error": None}
+            errors.append(err)
+            note = f"YOUR LAST ANSWER WAS REJECTED: {err}\nFix it and answer again in the same JSON format."
+        return {"strategy": s, "hypothesis": ans.get("hypothesis"), "calls": calls, "valid": False, "repaired": True, "errors": errors, "error": err}
+
+
+class RandomProposer:
+    """Random strategies from the same language: the baseline the model has to beat."""
+    kind = "random"
+    SIGNALS = [("mom", {"bars": [6, 18, 42, 84, 180]}), ("res", {"bars": [6, 18, 42, 84]}), ("cloc", {"bars": [18, 42, 126]}),
+               ("funding_ann", {"bars": [6, 18, 42]}), ("tbi", {"bars": [6, 18, 42]}), ("volr", {}), ("vsurge", {}), ("pvcorr", {}),
+               ("range", {}), ("logadv_rel", {}), ("logsig", {}), ("beta_factor", {"days": [14, 30]}), ("cnt_z", {}), ("size_z", {})]
+
+    def __init__(self, seed: int = 0):
+        self.rng = np.random.default_rng(seed)
+
+    def _term(self):
+        name, ps = self.SIGNALS[self.rng.integers(len(self.SIGNALS))]
+        args = ", ".join(f"{k}={int(self.rng.choice(v))}" for k, v in ps.items())
+        t = f"{name}({args})"
+        return f"{'-' if self.rng.uniform() < 0.5 else ''}rank({t})"
+
+    def propose(self, history: list[dict], check) -> dict:
+        r = self.rng
+        expr = " + ".join(self._term() for _ in range(int(r.integers(1, 4))))
+        n = int(r.choice([3, 5, 8, 10, 15]))
+        s = {"schema": "strategy/1", "name": f"random {len(history) + 1}", "bar": "4h",
+             "universe": {"venue": "binance", "kind": "perp", "min_adv_usd": float(r.choice([1e6, 5e6, 2e7])), "adv_days": 7, "min_history_days": 30},
+             "signal": {"type": "expression", "expr": expr},
+             "portfolio": {"type": "top_bottom", "n_long": n, "n_short": n, "gross": 1.0, "weight": "equal", "hold_bars": int(r.choice([1, 3, 6, 12, 18, 42])),
+                           "min_names": 2 * n + 10}}
+        err = check(s)
+        return {"strategy": s, "hypothesis": "random baseline", "calls": [], "valid": err is None, "repaired": False, "error": err,
+                "errors": [err] if err else []}
+
+
+class ScriptedProposer:
+    """Answers from a list (tests): each item is a strategy dict or a string (an invalid answer)."""
+    kind = "scripted"
+
+    def __init__(self, items):
+        self.items = list(items); self.prompts = []
+
+    def propose(self, history: list[dict], check) -> dict:
+        self.prompts.append(history_table(history))
+        s = self.items.pop(0)
+        if isinstance(s, str):
+            return {"strategy": None, "hypothesis": None, "calls": [], "valid": False, "repaired": False, "error": s, "errors": [s]}
+        err = check(s)
+        return {"strategy": s, "hypothesis": "scripted", "calls": [{"cost": 0.01, "prompt_tokens": 100, "completion_tokens": 50, "seconds": 0.0}],
+                "valid": err is None, "repaired": False, "error": err, "errors": [err] if err else []}
