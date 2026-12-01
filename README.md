@@ -183,12 +183,14 @@ Hyperliquid, and the orchestrator cost half the money. Changes since (`pilots/co
   second part ranks the hidden results.
 - Critics score each strategy 0-100 (how likely it passes the hidden judgement) instead of send / hold; the lead sees
   the scores, and the report gives each member's median score and the rank correlation of scores with hidden results.
-- Tradability: before a strategy is run, its universe is counted on every confirmation window's data on the last day
-  before that window starts (never the window itself: what the strategy starts the window with, history filters
-  included); if the count is below what the book needs (n_long + n_short, and at least min_names), the strategy goes back
-  to its author with the count (`tradable_check`, on by default). In council-ml-1, 9 of 40 strategies made exactly
-  nothing on Hyperliquid: books of 40-60 coins on a universe that held about 30 there, or min_history_days of 210-300
-  on Hyperliquid data that starts 210 days before the window.
+- Tradability: before a strategy is run, the pilot counts the coins its universe holds on each confirmation window
+  whose data differs from the development data. If the book (n_long + n_short, and at least min_names) has enough
+  coins on fewer than half of the window's bars, the strategy goes back to its author (`tradable_check`, on by default).
+  This reads only how many coins pass the universe filters (dollar volume, history, activity), never a return, and the
+  author is told only "fewer than half" and the count on the day before the window. Checked on the earlier campaigns: it
+  flags all 24 strategies that made exactly nothing on Hyperliquid (16 of council-1's 90, 9 of council-ml-1's 40, one
+  basket missed) and 69 more that would have traded on a minority of Hyperliquid's bars, mostly books of 40-60 coins on
+  universes (top 50-60 with at least $5M a day) that held 26-33 coins there.
 - The lead reads a shorter context: a 5,000-character digest instead of 12,000, the 24 most relevant earlier
   strategies instead of 60 (`lead_rows`, `lead_digest_chars`), and condensed critiques. In council-1 its prompts
   averaged 20,600 tokens.
