@@ -184,9 +184,12 @@ def load_scheme(x) -> dict:
     return s
 
 
-def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs", log=None, campaign: str = "default", session=None) -> dict:
+def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs", log=None, campaign: str = "default", session=None,
+             planned_trials: int | None = None) -> dict:
     """campaign: trials are also counted across every strategy validated under this name (default: one campaign per
     runs directory), and the deflated Sharpe uses the larger of the family and campaign counts.
+    planned_trials: the number of strategies the search will try in all. The deflated Sharpe never uses fewer, so the
+    first strategies of a batch are judged against the whole batch, not against the few tried so far.
     session: a Session shared by several validations of the same data (panels and features are built once)."""
     log = log or (lambda m: None)
     base = ST.load(_obj(strategy)); ex = EX.load(_obj(execution)); sch = load_scheme(scheme)
@@ -309,7 +312,7 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     # ---- deflated Sharpe, pass rule, verdict
     tr = reg.trials_union(fams, campaign)
     pooled = np.concatenate([daily(wres[w["name"]]["bars"]).to_numpy() for w in prim]) if prim else np.array([])
-    n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1)
+    n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, int(planned_trials or 1))
     sh = reg.campaign_sharpes(campaign) if (tr["campaign"] or 0) > (tr["this_strategy_family"] or 0) else [x for f in sorted(fams) for x in reg.family_sharpes(f)]
     dsr = stats.deflated_sharpe(pooled, n_tr, [x / np.sqrt(365) for x in sh])
     env["scalars"] = {"dsr": dsr.get("dsr"), "trials": float(n_tr)}

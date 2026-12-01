@@ -200,12 +200,13 @@ def cmd_validate(a) -> dict:
     for f in a.strategy:
         files += sorted(os.path.join(f, x) for x in os.listdir(f) if x.endswith(".json")) if os.path.isdir(f) else [f]
     if len(files) == 1:
-        res = validate(files[0], data, a.exec, a.scheme, st, runs=_runs(a), log=_log, campaign=a.campaign)
+        res = validate(files[0], data, a.exec, a.scheme, st, runs=_runs(a), log=_log, campaign=a.campaign, planned_trials=a.planned_trials)
         return _short(res)
     sess = Session(st, data, _log); out, invalid = [], 0
     for f in files:
         try:
-            r = _short(validate(f, data, a.exec, a.scheme, st, runs=_runs(a), log=_log, campaign=a.campaign, session=sess))
+            r = _short(validate(f, data, a.exec, a.scheme, st, runs=_runs(a), log=_log, campaign=a.campaign, session=sess,
+                                planned_trials=max(a.planned_trials or 0, len(files))))     # a batch is judged as a whole from its first file
         except (ValueError, KeyError, FileNotFoundError, json.JSONDecodeError, jsonschema.ValidationError) as e:
             r = {"verdict": "invalid", "exit_code": 2, "reasons": [str(e)]}; invalid += 1
         r["strategy_file"] = f; out.append(r)
@@ -264,6 +265,7 @@ def main(argv=None) -> int:
     va.add_argument("strategy", nargs="+", help="strategy files or directories of them (a batch shares panels and features)")
     va.add_argument("--data", action="append", required=True, help="key=spec.json, once per data key the scheme uses")
     va.add_argument("--campaign", default="default", help="trials are counted across all strategies validated under this name")
+    va.add_argument("--planned-trials", type=int, default=None, help="strategies the whole search will try; the deflated Sharpe never uses fewer (a batch uses at least its size)")
     va.add_argument("--exec", required=True); va.add_argument("--scheme", required=True); va.add_argument("--runs", default=None)
     vt = sub.add_parser("vault", help="holdout windows"); vt.add_argument("action", choices=["reserve", "release", "list"]); vt.add_argument("id", nargs="?")
     vt.add_argument("--venue"); vt.add_argument("--from", dest="frm"); vt.add_argument("--to"); vt.add_argument("--note"); vt.add_argument("--runs", default=None)

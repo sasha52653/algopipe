@@ -15,6 +15,7 @@ from bt.validation import validate, Session
 
 ap = argparse.ArgumentParser(); ap.add_argument("what", choices=["noise", "planted"]); ap.add_argument("--store", required=True); ap.add_argument("--runs", required=True)
 ap.add_argument("--n", type=int, default=200); ap.add_argument("--data", default=None)
+ap.add_argument("--planned", action="store_true", help="noise: tell every validation the size of the batch (as bt validate does for a directory)")
 ap.add_argument("--free", action="store_true", help="noise: no fees and no funding, so chance alone decides and the trial-count correction is what must stop them")
 a = ap.parse_args()
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."); spec = lambda p: json.load(open(os.path.join(ROOT, "specs", p)))
@@ -35,7 +36,7 @@ if a.what == "noise":
         sid = SC.put(store, pd.DataFrame({"time": tt, "instrument": ins, "score": np.random.default_rng((50_000 if a.free else 10_000) + k).normal(size=len(tt))}))
         s = {"schema": "strategy/1", "name": f"noise {k}", "bar": "4h", "universe": uni, "signal": {"type": "external", "scores_id": sid},
              "portfolio": {"type": "top_bottom", "n_long": 5, "n_short": 5, "gross": 1.0, "weight": "equal", "hold_bars": 18, "min_names": 15}}
-        r = validate(s, {"hl": ds}, ex, scheme, store, runs=a.runs, log=lambda m: None, campaign=camp, session=sess)
+        r = validate(s, {"hl": ds}, ex, scheme, store, runs=a.runs, log=lambda m: None, campaign=camp, session=sess, planned_trials=a.n if a.planned else None)
         w = {x["name"]: x["metrics"] for x in r["windows"]}
         rows.append({"k": k, "verdict": r["verdict"], "run_id": r["run_id"], "dsr": r["deflated_sharpe"]["dsr"], **{f"{n}_{m}": w[n][m] for n in w for m in ("net", "gross", "cost", "funding", "sharpe")}})
     d = pd.DataFrame(rows)
