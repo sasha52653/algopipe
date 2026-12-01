@@ -64,7 +64,8 @@ class SSH:
         self.store, self.host, self.port, self.user = store, host, port, user
         self.key = os.path.expanduser(key_file) if key_file else None
         self.repo, self.rstore, self.python, self.workers, self.timeout, self.sh = remote_repo, remote_store, python, int(workers), timeout, runner
-        self.ready = False; self.synced: set = set(); self._lock = threading.Lock()
+        self.base_python = python
+        self.ready = None; self.synced: set = set(); self._lock = threading.Lock()
 
     # ---- plumbing
     def opts(self) -> list[str]:
@@ -83,12 +84,18 @@ class SSH:
 
     # ---- the remote machine: code, packages, data
     def prepare(self, sp: dict, log):
+        """The remote machine: rsync, a virtual environment with exactly this machine's library versions (results
+        must not depend on where a job ran), the code, and the snapshot."""
         with self._lock:
-            if not self.ready:
+            libs = sp.get("libs") or {}
+            want = " ".join(f"{k}=={v}" for k, v in sorted(libs.items()) if v) + " jsonschema"
+            if self.ready != want:
                 self.ssh(f"mkdir -p {self.repo} {self.rstore} && (command -v rsync >/dev/null || (apt-get update -qq && apt-get install -y -qq rsync >/dev/null))")
-                self.ssh(f"{self.python} -c 'import numpy, pandas, pyarrow, jsonschema, lightgbm, sklearn' 2>/dev/null || "
-                         f"{self.python} -m pip install -q --break-system-packages numpy pandas pyarrow jsonschema lightgbm scikit-learn", timeout=1200)
-                self.ready = True
+                venv = f"{os.path.dirname(self.repo.rstrip('/'))}/algopipe-venv"
+                log(f"  {self.name}: preparing the Python environment ({want})")
+                self.ssh(f"test -x {venv}/bin/python || {self.base_python} -m venv {venv}; "
+                         f"{venv}/bin/python -m pip install -q --upgrade pip >/dev/null; {venv}/bin/python -m pip install -q {want}", timeout=1800)
+                self.python = f"{venv}/bin/python"; self.ready = want
             self.rsync(os.path.join(REPO, "src") + "/", self.remote(f"{self.repo}/src/"), extra=("--delete", "--exclude", "__pycache__"))
             for rel in J.snapshot_files(self.store, sp):
                 if rel in self.synced:
@@ -197,7 +204,7 @@ class RunPod(SSH):
                 self.api("POST", f"/pods/{self.pod_id}/action", {"action": "stop"}); log(f"  runpod: pod {self.pod_id} stopped")
             except Exception as e:                                            # noqa: BLE001
                 log(f"  runpod: could not stop pod {self.pod_id}: {e}")
-        self.host = None; self.ready = False; self.synced.clear()
+        self.host = None; self.ready = None; self.synced.clear()
 
 
 class Runner:

@@ -50,6 +50,25 @@ def code_fingerprint() -> str:
     return _FP
 
 
+_LIBS = None
+
+
+def lib_versions() -> dict:
+    """Versions of the libraries training rows and predictions depend on. Different versions can give different
+    floating-point results, so they are part of the cache keys and a job refuses to run under other versions."""
+    global _LIBS
+    if _LIBS is None:
+        import numpy, pandas, pyarrow
+        v = {"numpy": numpy.__version__, "pandas": pandas.__version__, "pyarrow": pyarrow.__version__}
+        for mod, name in (("lightgbm", "lightgbm"), ("sklearn", "scikit-learn")):
+            try:
+                v[name] = __import__(mod).__version__
+            except ImportError:
+                v[name] = None
+        _LIBS = v
+    return dict(_LIBS)
+
+
 def columns(features: dict) -> list:
     """[(name, feature, params)]. A column whose feature is "expr" is a formula in the strategy language
     (params {"expr": "..."}), evaluated causally like a strategy's signal."""
@@ -81,7 +100,8 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
          factor: str, panel=None, cache: bool = True) -> dict:
     from .data import snapshot as snap
     key = hash_obj({"data": data_spec, "universe": universe, "cols": cols, "label": label_spec, "from": rows_from, "to": rows_to, "factor": factor,
-                    "snapshot": snap.load(store, data_spec["snapshot"])["content_hash"], "code": code_fingerprint(), "v": 2})[:16]
+                    "snapshot": snap.load(store, data_spec["snapshot"])["content_hash"], "code": code_fingerprint(),
+                    "libs": {k: v for k, v in lib_versions().items() if k in ("numpy", "pandas", "pyarrow")}, "v": 3})[:16]
     path = os.path.join(store.root, "cache", "rows", f"{key}.npz")
     if cache and os.path.exists(path):
         z = np.load(path, allow_pickle=False)

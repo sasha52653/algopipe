@@ -21,7 +21,7 @@ def spec(datas: dict, s: dict, key: str, refit: dict) -> dict:
     ms = s["signal"]["model_spec"]
     keys = {key} | {src["data"] for src in ms["train"]}
     return {"schema": "job/1", "kind": "predictions", "strategy": s, "key": key, "refit": refit,
-            "datas": {k: datas[k] for k in sorted(keys)}, "code": TR.code_fingerprint(), "commit": R.code_state()["commit"]}
+            "datas": {k: datas[k] for k in sorted(keys)}, "code": TR.code_fingerprint(), "libs": TR.lib_versions(), "commit": R.code_state()["commit"]}
 
 
 def path(store: Store, sp: dict) -> str:
@@ -58,6 +58,9 @@ def run(store: Store, sp: dict, log=None) -> dict:
     if sp["code"] != TR.code_fingerprint():
         raise RuntimeError(f"training code differs from the job's ({TR.code_fingerprint()} here, {sp['code']} in the job): "
                            "predictions would not be the ones the job's machine expects")
+    if sp.get("libs") and sp["libs"] != TR.lib_versions():
+        diff = {k: (TR.lib_versions().get(k), v) for k, v in sp["libs"].items() if TR.lib_versions().get(k) != v}
+        raise RuntimeError(f"library versions differ from the job's (here, job): {diff}: floating-point results could differ")
     from .validation import Session
     for d in sp["datas"].values():
         snap.load(store, d["snapshot"])                                  # the snapshot must be here

@@ -59,7 +59,8 @@ def prediction_path(store, s: dict, key: str, refit: dict, datas: dict) -> str:
     ms = s["signal"]["model_spec"]
     snaps = {k: snap.load(store, datas[k]["snapshot"])["content_hash"] for k in {key} | {src["data"] for src in ms["train"]}}
     cache_key = hash_obj({"ms": ms, "universe": s["universe"], "refit": refit, "test": datas[key],
-                          "train": {src["data"]: datas[src["data"]] for src in ms["train"]}, "snapshots": snaps, "code": TR.code_fingerprint(), "v": 2})[:16]
+                          "train": {src["data"]: datas[src["data"]] for src in ms["train"]}, "snapshots": snaps, "code": TR.code_fingerprint(),
+                          "libs": TR.lib_versions(), "v": 3})[:16]
     return os.path.join(store.root, "cache", "predictions", f"{cache_key}.json")
 
 

@@ -31,6 +31,8 @@ def test_local_job_fills_the_cache_the_session_reads(cfg):
     bad = dict(sp, code="0" * 16)
     with pytest.raises(RuntimeError, match="training code differs"):
         J.run(st, bad)
+    with pytest.raises(RuntimeError, match="library versions differ"):
+        J.run(st, dict(sp, libs=dict(sp["libs"], numpy="0.0.1")))
 
 
 class FakeRemote:
@@ -61,7 +63,8 @@ def test_ssh_backend_copies_code_and_snapshot_runs_and_copies_back(cfg, tmp_path
     st = Store(cfg["store"]); remote = tmp_path / "remote"
     fake = FakeRemote()
     b = PJ.SSH(st, host="pod", port=22, remote_repo=str(remote / "algopipe"), remote_store=str(remote / "store"), python="python3", runner=fake)
-    b.ready = True                                                             # skip installing packages on the 'pod'
+    from bt import train as TR
+    b.ready = " ".join(f"{k}=={v}" for k, v in sorted(TR.lib_versions().items()) if v) + " jsonschema"   # skip installing packages on the 'pod'
     r = PJ.Runner(st, pl.datas, [b], log=lambda m: None)
     import sys
     b.python = sys.executable
@@ -76,7 +79,8 @@ def test_dispatch_uses_both_backends_and_falls_back_to_the_vps(cfg, tmp_path):
     pl, s = _spec(cfg, ml_strat(params={"alpha": 7.0}))
     st = Store(cfg["store"])
     b = PJ.SSH(st, host="pod", port=22, remote_repo=str(tmp_path / "r" / "a"), remote_store=str(tmp_path / "r" / "s"), runner=FakeRemote(fail=True))
-    b.ready = True
+    from bt import train as TR
+    b.ready = " ".join(f"{k}=={v}" for k, v in sorted(TR.lib_versions().items()) if v) + " jsonschema"
     r = PJ.Runner(st, pl.datas, [PJ.Local(st), b], log=lambda m: None)
     s2 = pl.ml_fill(ml_strat(params={"alpha": 9.0}))
     out = r.ensure([(s, "g", pl.refit), (s2, "g", pl.refit)])
