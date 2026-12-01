@@ -9,3 +9,6 @@ Requires-Dist: pyarrow>=16
 Requires-Dist: jsonschema>=4.20
 Provides-Extra: dev
 Requires-Dist: pytest>=8; extra == "dev"
+Provides-Extra: models
+Requires-Dist: lightgbm>=4.3; extra == "models"
+Requires-Dist: scikit-learn>=1.4; extra == "models"

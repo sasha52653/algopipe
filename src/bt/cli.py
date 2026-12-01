@@ -99,8 +99,9 @@ def cmd_run(a) -> dict:
         raise
     out = {k: res[k] for k in ("run_id", "run_dir", "family", "trials", "dev", "metrics", "alarms", "window", "engine")}
     if a.report:
-        from .report import render
+        from .report import render, render_chart
         out["report"] = render(res["run_dir"])["report"]
+        out["chart"] = render_chart(res["run_dir"], _store(a)).get("chart")      # single-instrument runs: price with the trades
     return out
 
 
@@ -108,7 +109,18 @@ def cmd_report(a) -> dict:
     from .report import render, render_validation
     d = os.path.join(_runs(a), a.run_id)
     kind = json.load(open(os.path.join(d, "manifest.json"))).get("kind")
-    return render_validation(d) if kind == "validate" else render(d)
+    if kind == "validate":
+        return render_validation(d)
+    out = render(d)
+    if os.environ.get("BT_STORE") or getattr(a, "store", None):       # price-and-trades chart for single-instrument runs
+        from .report import render_chart
+        ch = render_chart(d, _store(a), os.path.join(_runs(a), a.baseline) if a.baseline else None,
+                          [int(x) for x in a.avg.split(",")] if a.avg else None)
+        out["chart"] = ch.get("chart")
+        out["files"] = sorted(set(out.get("files", [])) | set(ch.get("files", [])))
+        if not ch.get("chart"):
+            out["chart_note"] = ch.get("reason")
+    return out
 
 
 def campaign_summary(reg, campaign: str) -> dict:
@@ -238,6 +250,8 @@ def main(argv=None) -> int:
     r.add_argument("--engine", choices=["auto", "vector", "event"], default="auto",
                    help="auto: the event engine when a stop, vol_target or kill_switch rule, maker fills or margin need it")
     rp = sub.add_parser("report"); rp.add_argument("run_id"); rp.add_argument("--runs", default=None)
+    rp.add_argument("--baseline", default=None, help="run id of a comparison run over the same bars (for example buy and hold), drawn on the chart")
+    rp.add_argument("--avg", default=None, help="moving-average lengths in bars to draw on the chart, e.g. 120,600 (default: those in the strategy's rule)")
     rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials", "import-trials", "campaign"]); rg.add_argument("run_id", nargs="?")
     rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20); rg.add_argument("--campaign")
     rg.add_argument("--count", type=int); rg.add_argument("--strategy"); rg.add_argument("--note")

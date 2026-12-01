@@ -234,3 +234,23 @@ def test_report_renders_for_both_engines(gstore, sid, tmp_path):
         page = open(render(r["run_dir"])["report"]).read()
         assert "<svg" in page and ("Event engine" in page) == (r["engine"]["engine"] == "event")
         assert os.path.exists(os.path.join(r["run_dir"], "ledger", "events.parquet")) == (r["engine"]["engine"] == "event")
+
+
+def test_price_and_trades_chart_for_a_single_instrument_run(gstore, tmp_path):
+    from bt.report import render_chart, _trips
+    one = {"schema": "strategy/1", "name": "ETH above its 5-day average", "bar": "4h", "universe": {"venue": "hyperliquid", "kind": "perp", "include": ["hl:perp:ETH"]},
+           "signal": {"type": "none"}, "portfolio": {"type": "basket", "side": "long", "gross": 1.0, "hold_bars": 1, "when": "field('close') > mean(field('close'), 30)"}}
+    runs = str(tmp_path / "runs")
+    r = api.run(one, MG.DATA, MG.EXEC["research"], gstore, "2026-03-17 00:00", None, runs=runs)
+    out = render_chart(r["run_dir"], gstore)
+    page = open(out["chart"]).read()
+    assert out["instrument"] == "hl:perp:ETH" and '"bars":30' in page and "__DATA__" not in page and out["trades"] > 3
+    tr = pd.read_csv(os.path.join(r["run_dir"], "report", "trades.csv")); bars = pd.read_csv(os.path.join(r["run_dir"], "report", "bars.csv"))
+    assert len(tr) == out["trades"] and (tr["side"] == "long").all()
+    inpos = bars["position"] > 0                                   # the position follows the rule decided one bar earlier
+    assert (inpos.iloc[1:].to_numpy() == (bars["price"] > bars["avg_30"]).iloc[:-1].to_numpy()).mean() > 0.99
+    many = api.run(MG.strategies(SC.put(gstore, MG.reversal_scores(gstore)))["top"][0], MG.DATA, MG.EXEC["research"], gstore, "2026-03-17 00:00", None, runs=runs)
+    assert render_chart(many["run_dir"], gstore)["chart"] is None
+    f = pd.DataFrame({"time": [1, 2, 3, 4], "qty": [1.0, -1.0, -2.0, 2.0], "price": [100.0, 110.0, 100.0, 90.0]})
+    trips, still = _trips(f)
+    assert [round(x[4], 6) for x in trips] == [10.0, 10.0] and [x[5] for x in trips] == [1.0, -1.0] and still is None

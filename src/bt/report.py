@@ -223,3 +223,89 @@ def render_validation(run_dir: str) -> dict:
     with open(p, "w") as f:
         f.write(page)
     return {"report": p}
+
+
+# ------------------------------------------------------------------------------------------------ price and trades chart
+def _trips(fills: pd.DataFrame) -> tuple[list, list | None]:
+    """Round trips of one instrument from its fills: a trip opens when the position leaves zero and closes when it
+    returns to zero (or changes side). Rows: [t_open, price_open, t_close, price_close, price move % in the trip's
+    direction, side]. Also returns the still-open entry, if any."""
+    pos, ent, out = 0.0, None, []
+    for t, q, px in zip(fills["time"], fills["qty"], fills["price"]):
+        new = pos + q
+        if abs(new) < 1e-9:
+            new = 0.0
+        if ent is not None and (new == 0.0 or new * pos < 0):
+            side = 1.0 if pos > 0 else -1.0
+            out.append([int(t), float(ent[1]), int(t), float(px), side * (px / ent[1] - 1) * 100, side]); out[-1][0] = int(ent[0]); ent = None
+        if ent is None and new != 0.0:
+            ent = (int(t), float(px))
+        pos = new
+    return out, (list(ent) if ent else None)
+
+
+def render_chart(run_dir: str, store, baseline_dir: str | None = None, avg_bars: list | None = None) -> dict:
+    """For a run that traded one instrument: report/chart.html (price, moving averages named in the strategy's rule,
+    every trade, cumulative P&L; one self-contained file, no network needed for the data), trades.csv (round trips),
+    fills.csv and bars.csv (per bar: price, position, P&L). baseline_dir: another run over the same bars to draw as the
+    comparison line. avg_bars: moving-average lengths to draw; default: every mean(field('close'), N) in the strategy."""
+    import re, socket
+    from .data import panel as P
+    man = json.load(open(os.path.join(run_dir, "manifest.json"))); res = json.load(open(os.path.join(run_dir, "result.json")))
+    led = {k: pq.read_table(os.path.join(run_dir, "ledger", f"{k}.parquet")).to_pandas() for k in ("bars", "fills", "positions")}
+    traded = sorted(set(led["fills"]["instrument"]) | set(led["positions"]["instrument"]))
+    if len(traded) != 1:
+        return {"chart": None, "reason": f"the run traded {len(traded)} instruments; the price-and-trades chart is for single-instrument runs"}
+    ins = traded[0]; s = man["inputs"]["strategy"]; ds = man["inputs"]["data"]
+    pn = P.build(store, ds); close = pn["close"][:, list(pn.instruments).index(ins)]
+    b = led["bars"]; b = b[b["phase"] == "measure"].reset_index(drop=True)
+    bar_ns = int(pn.times[1] - pn.times[0]); bpd = 86400 * 10**9 // bar_ns
+    allf = led["fills"]; allf = allf[allf["qty"].abs() > 1e-9]
+    trips, still = _trips(allf)                               # from the first fill of the run, so a position carried into the window keeps its side
+    trips = [r for r in trips if r[2] >= b["time"].iloc[0] - bar_ns]
+    f = allf[allf["time"] >= b["time"].iloc[0] - bar_ns].reset_index(drop=True)
+    ix = np.searchsorted(pn.times, b["time"].to_numpy())
+    pos = led["positions"]; held = pd.Series(pos["weight"].to_numpy(), index=pos["time"].to_numpy()).reindex(b["time"].to_numpy()).fillna(0.0).to_numpy()
+    rule = " ".join(x for x in (s["signal"].get("expr"), s["portfolio"].get("when")) if x)
+    if avg_bars is None:
+        avg_bars = sorted({int(n) for n in re.findall(r"mean\(\s*field\(\s*'close'\s*\)\s*,\s*(\d+)", rule)})
+    span = lambda n: f"{n // bpd}-day" if n % bpd == 0 else f"{n}-bar"
+    avgs = [{"bars": n, "label": f"{span(n)} average", "short": span(n),
+             "v": [None if not np.isfinite(v) else float(f"{v:.6g}") for v in pd.Series(close).rolling(n).mean().to_numpy()[ix]]} for n in sorted(avg_bars)]
+    keys = ("net", "sharpe", "maxdd", "cost", "funding", "gross", "gross_exposure", "worst_day", "years")
+    hold = hm = base_id = base_label = None
+    if baseline_dir:
+        bm = json.load(open(os.path.join(baseline_dir, "manifest.json"))); br = json.load(open(os.path.join(baseline_dir, "result.json")))
+        hb = pq.read_table(os.path.join(baseline_dir, "ledger", "bars.parquet")).to_pandas(); hb = hb[hb["phase"] == "measure"]
+        if list(hb["time"]) != list(b["time"]):
+            raise ValueError("the baseline run covers different bars; run it with the same data spec, --from and --to")
+        hold = np.round(np.cumsum(hb["net"].to_numpy()) * 100, 2).tolist(); hm = {k: round(float(br["metrics"][k]), 2) for k in keys}
+        base_id = br["run_id"]; base_label = (bm["inputs"]["strategy"].get("name") or "Baseline").split(":")[0].replace(ins.split(":")[-1].replace("USDT", ""), "").strip().capitalize() or "Baseline"
+    sec = lambda t: int(t // 10**9); day = lambda t: str(np.datetime64(int(t), "ns"))[:10]
+    name = s.get("name") or "Backtest"; sym = ins.split(":")[-1]
+    data = {"title": name.split(":")[0], "subtitle": f"{name}. {ins}, {pn.bar} bars, {day(b['time'].iloc[0])} to {day(b['time'].iloc[-1])}, "
+            f"{man['inputs']['execution'].get('name', 'execution')} costs, actual funding.", "rule": rule or None,
+            "instrument": sym[:-4] if sym.endswith("USDT") else sym, "quote": "USD", "run_id": res["run_id"], "baseline_run_id": base_id, "base_label": base_label,
+            "host": socket.gethostname(), "commit": man["code"]["commit"], "dev": bool(res.get("dev")), "snapshot": man["snapshot"]["id"],
+            "t": [sec(t) for t in b["time"]], "price": [float(f"{v:.6g}") for v in close[ix]], "avgs": avgs,
+            "pnl": np.round(np.cumsum(b["net"].to_numpy()) * 100, 2).tolist(), "hold": hold, "pos": np.round(held, 4).tolist(),
+            "fills": [[sec(t), float(f"{px:.6g}"), 1 if q > 0 else -1] for t, q, px in zip(f["time"], f["qty"], f["price"])],
+            "trips": [[sec(r[0]), float(f"{r[1]:.6g}"), sec(r[2]), float(f"{r[3]:.6g}"), round(r[4], 2)] for r in trips],
+            "open": [sec(still[0]), still[1]] if still else None,
+            "metrics": {"trend": {k: round(float(res["metrics"][k]), 2) for k in keys}, "hold": hm}}
+    out = os.path.join(run_dir, "report"); os.makedirs(out, exist_ok=True)
+    tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "chart.html")).read()
+    page = tpl.replace("__TITLE__", html.escape(data["title"])).replace("__DATA__", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
+    with open(os.path.join(out, "chart.html"), "w") as fh:
+        fh.write(page)
+    ts = lambda t: pd.to_datetime(t, unit="ns").strftime("%Y-%m-%d %H:%M")
+    tsv = lambda v: pd.to_datetime(v.to_numpy(), unit="ns").strftime("%Y-%m-%d %H:%M")
+    pd.DataFrame([{"opened": ts(r[0]), "price_open": r[1], "closed": ts(r[2]), "price_close": r[3], "side": "long" if r[5] > 0 else "short",
+                   "days_held": round((r[2] - r[0]) / 86400e9, 2), "price_move_pct": round(r[4], 3)} for r in trips]).to_csv(os.path.join(out, "trades.csv"), index=False)
+    f.assign(time=tsv(f["time"])).to_csv(os.path.join(out, "fills.csv"), index=False)
+    bars = pd.DataFrame({"time": tsv(b["time"]), "price": close[ix], "position": held, "net": b["net"], "gross": b["gross"], "fees": b["fees"], "slippage": b["slippage"],
+                         "funding": b["funding"], "cum_net_pct": np.cumsum(b["net"].to_numpy()) * 100})
+    for a_ in avgs:
+        bars[f"avg_{a_['bars']}"] = a_["v"]
+    bars.to_csv(os.path.join(out, "bars.csv"), index=False)
+    return {"chart": os.path.join(out, "chart.html"), "files": ["chart.html", "trades.csv", "fills.csv", "bars.csv"], "trades": len(trips), "instrument": ins}

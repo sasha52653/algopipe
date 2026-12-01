@@ -21,6 +21,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "bt.schemas" = ["*.json"]
+"bt.templates" = ["*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

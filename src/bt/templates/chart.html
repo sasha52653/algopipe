@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+html,body{margin:0}[hidden]{display:none!important}
+/* layout: one working column; summary figures, then a single chart with two stacked panels on one time axis, then the trade list */
+:root{
+  --page:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666; --rule:#e4e4e2; --grid:#eeeeec;
+  --strategy:#257de0; --hold:#f47230; --price:#3c3c3c; --avg:#8a8a8a; --inpos:rgba(37,125,224,.10);
+  --buy:#008a17; --sell:#dc3c3d; --pos-ink:#006c10; --neg-ink:#b42a2b; --fast:#6a4ce2;
+  --display:"Space Grotesk","Inter",system-ui,sans-serif; --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --rule:#2e2e2e; --grid:#262626;
+  --strategy:#338ced; --hold:#e76624; --price:#d6d6d6; --avg:#8c8c8c; --inpos:rgba(51,140,237,.16);
+  --buy:#0aac23; --sell:#eb6263; --pos-ink:#3fc457; --neg-ink:#f08586; --fast:#9887ef; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --rule:#2e2e2e; --grid:#262626;
+  --strategy:#338ced; --hold:#e76624; --price:#d6d6d6; --avg:#8c8c8c; --inpos:rgba(51,140,237,.16);
+  --buy:#0aac23; --sell:#eb6263; --pos-ink:#3fc457; --neg-ink:#f08586; --fast:#9887ef; color-scheme:dark }
+body{background:var(--page);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-block:28px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:22px}
+h1{font-family:var(--display);font-weight:600;font-size:26px;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h2{font-family:var(--display);font-weight:600;font-size:16px;margin:0}
+.lede{color:var(--ink2);max-width:70ch;margin:6px 0 0}
+.rule{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.stat{background:var(--surface);padding:12px 14px;min-width:0}
+.stat .k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+.stat .v{font-family:var(--display);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.25}
+.stat .c{font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:14px;min-width:0}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:8px}
+.ranges{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}
+.ranges button{font:500 12px var(--body);color:var(--ink2);background:transparent;border:1px solid var(--rule);border-radius:6px;padding:4px 9px;cursor:pointer}
+.ranges button:hover{color:var(--ink)} .ranges button[aria-pressed="true"]{color:var(--surface);background:var(--ink);border-color:var(--ink)}
+.ranges button:focus-visible,tbody tr:focus-visible{outline:2px solid var(--strategy);outline-offset:1px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2)}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sw{display:inline-block;width:14px;height:0;border-top:2px solid var(--c)} .sw.dash{border-top-style:dashed} .sw.box{height:10px;border:0;background:var(--c);border-radius:2px}
+.tri{width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent} .tri.up{border-bottom:8px solid var(--buy)} .tri.dn{border-top:8px solid var(--sell)}
+.plot{position:relative;height:min(68vh,600px);min-height:420px;touch-action:pan-y}
+canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.14);min-width:178px;z-index:2}
+.tip b{display:block;font-weight:600;margin-bottom:3px} .tip div{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums} .tip div span:first-child{color:var(--ink2)}
+.hint{font-size:12px;color:var(--ink2);margin-top:8px}
+.tablewrap{max-height:420px;overflow:auto;border:1px solid var(--rule);border-radius:8px;margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--rule)}
+th{position:sticky;top:0;background:var(--surface);font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);font-weight:500}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2),th:nth-child(4),td:nth-child(4){text-align:left}
+tbody tr{cursor:pointer} tbody tr:hover{background:var(--grid)}
+.pos{color:var(--pos-ink)} .neg{color:var(--neg-ink)}
+.notes{color:var(--ink2);max-width:75ch;margin:0;padding-left:18px} .notes li{margin:3px 0}
+</style>
+</head><body>
+
+<div class="wrap">
+  <header>
+    <h1 id="h1"></h1>
+    <p class="lede" id="lede"></p>
+  </header>
+
+  <section class="stats" id="stats" aria-label="Summary"></section>
+
+  <section class="card">
+    <div class="bar">
+      <h2>Price, trades and P&amp;L</h2>
+      <div class="ranges" id="ranges" role="group" aria-label="Time range"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="plot" id="plot"><canvas id="cv" aria-label="Price with the trades, and cumulative P&L"></canvas><div class="tip" id="tip" hidden></div></div>
+    <p class="hint">Drag across the chart to zoom, scroll to zoom in and out, double-click to reset. Click a trade below to jump to it.</p>
+  </section>
+
+  <section class="card">
+    <h2 id="tt">All trades</h2>
+    <div class="tablewrap"><table><thead><tr><th>#</th><th>Bought</th><th>Price</th><th>Sold</th><th>Price</th><th>Days held</th><th>Return</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+
+  <ul class="notes">
+    <li>P&amp;L is in percent of starting capital, added up bar by bar and not compounded, so a comparison line is the sum of bar returns, not the price multiple.</li>
+    <li>Trades fill at the close of the bar that gives the signal. Returns in the table are price moves only; the P&amp;L line also carries fees and funding.</li>
+    <li id="prov"></li>
+  </ul>
+</div>
+
+<script>
+(async function(){
+const D = __DATA__;
+const N = D.t.length, DAY = 86400;
+const $ = id => document.getElementById(id);
+const fmtD = s => new Date(s*1000).toISOString().slice(0,10);
+const fmtDT = s => new Date(s*1000).toISOString().slice(0,16).replace('T',' ');
+const fmtP = p => p >= 1000 ? Math.round(p).toLocaleString('en-US') : p >= 10 ? p.toFixed(2) : p.toPrecision(4);
+const sgn = (x,d=1) => (x>0?'+':'') + x.toFixed(d);
+const idxOf = s => { let lo=0, hi=N-1; while(lo<hi){ const m=(lo+hi)>>1; if(D.t[m]<s) lo=m+1; else hi=m; } return lo; };
+
+const A = D.avgs || [], HAS = !!D.hold, two = A.length === 2;
+const aStyle = k => (A.length > 1 && k === 0) ? ['fast', []] : ['avg', [6,4]];            /* the fastest average solid, the others dashed */
+$('h1').textContent = D.title; $('lede').textContent = D.subtitle + ' ';
+if (D.rule) { const r = document.createElement('span'); r.className = 'rule'; r.style.whiteSpace = 'normal'; r.textContent = D.rule; $('lede').append('Rule in the strategy file: ', r); }
+$('legend').innerHTML = `<span><i class="sw" style="--c:var(--price)"></i>${D.instrument} price (log)</span>` +
+  A.map((a,k)=>`<span><i class="sw${aStyle(k)[1].length?' dash':''}" style="--c:var(--${aStyle(k)[0]})"></i>${a.label}</span>`).join('') +
+  `<span><i class="tri up"></i>Buy</span><span><i class="tri dn"></i>Sell</span><span><i class="sw box" style="--c:var(--inpos)"></i>In position</span><span><i class="sw" style="--c:var(--strategy)"></i>Strategy P&amp;L</span>` +
+  (HAS ? `<span><i class="sw" style="--c:var(--hold)"></i>${D.base_label} P&amp;L</span>` : '');
+/* ---------- summary ---------- */
+const m = D.metrics.trend, h = D.metrics.hold, wins = D.trips.filter(r=>r[4]>0).length, bl = D.base_label ? D.base_label.toLowerCase() : '';
+const stat = (k,v,c) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="c">${c}</div></div>`;
+$('stats').innerHTML =
+  stat('Net return', sgn(m.net)+'% / yr', h ? bl+' '+sgn(h.net)+'%' : 'after fees and funding') +
+  stat('Sharpe', m.sharpe.toFixed(2), h ? bl+' '+h.sharpe.toFixed(2) : '&nbsp;') +
+  stat('Worst drawdown', '−'+m.maxdd.toFixed(0)+'%', h ? bl+' −'+h.maxdd.toFixed(0)+'%' : 'of starting capital') +
+  stat('Average exposure', Math.round(m.gross_exposure*100)+'%', 'fees '+m.cost.toFixed(1)+'%, funding '+m.funding.toFixed(1)+'% / yr') +
+  stat('Trades', D.trips.length + (D.open ? ' + 1 open' : ''), D.trips.length ? wins+' winners ('+Math.round(100*wins/D.trips.length)+'%)' : '&nbsp;');
+$('prov').textContent = 'Run ' + D.run_id + ' on ' + D.host + ', code ' + String(D.commit).slice(0,7) + (D.dev ? ' (uncommitted changes)' : '') + ', snapshot ' + D.snapshot + (D.baseline_run_id ? '; ' + bl + ' is run ' + D.baseline_run_id : '') + '.';
+/* ---------- trades table ---------- */
+$('tt').textContent = 'All '+D.trips.length+' trades';
+$('rows').innerHTML = D.trips.map((r,i)=>`<tr tabindex="0" data-i="${i}"><td>${i+1}</td><td>${fmtDT(r[0])}</td><td>${fmtP(r[1])}</td><td>${fmtDT(r[2])}</td><td>${fmtP(r[3])}</td><td>${((r[2]-r[0])/DAY).toFixed(1)}</td><td class="${r[4]>0?'pos':'neg'}">${sgn(r[4],2)}%</td></tr>`).join('');
+document.querySelectorAll('thead th')[1].textContent = 'Opened'; document.querySelectorAll('thead th')[3].textContent = 'Closed';
+const jump = e => { const tr = e.target.closest('tr'); if(!tr) return; const r = D.trips[+tr.dataset.i], a = idxOf(r[0]), b = idxOf(r[2]), pad = Math.max(40, (b-a)*1.5|0);
+  setView(a-pad, b+pad); $('plot').scrollIntoView({behavior:'smooth', block:'center'}); };
+$('rows').addEventListener('click', jump); $('rows').addEventListener('keydown', e => { if(e.key==='Enter') jump(e); });
+
+/* ---------- chart ---------- */
+const cv = $('cv'), ctx = cv.getContext('2d'), plot = $('plot'), tip = $('tip');
+let v0 = 0, v1 = N-1, hover = -1, drag = null, W = 0, H = 0, C = {};
+const PADL = 8, PADR = 58, TOP = 8, AXH = 22, GAP = 14;
+const geom = () => { const ph = H - TOP - AXH - GAP; const h1 = Math.round(ph*0.62); return {x0:PADL, x1:W-PADR, p0:TOP, p1:TOP+h1, q0:TOP+h1+GAP, q1:H-AXH}; };
+const X = (i,g) => g.x0 + (i - v0) / Math.max(1, v1 - v0) * (g.x1 - g.x0);
+const colors = () => { const s = getComputedStyle(document.documentElement); const o = {}; for (const k of ['surface','ink','ink2','rule','grid','strategy','hold','price','avg','fast','inpos','buy','sell']) o[k] = s.getPropertyValue('--'+k).trim(); return o; };
+function setView(a,b){ a = Math.max(0, Math.round(a)); b = Math.min(N-1, Math.round(b)); if (b - a < 12) { const c = (a+b)>>1; a = Math.max(0,c-6); b = Math.min(N-1,a+12); } v0 = a; v1 = b; markRange(); draw(); }
+function resize(){ const r = plot.getBoundingClientRect(), d = window.devicePixelRatio||1; W = r.width; H = r.height; cv.width = Math.round(W*d); cv.height = Math.round(H*d); ctx.setTransform(d,0,0,d,0,0); draw(); }
+function niceLin(lo,hi,n){ const raw=(hi-lo)/n, p=Math.pow(10,Math.floor(Math.log10(raw))), f=raw/p, st=(f<1.5?1:f<3.5?2:f<7.5?5:10)*p, out=[]; for(let x=Math.ceil(lo/st)*st; x<=hi+1e-9; x+=st) out.push(Math.round(x/st)*st); return out; }
+function logTicks(lo,hi){ const out=[]; for(let e=Math.floor(Math.log10(lo)); e<=Math.ceil(Math.log10(hi)); e++) for(const k of [1,1.5,2,3,5,7]) { const x=k*Math.pow(10,e); if(x>=lo && x<=hi) out.push(x); }
+  if (out.length > 7) return out.filter((_,i)=> i % Math.ceil(out.length/6) === 0); if (out.length < 3) return niceLin(lo,hi,4); return out; }
+function timeTicks(g){ const span=(D.t[v1]-D.t[v0])/DAY, out=[]; const a=new Date(D.t[v0]*1000), b=D.t[v1];
+  let stepM = span>1500?12:span>700?6:span>300?3:span>100?1:0;
+  if (stepM){ let d=new Date(Date.UTC(a.getUTCFullYear(), Math.ceil((a.getUTCMonth()+ (a.getUTCDate()>1||a.getUTCHours()>0?1:0))/stepM)*stepM, 1));
+    while(d.getTime()/1000<=b){ out.push([idxOf(d.getTime()/1000), stepM>=12? String(d.getUTCFullYear()) : d.toLocaleString('en-US',{month:'short',timeZone:'UTC'})+(d.getUTCMonth()===0?' '+d.getUTCFullYear():'')]); d=new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth()+stepM, 1)); } }
+  else { const stepD = span>40?14:span>14?5:span>5?2:1; let s=Math.ceil(D.t[v0]/(stepD*DAY))*stepD*DAY; for(; s<=b; s+=stepD*DAY){ const d=new Date(s*1000); out.push([idxOf(s), d.toLocaleString('en-US',{month:'short',day:'numeric',timeZone:'UTC'})]); } }
+  return out; }
+function line(arr, y, g, color, w, dash){ ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=w; ctx.setLineDash(dash||[]); ctx.lineJoin='round';
+  const step = Math.max(1, Math.floor((v1-v0)/((g.x1-g.x0)*2))); let pen=false;
+  for(let i=v0;i<=v1;i+=step){ const val=arr[i]; if(val==null){pen=false;continue;} const x=X(i,g), yy=y(val); if(pen) ctx.lineTo(x,yy); else {ctx.moveTo(x,yy); pen=true;} }
+  if ((v1-v0)%step) { const val=arr[v1]; if(val!=null && pen) ctx.lineTo(X(v1,g), y(val)); }
+  ctx.stroke(); ctx.setLineDash([]); }
+function draw(){
+  if(!W) return; C = colors(); const g = geom(); ctx.clearRect(0,0,W,H); ctx.font = '11px Inter, system-ui, sans-serif'; ctx.textBaseline='middle';
+  /* ranges */
+  let lo=Infinity, hi=-Infinity, plo=Infinity, phi=-Infinity;
+  for(let i=v0;i<=v1;i++){ const p=D.price[i]; if(p<lo)lo=p; if(p>hi)hi=p; for(const s of A){ const a=s.v[i]; if(a!=null){ if(a<lo)lo=a; if(a>hi)hi=a; } } }
+  const base0 = v0>0 ? D.pnl[v0-1] : 0, baseH = HAS && v0>0 ? D.hold[v0-1] : 0;   /* P&L restarts at zero at the left edge of the view */
+  const zoomed = v0>0; const P = i => D.pnl[i]-base0, Q = i => HAS ? D.hold[i]-baseH : P(i);
+  for(let i=v0;i<=v1;i++){ const a=P(i), b=Q(i); plo=Math.min(plo,a,b); phi=Math.max(phi,a,b); }
+  plo=Math.min(plo,0); phi=Math.max(phi,0);
+  const lpad=(Math.log(hi)-Math.log(lo))*0.06||0.01; const l0=Math.log(lo)-lpad, l1=Math.log(hi)+lpad;
+  const yP = p => g.p1 - (Math.log(p)-l0)/(l1-l0)*(g.p1-g.p0);
+  const ppad=(phi-plo)*0.08||1; plo-=ppad; phi+=ppad; const yQ = x => g.q1 - (x-plo)/(phi-plo)*(g.q1-g.q0);
+  /* in-position shading, both panels */
+  ctx.fillStyle=C.inpos; let s=-1;
+  for(let i=v0;i<=v1+1;i++){ const on = i<=v1 && D.pos[i]!==0; if(on && s<0) s=i; if(!on && s>=0){ const xa=X(Math.max(s-1,v0),g), xb=X(i-1,g); ctx.fillRect(xa,g.p0,Math.max(1,xb-xa),g.p1-g.p0); ctx.fillRect(xa,g.q0,Math.max(1,xb-xa),g.q1-g.q0); s=-1; } }
+  /* grid + axes */
+  ctx.strokeStyle=C.grid; ctx.lineWidth=1; ctx.fillStyle=C.ink2; ctx.textAlign='left';
+  for(const p of logTicks(Math.exp(l0),Math.exp(l1))){ const y=Math.round(yP(p))+.5; ctx.beginPath(); ctx.moveTo(g.x0,y); ctx.lineTo(g.x1,y); ctx.stroke(); ctx.fillText(p>=1000?(p/1000)+'k':String(p), g.x1+6, y); }
+  for(const q of niceLin(plo,phi,4)){ const y=Math.round(yQ(q))+.5; ctx.beginPath(); ctx.moveTo(g.x0,y); ctx.lineTo(g.x1,y); ctx.stroke(); ctx.fillText(sgn(q,0)+'%', g.x1+6, y); }
+  ctx.textAlign='center'; ctx.textBaseline='top';
+  for(const [i,lab] of timeTicks(g)){ const x=Math.round(X(i,g))+.5; if(x<g.x0+14||x>g.x1-14) continue; ctx.strokeStyle=C.grid; ctx.beginPath(); ctx.moveTo(x,g.p0); ctx.lineTo(x,g.p1); ctx.moveTo(x,g.q0); ctx.lineTo(x,g.q1); ctx.stroke(); ctx.fillText(lab,x,g.q1+6); }
+  ctx.textBaseline='middle'; ctx.strokeStyle=C.rule; ctx.strokeRect(g.x0+.5,g.p0+.5,g.x1-g.x0,g.p1-g.p0); ctx.strokeRect(g.x0+.5,g.q0+.5,g.x1-g.x0,g.q1-g.q0);
+  const y0=Math.round(yQ(0))+.5; ctx.strokeStyle=C.ink2; ctx.beginPath(); ctx.moveTo(g.x0,y0); ctx.lineTo(g.x1,y0); ctx.stroke();
+  ctx.fillStyle=C.ink2; ctx.textAlign='left'; ctx.fillText(D.instrument+', '+D.quote, g.x0+8, g.p0+12); ctx.fillText(zoomed?'P&L since the left edge, % of capital':'Cumulative P&L, % of capital', g.x0+8, g.q0+12);
+  /* series */
+  ctx.save(); ctx.beginPath(); ctx.rect(g.x0,g.p0,g.x1-g.x0,g.p1-g.p0); ctx.clip();
+  line(D.price, yP, g, C.price, 1.25); A.forEach((a,k)=> line(a.v, yP, g, C[aStyle(k)[0]], 1.75, aStyle(k)[1]));
+  const span=v1-v0, sz = span>6000?6:span>2000?7:8.5, off = sz+5;
+  for(const f of D.fills){ const i=idxOf(f[0]); if(i<v0||i>v1) continue; const x=X(i,g), y=yP(f[1]); ctx.beginPath();
+    if(f[2]>0){ ctx.moveTo(x,y+off-sz); ctx.lineTo(x-sz*.75,y+off+sz*.5); ctx.lineTo(x+sz*.75,y+off+sz*.5); ctx.fillStyle=C.buy; }
+    else { ctx.moveTo(x,y-off+sz); ctx.lineTo(x-sz*.75,y-off-sz*.5); ctx.lineTo(x+sz*.75,y-off-sz*.5); ctx.fillStyle=C.sell; }
+    ctx.closePath(); ctx.fill(); ctx.strokeStyle=C.surface; ctx.lineWidth=1; ctx.stroke(); }
+  ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(g.x0,g.q0,g.x1-g.x0,g.q1-g.q0); ctx.clip();
+  const pv = new Array(N), hv = new Array(N); for(let i=v0;i<=v1;i++){ pv[i]=P(i); hv[i]=Q(i); }
+  if(HAS) line(hv, yQ, g, C.hold, 2); line(pv, yQ, g, C.strategy, 2); ctx.restore();
+  /* end labels */
+  ctx.textAlign='right'; ctx.font='600 11px Inter, system-ui, sans-serif';
+  const ya=yQ(pv[v1]), yb=yQ(hv[v1]);
+  const lab = (t,y) => { ctx.lineJoin='round'; ctx.strokeStyle=C.surface; ctx.lineWidth=4; ctx.strokeText(t, g.x1-6, y); ctx.fillStyle=C.ink; ctx.fillText(t, g.x1-6, y); };
+  const up = ya<=yb ? -1 : 1;                                   /* the higher line's label goes above it, the lower one's below */
+  lab('Strategy '+sgn(pv[v1],0)+'%', Math.min(g.q1-8,Math.max(g.q0+24, ya+up*12)));
+  if(HAS) lab(D.base_label+' '+sgn(hv[v1],0)+'%', Math.min(g.q1-8,Math.max(g.q0+24, yb-up*12)));
+  /* drag selection + crosshair */
+  if(drag){ ctx.fillStyle=C.inpos; ctx.strokeStyle=C.strategy; const xa=Math.min(drag.a,drag.b), xb=Math.max(drag.a,drag.b); ctx.fillRect(xa,g.p0,xb-xa,g.q1-g.p0); ctx.strokeRect(xa+.5,g.p0+.5,xb-xa,g.q1-g.p0); }
+  else if(hover>=v0 && hover<=v1){ const x=Math.round(X(hover,g))+.5; ctx.strokeStyle=C.ink2; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(x,g.p0); ctx.lineTo(x,g.q1); ctx.stroke();
+    const dot=(y,c)=>{ ctx.beginPath(); ctx.arc(x,y,4,0,7); ctx.fillStyle=c; ctx.fill(); ctx.strokeStyle=C.surface; ctx.lineWidth=2; ctx.stroke(); };
+    dot(yP(D.price[hover]),C.price); if(HAS) dot(yQ(hv[hover]),C.hold); dot(yQ(pv[hover]),C.strategy);
+    const f = D.fills.find(f=>idxOf(f[0])===hover);
+    tip.innerHTML = `<b>${fmtDT(D.t[hover])} UTC</b><div><span>Price</span><span>${fmtP(D.price[hover])}</span></div>`+A.map(a=>`<div><span>${a.label}</span><span>${a.v[hover]==null?'–':fmtP(a.v[hover])}</span></div>`).join('')+(two?`<div><span>${A[0].short} above ${A[1].short}</span><span>${A[0].v[hover]==null||A[1].v[hover]==null?'–':(A[0].v[hover]>A[1].v[hover]?'yes':'no')}</span></div>`:'')+`<div><span>Position</span><span>${D.pos[hover]>0?'long':D.pos[hover]<0?'short':'flat'}</span></div>`+
+      (f?`<div><span>Trade</span><span>${f[2]>0?'buy':'sell'} at ${fmtP(f[1])}</span></div>`:'')+
+      `<div><span>Strategy</span><span>${sgn(pv[hover])}%</span></div>`+(HAS?`<div><span>${D.base_label}</span><span>${sgn(hv[hover])}%</span></div>`:'');
+    tip.hidden=false; const tw=tip.offsetWidth, th=tip.offsetHeight; tip.style.left = Math.max(4, Math.min(W-tw-4, x+14+tw>g.x1 ? x-tw-14 : x+14))+'px'; tip.style.top = Math.max(4, Math.min(H-th-4, g.p0+10))+'px'; }
+  if(drag || hover<0) tip.hidden=true;
+}
+const toIdx = px => { const g=geom(); return Math.round(v0 + (Math.max(g.x0,Math.min(g.x1,px))-g.x0)/(g.x1-g.x0)*(v1-v0)); };
+const relX = e => e.clientX - cv.getBoundingClientRect().left;
+cv.addEventListener('pointermove', e => { const x=relX(e); if(drag){ drag.b=x; } else hover=toIdx(x); draw(); });
+cv.addEventListener('pointerleave', () => { if(!drag){ hover=-1; draw(); } });
+cv.addEventListener('pointerdown', e => { if(e.pointerType==='mouse' && e.button===0){ drag={a:relX(e),b:relX(e)}; cv.setPointerCapture(e.pointerId); } });
+cv.addEventListener('pointerup', e => { if(!drag) return; const a=toIdx(Math.min(drag.a,drag.b)), b=toIdx(Math.max(drag.a,drag.b)), wide=Math.abs(drag.a-drag.b)>6; drag=null; if(wide) setView(a,b); else draw(); });
+cv.addEventListener('dblclick', () => setView(0,N-1));
+cv.addEventListener('wheel', e => { e.preventDefault(); const c=toIdx(relX(e)), k=e.deltaY>0?1.25:0.8, a=c-(c-v0)*k, b=c+(v1-c)*k; setView(a,b); }, {passive:false});
+
+/* ---------- range buttons ---------- */
+const years = [...new Set(D.t.map(s=>new Date(s*1000).getUTCFullYear()))];
+const R = [['All',0,N-1], ...years.map(y=>[String(y), idxOf(Date.UTC(y,0,1)/1000), Math.min(N-1, idxOf(Date.UTC(y+1,0,1)/1000))]), ['Last 90 days', idxOf(D.t[N-1]-90*DAY), N-1]];
+$('ranges').innerHTML = R.map((r,i)=>`<button type="button" id="rng-${i}" data-i="${i}" aria-pressed="false">${r[0]}</button>`).join('');
+$('ranges').addEventListener('click', e => { const b=e.target.closest('button'); if(b){ const r=R[+b.dataset.i]; setView(r[1],r[2]); } });
+function markRange(){ R.forEach((r,i)=> $('rng-'+i).setAttribute('aria-pressed', String(Math.abs(r[1]-v0)<2 && Math.abs(r[2]-v1)<2))); }
+
+new ResizeObserver(resize).observe(plot);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+new MutationObserver(draw).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+markRange(); resize();
+})();
+</script>
+</body></html>

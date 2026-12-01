@@ -5,3 +5,7 @@ jsonschema>=4.20
 
 [dev]
 pytest>=8
+
+[models]
+lightgbm>=4.3
+scikit-learn>=1.4
