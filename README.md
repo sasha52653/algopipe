@@ -22,6 +22,8 @@ bt run specs/strategies/hl_top5_modelC.json --data specs/hl_4h.json --exec specs
 bt run specs/strategies/hl_top5_stop_modelC.json --data specs/hl_4h.json --exec specs/exec/maker.json \
        --from "2025-03-12 04:00"                      # a stop rule or maker fills: routed to the event engine (--engine to force)
 bt report <run_id>                                    # runs/<run_id>/report/report.html (+ daily.csv, monthly.csv)
+bt report <run_id> --baseline <run_id>                # single-instrument runs also get chart.html (price, averages in the
+                                                      # rule, every trade, P&L vs the baseline run), trades.csv, fills.csv, bars.csv
 bt registry list | show <run_id> | trials <family>
 bt model import seed0.txt seed1.txt --features portable64 --trained-through "2026-11-22 08:00"   # -> model_id
 
