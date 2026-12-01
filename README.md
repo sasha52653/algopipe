@@ -121,8 +121,11 @@ PYTHONPATH=src python3 -m pilot report ~/algopipe-runs/pilots/pilot-1 ~/algopipe
   Every strategy run on the development window is a recorded trial of the campaign. One that passes the gate
   (`net > 0 and sharpe >= 1` on development) goes to `bt validate` with the frozen scheme (development as the search
   window, robustness: one bar late and doubled costs, deflated Sharpe at no fewer than the planned number of
-  proposals); only the first strategy of each family goes. Pass rule: positive net and Sharpe >= 1 on both
-  confirmation windows, positive net with one bar of delay and with doubled costs, DSR >= 0.95.
+  proposals). Only the first strategy of each idea goes: same family (formula with the numbers left out), or
+  development daily returns correlated at 0.7 or more (`same_idea_corr`) with a strategy already sent; the model sees
+  the closest earlier strategy for each of its proposals. Pass rule: positive net and Sharpe >= 1 on both
+  confirmation windows with no coin and no month making more than 30% of the profit, positive net with one bar of
+  delay and with doubled costs, DSR >= 0.95.
 - `--audit` runs every valid proposal on the confirmation windows afterwards (recorded, never shown), so the decay
   from development to confirmation is measured on all of them, not only the gated ones. Those families count as seen
   on the confirmation windows from then on.
@@ -130,6 +133,12 @@ PYTHONPATH=src python3 -m pilot report ~/algopipe-runs/pilots/pilot-1 ~/algopipe
   with its development and confirmation results), `audit.jsonl`, `report.md` / `report.json`. A run resumes where it
   stopped; it stops at the proposal or dollar budget, or after 5 invalid proposals in a row.
 - The random baseline keeps its own governance folder, so its trials do not raise the trial count of real research.
+  So do the edge tests (`scripts/edge_tests.py` refuses a folder that holds a reserved holdout).
+- Pilot 1 (1 Dec 2026, Sonnet 5.5, 100 proposals, $3.53, before the idea and concentration rules): every file valid;
+  development net positive for 76% (random 10%), 8 passed the gate (random 0), 5 of them held on both confirmation
+  windows with delay and doubled costs, none passed (DSR). The 8 were one idea in eight formulas (returns correlated
+  0.61-0.96), most of their Hyperliquid profit came from one coin, and the recorded DSR of 0.0 was an artefact of
+  test runs in the variance pool (from comparable trials the best was 0.56 at 141 trials), which led to the three rules above.
 - The key: `OPENROUTER_API_KEY`, or a file only its owner can read (`~/.config/algopipe/openrouter.key`, chmod 600). It
   is never logged.
 
@@ -174,7 +183,16 @@ explicit default and the name do not make a new family. Every line a search reco
 strategy actually evaluated, so validating a search's pick on its own later is `unfrozen` too. A search may not use the
 windows the pass rule judges (`search.on` the primary group or `windows` is invalid input). Pass rules treat a missing
 or NaN value, and a function over an empty group, as an error (the verdict fails), never as true. The deflated Sharpe's
-variance across trials is never taken below 1/T. A data spec touches the vault on its own venue and on every venue it
+variance across trials comes only from comparable trials: tried on the same windows (the search windows, or the pass
+windows without a search) in the same campaign, else in the same family, never from runs on other periods or venues
+and never from runs declared test runs (`bt registry mark-test <run_id> --note ...`: still counted as trials, left out
+of the variance; each result reports the pool used and how many test runs it left out). It is never taken below 1/T;
+with fewer than two comparable trials it is 1/T. The trial count still comes from the whole registry.
+`validate(..., also_families=...)` treats other families as the same idea (the pilot passes those whose development
+returns correlate at 0.7 or more): their trials count as the family's and their results make the spec unfrozen.
+Every backtest's metrics include `top_instrument_share` and `top_month_share` (shares of the net profit made by the
+best coin and the best month; null when the window lost money), so a pass rule can bound concentration, e.g.
+`all(confirm, net > 0 and top_instrument_share <= 0.3)`. A data spec touches the vault on its own venue and on every venue it
 joins (`extra`); a run consumes its release only once it has a result. k-fold training windows on both sides of the
 held-out fold are run as separate backtests, so no position or rule state crosses the fold. Model refits need
 training data with the test data's bar, a `purge` of at least the label horizon + 1 bars, and seeds only in `seeds`.

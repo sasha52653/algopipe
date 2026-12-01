@@ -98,6 +98,7 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
         back = {p: m for m, p in pn.meta["joins"][s["portfolio"]["join"]].items()}
         bi = bi.assign(instrument=bi["instrument"].map(lambda i: back.get(i, i))).groupby("instrument", as_index=False).sum()
     al = M.alarms(met, bi, mb)
+    met.update(M.concentration(bi, mb))
     if s["signal"]["type"] == "model" and "model_id" in s["signal"]:
         from . import models
         tt = models.load(store, s["signal"]["model_id"]).get("trained_through")

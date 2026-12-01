@@ -20,6 +20,22 @@ def _q(x):
     return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else round(float(x), 3)
 
 
+def ideas(daily: pd.DataFrame, threshold: float) -> list[list[int]]:
+    """Proposals grouped into ideas, in order: each starts a new idea unless its development daily returns correlate at
+    least `threshold` with the first proposal of an existing idea (no chaining through intermediate proposals)."""
+    groups: list[list[int]] = []
+    for k in daily.columns:
+        x = daily[k]
+        for g in groups:
+            with np.errstate(invalid="ignore", divide="ignore"):
+                c = x.corr(daily[str(g[0])], min_periods=30)
+            if np.isfinite(c) and c >= threshold:
+                g.append(int(k)); break
+        else:
+            groups.append([int(k)])
+    return groups
+
+
 def summarize(out: str) -> dict:
     rows = _jl(os.path.join(out, "proposals.jsonl")); calls = _jl(os.path.join(out, "calls.jsonl"))
     audit = {a["n"]: a for a in _jl(os.path.join(out, "audit.jsonl"))}
@@ -53,6 +69,8 @@ def summarize(out: str) -> dict:
         parts.append({"n": r["n"], "name": r["strategy"].get("name"), "verdict": c["verdict"], "dev_sharpe": r["dev"]["sharpe"], "dev_net": r["dev"]["net"],
                       **{f"{w}_net": m.get("net") for w, m in ws.items() if w != "dev"}, **{f"{w}_sharpe": m.get("sharpe") for w, m in ws.items() if w != "dev"},
                       "confirm_ok": all((m.get("net") or -1) > 0 and (m.get("sharpe") or 0) >= 1 for w, m in ws.items() if w != "dev"),
+                      "top_instrument_share": max((m.get("top_instrument_share") or 0) for w, m in ws.items() if w != "dev"),
+                      "top_month_share": max((m.get("top_month_share") or 0) for w, m in ws.items() if w != "dev"),
                       "robust_ok": all(v is not None and v > 0 for v in rob.values()) if rob else None,
                       "dsr": (c.get("dsr") or {}).get("dsr"), "trials": (c.get("dsr") or {}).get("trials")})
     s["confirmation"]["strategies"] = parts
@@ -77,11 +95,15 @@ def summarize(out: str) -> dict:
         s["decay"] = d
     # diversity
     feats = Counter(f for r in ok for f in features_of(r["strategy"]))
+    dpath = os.path.join(out, "dev_daily.parquet")
+    groups = ideas(pd.read_parquet(dpath), float(cfg.get("same_idea_corr", 0.7))) if os.path.exists(dpath) else None
     s["diversity"] = {"families": len({r["family"] for r in ok}), "families_per_valid": _q(len({r["family"] for r in ok}) / len(ok)),
                       "features_used": dict(feats.most_common()), "distinct_features": len(feats),
                       "portfolios": dict(Counter(r["strategy"]["portfolio"]["type"] for r in ok)),
                       "hold_bars": dict(sorted(Counter(int(r["strategy"]["portfolio"].get("hold_bars", 1)) for r in ok).items())),
-                      "with_risk_rules": sum(bool(r["strategy"].get("risk")) for r in ok)}
+                      "with_risk_rules": sum(bool(r["strategy"].get("risk")) for r in ok),
+                      "ideas": len(groups) if groups is not None else None, "ideas_per_valid": _q(len(groups) / len(ok)) if groups else None,
+                      "largest_ideas": sorted(groups, key=len, reverse=True)[:5] if groups else None}
     # learning curve: quarters of the run, in order
     q = np.array_split(np.arange(n), min(4, n))
     s["learning"] = [{"proposals": f"{int(ix[0]) + 1}-{int(ix[-1]) + 1}",
@@ -102,6 +124,7 @@ def markdown(arms: list[dict]) -> str:
             ("passed the gate", ("dev", "gate_passed")), ("gate rate", ("dev", "gate_rate")), ("sent to confirmation", ("confirmation", "sent")),
             ("confirm windows all OK", ("confirmation", "confirm_ok")), ("... and robust", ("confirmation", "confirm_and_robust_ok")),
             ("passed (full rule incl. DSR)", ("confirmation", "passed")), ("families per valid", ("diversity", "families_per_valid")),
+            ("ideas (by returns) per valid", ("diversity", "ideas_per_valid")),
             ("distinct features", ("diversity", "distinct_features"))]
     L += ["| | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
     L += [f"| {lab} | " + " | ".join(g(a, *ks) for a in arms) + " |" for lab, ks in rows]
@@ -112,7 +135,8 @@ def markdown(arms: list[dict]) -> str:
                      f"rank correlation {d['rank_corr_dev_confirm']}, gated {d['gated_confirm_sharpe_mean']} vs not gated {d['not_gated_confirm_sharpe_mean']}")
         for p in (a.get("confirmation") or {}).get("strategies", []):
             nets = ", ".join(f"{k[:-4]} {v:.1f}%" for k, v in p.items() if k.endswith("_net") and k != "dev_net" and v is not None)
-            L.append(f"- #{p['n']} {p['name']}: {p['verdict']}; dev Sharpe {p['dev_sharpe']:.2f}; confirm {nets}; DSR {p['dsr']} at {p['trials']} trials")
+            L.append(f"- #{p['n']} {p['name']}: {p['verdict']}; dev Sharpe {p['dev_sharpe']:.2f}; confirm {nets}; DSR {p['dsr']} at {p['trials']} trials; "
+                     f"largest share of profit: one coin {p['top_instrument_share']:.0%}, one month {p['top_month_share']:.0%}")
         if a.get("learning"):
             L.append("- learning: " + "; ".join(f"{x['proposals']}: valid {x['valid']}, dev Sharpe {x['dev_sharpe_median']}, gate {x['gate_rate']}" for x in a["learning"]))
         if (a.get("diversity") or {}).get("features_used"):

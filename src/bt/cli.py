@@ -139,10 +139,9 @@ def campaign_summary(reg, campaign: str) -> dict:
     """Every validation in a campaign, with its deflated Sharpe recomputed at the campaign's final trial count
     (a strategy validated early in a search was judged against fewer trials than it now faces)."""
     import numpy as np, pandas as pd
-    from .validation import stats, daily, trial_sharpes
+    from .validation import stats, daily, trial_sharpes, ref_windows
     tr = reg.trials_union(set(), campaign)
     n = max(tr["campaign"] or 1, tr["registry_total"] or 1)             # the count validate itself uses: every trial in the registry
-    sh = [x / np.sqrt(365) for x in trial_sharpes(reg, tr, campaign, set())]
     rows, elsewhere = [], []
     for r in reg.lines():
         if r.get("kind") != "validate" or r.get("campaign", "default") != campaign or r.get("status") != "ok":
@@ -153,9 +152,12 @@ def campaign_summary(reg, campaign: str) -> dict:
         res = json.load(open(os.path.join(d, "result.json")))
         prim = [w["name"] for w in res["windows"] if any(g in w["groups"] for g in ("confirm", "test", "tests", "folds", "regimes"))]
         x = np.concatenate([daily(pd.read_parquet(os.path.join(d, "ledger", f"{w.replace(':', '_')}.parquet"))).to_numpy() for w in prim]) if prim else np.array([])
-        name = res.get("strategy_name") or json.load(open(os.path.join(d, "manifest.json")))["inputs"]["strategy"].get("name")
+        inp = json.load(open(os.path.join(d, "manifest.json")))["inputs"]
+        name = res.get("strategy_name") or inp["strategy"].get("name")
+        sh, src, _ = trial_sharpes(reg, campaign, {res.get("family")}, ref_windows(inp["scheme"], inp["data"], inp["strategy"]["bar"]))
         rows.append({"run_id": r["run_id"], "strategy": name, "verdict": res["verdict"], "dsr_at_validation": res["deflated_sharpe"].get("dsr"),
-                     "trials_at_validation": res["deflated_sharpe"].get("trials"), "dsr_now": stats.deflated_sharpe(x, n, sh).get("dsr")})
+                     "trials_at_validation": res["deflated_sharpe"].get("trials"),
+                     "dsr_now": stats.deflated_sharpe(x, n, [v / np.sqrt(365) for v in sh]).get("dsr"), "variance_from": src})
     return {"campaign": campaign, "trials": tr, "trials_used": n, "validations": rows, "not_in_this_runs_folder": elsewhere}
 
 
@@ -183,6 +185,8 @@ def cmd_registry(a) -> dict:
         return {"registry_lines": n, "governance_folder": reg.gov, "vault_windows": len(v["reserved"]), "frozen_specs": len(sp), "intact": True}
     if a.action == "reseal":
         return reg.reseal(a.note or "")
+    if a.action == "mark-test":                               # run ids: the positional one and any --run-id
+        return reg.mark_test(([a.run_id] if a.run_id else []) + (a.run_ids or []), a.note or "")
     raise ValueError(a.action)
 
 
@@ -276,7 +280,8 @@ def main(argv=None) -> int:
     rp = sub.add_parser("report"); rp.add_argument("run_id"); rp.add_argument("--runs", default=None)
     rp.add_argument("--baseline", default=None, help="run id of a comparison run over the same bars (for example buy and hold), drawn on the chart")
     rp.add_argument("--avg", default=None, help="moving-average lengths in bars to draw on the chart, e.g. 120,600 (default: those in the strategy's rule)")
-    rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials", "import-trials", "campaign", "verify", "reseal"]); rg.add_argument("run_id", nargs="?")
+    rg = sub.add_parser("registry"); rg.add_argument("action", choices=["list", "show", "trials", "import-trials", "campaign", "verify", "reseal", "mark-test"]); rg.add_argument("run_id", nargs="?")
+    rg.add_argument("--run-id", dest="run_ids", action="append", help="mark-test: a run id (repeat for several)")
     rg.add_argument("--runs", default=None); rg.add_argument("--limit", type=int, default=20); rg.add_argument("--campaign")
     rg.add_argument("--count", type=int); rg.add_argument("--strategy"); rg.add_argument("--note")
     sc = sub.add_parser("scores", help="import external predictions"); sc.add_argument("action", choices=["import"]); sc.add_argument("file")

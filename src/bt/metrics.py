@@ -58,6 +58,16 @@ def by_month(bars: pd.DataFrame) -> pd.Series:
     return bars["net"].groupby(t.strftime("%Y-%m")).sum()
 
 
+def concentration(by_instrument: pd.DataFrame, bars: pd.DataFrame) -> dict:
+    """Shares of the measured net P&L made by the best instrument and by the best calendar month (None when the window
+    did not make money). Pass rules can bound them, e.g. net > 0 and top_instrument_share <= 0.3."""
+    total = float(bars["net"].sum()) if len(bars) else 0.0
+    if total <= 0:
+        return {"top_instrument_share": None, "top_month_share": None}
+    ti = float(by_instrument["net"].max()) / total if len(by_instrument) else None
+    return {"top_instrument_share": None if ti is None else round(ti, 6), "top_month_share": round(float(by_month(bars).max()) / total, 6)}
+
+
 def alarms(metrics: dict, by_instrument: pd.DataFrame, bars: pd.DataFrame, th: dict = ALARMS) -> list[str]:
     out = []
     ge = bars["gross_exposure"].to_numpy() if "gross_exposure" in bars else np.array([])

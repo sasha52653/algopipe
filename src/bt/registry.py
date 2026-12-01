@@ -137,6 +137,22 @@ def line_families(r: dict) -> set:
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 
 
+def _window_match(x: dict, y: dict, share: float = 0.9) -> bool:
+    if x.get("venue") != y.get("venue") or x.get("t0") is None or y.get("t0") is None:
+        return False
+    now = time.time_ns()
+    a0, a1, b0, b1 = x["t0"], x.get("t1") or now, y["t0"], y.get("t1") or now
+    ov = min(a1, b1) - max(a0, b0)
+    return ov > 0 and ov >= share * max(a1 - a0, b1 - b0)
+
+
+def same_windows(a: list[dict], b: list[dict]) -> bool:
+    """True when every window of a matches one of b and every window of b one of a (same venue, overlap of at least 90%
+    of the longer window). A run's line records its measured bars and a validation's line its split, which differ by
+    a bar at the ends."""
+    return bool(a) and bool(b) and all(any(_window_match(x, y) for y in b) for x in a) and all(any(_window_match(y, x) for x in a) for y in b)
+
+
 def safe_id(x: str, what: str = "id") -> str:
     """An identifier used in a file path: letters, digits, '_', '-', '.', no path separators, not '..'."""
     if not isinstance(x, str) or not _ID.fullmatch(x) or ".." in x:
@@ -267,21 +283,41 @@ class Registry:
                     camp.add((r["family"], c))
         return {"this_strategy_family": len(seen), "campaign": len(camp) if campaign is not None else None, "registry_total": len(total)}
 
-    def campaign_sharpes(self, campaign: str | None) -> list[float]:
-        """Daily Sharpe of each configuration tried in the campaign (None: in the whole registry)."""
-        out = {}
+    def test_runs(self) -> set:
+        """Run ids declared test runs (bt registry mark-test). They still count as trials; their Sharpes are never used
+        for the spread of Sharpes across trials (a planted edge or a verification run is not a research result)."""
+        out = set()
         for r in self.lines():
-            if r.get("trial") and (campaign is None or r.get("campaign", "default") == campaign) and r.get("sharpe_daily") is not None:
-                out[(r["family"], r.get("config") or r["run_id"])] = float(r["sharpe_daily"])
-        return list(out.values())
+            if r.get("kind") == "mark_test":
+                out |= set(r.get("run_ids") or [])
+        return out
 
-    def family_sharpes(self, family) -> list[float]:
-        """Daily Sharpe of each configuration tried in the family (an id or a set of ids; last value per configuration)."""
-        fs = {family} if isinstance(family, str) else set(family)
-        out = {}
+    def mark_test(self, run_ids, note: str) -> dict:
+        ids = sorted(set(run_ids or []))
+        if not ids or not (note or "").strip():
+            raise ValueError("mark-test needs at least one run id and a --note saying why these are test runs")
+        have = {r.get("run_id") for r in self.lines()}
+        missing = [x for x in ids if x not in have]
+        if missing:
+            raise ValueError(f"not in the registry: {', '.join(missing[:5])}")
+        self.append({"run_id": None, "family": None, "kind": "mark_test", "status": "event", "trial": False, "run_ids": ids, "note": note})
+        return {"marked": len(ids), "note": note}
+
+    def trial_sharpes(self, ref_windows: list[dict], campaign: str | None = None, families=None, include_tests: bool = False) -> list[float]:
+        """Daily Sharpe (annualized) of each configuration tried on the same windows as ref_windows (same venues, each
+        window overlapping by at least 90%), in the campaign when one is given, else in the families; test runs are
+        left out. Last value per configuration."""
+        tests, fs, out = (set() if include_tests else self.test_runs()), set(families or ()), {}
         for r in self.lines():
-            if r.get("trial") and line_families(r) & fs and r.get("sharpe_daily") is not None:
-                out[r.get("config") or r["run_id"]] = float(r["sharpe_daily"])
+            if not r.get("trial") or r.get("sharpe_daily") is None or r.get("run_id") in tests:
+                continue
+            if campaign is not None and r.get("campaign", "default") != campaign:
+                continue
+            if campaign is None and not (line_families(r) & fs):
+                continue
+            if not same_windows(r.get("windows") or [], ref_windows):
+                continue
+            out[(r["family"], r.get("config") or r["run_id"])] = float(r["sharpe_daily"])
         return list(out.values())
 
     def append(self, row: dict) -> int:

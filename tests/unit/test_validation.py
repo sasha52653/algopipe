@@ -256,3 +256,56 @@ def test_campaign_summary_uses_every_trial(gstore, tmp_path, monkeypatch):
     validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "runs"), campaign="new")
     out = campaign_summary(R.Registry(str(tmp_path / "elsewhere")), "new")       # another runs folder: the run dir is found through the registry
     assert out["trials_used"] == 6 and len(out["validations"]) == 1 and out["validations"][0]["dsr_now"] is not None
+
+
+def test_comparable_trial_sharpes_and_test_runs(tmp_path):
+    from bt.validation import trial_sharpes
+    reg = R.Registry(str(tmp_path)); D = 86400 * 10**9; t0 = to_ns("2024-01-01")
+    dev = [{"venue": "binance", "t0": t0, "t1": t0 + 365 * D}]
+    run_like = [{"venue": "binance", "t0": t0, "t1": t0 + 365 * D - 4 * 3600 * 10**9 + 1}]          # a run's line: measured bars
+    other = [{"venue": "binance", "t0": t0 + 400 * D, "t1": t0 + 700 * D}]
+    hl = [{"venue": "hyperliquid", "t0": t0, "t1": t0 + 365 * D}]
+    assert R.same_windows(run_like, dev) and not R.same_windows(other, dev) and not R.same_windows(hl, dev)
+    assert not R.same_windows(dev + other, dev)                          # a mean over more windows is another statistic
+    add = lambda rid, camp, sh, w, fam="f": reg.append({"run_id": rid, "family": fam, "config": rid, "kind": "run", "status": "ok", "trial": True,
+                                                        "campaign": camp, "sharpe_daily": sh, "windows": w})
+    add("a", "c1", 1.0, run_like); add("b", "c1", -1.0, dev); add("c", "c1", 30.0, other); add("d", "c2", 25.0, dev)
+    add("e", "c1", 40.0, dev, fam="g")
+    assert sorted(reg.trial_sharpes(dev, campaign="c1")) == [-1.0, 1.0, 40.0]
+    with pytest.raises(ValueError):
+        reg.mark_test(["e"], "")
+    with pytest.raises(ValueError):
+        reg.mark_test(["nosuch"], "planted edge")
+    reg.mark_test(["e"], "planted edge for the verifier")
+    assert sorted(reg.trial_sharpes(dev, campaign="c1")) == [-1.0, 1.0]
+    assert reg.trials()["registry_total"] == 5                           # a test run still counts as a trial
+    assert trial_sharpes(reg, "c1", {"f"}, dev) == ([1.0, -1.0], "campaign", 1)                 # the exclusion is reported
+    assert trial_sharpes(reg, "c3", {"f"}, dev)[1] == "family" and sorted(trial_sharpes(reg, "c3", {"f"}, dev)[0]) == [-1.0, 1.0, 25.0]
+    assert trial_sharpes(reg, "c3", {"zzz"}, dev) == ([], "null", 0)
+
+
+def test_concentration_metrics():
+    from bt import metrics as M
+    T = to_ns("2024-01-31 04:00"); H = 4 * 3600 * 10**9
+    bars = pd.DataFrame({"time": [T, T + H, to_ns("2024-02-15 04:00")], "net": [0.02, 0.01, 0.01]})
+    bi = pd.DataFrame({"instrument": ["x", "y"], "net": [0.03, 0.01]})
+    c = M.concentration(bi, bars)
+    assert c == {"top_instrument_share": 0.75, "top_month_share": 0.75}
+    assert M.concentration(bi, bars.assign(net=-bars["net"])) == {"top_instrument_share": None, "top_month_share": None}
+    env = {"windows": {"w": dict(net=1.0, **c)}, "groups": {"confirm": ["w"]}, "primary": "confirm"}
+    assert RL.evaluate(RL.parse("all(confirm, net > 0 and top_instrument_share <= 0.8)"), env)
+    lost = {"windows": {"w": {"net": -1.0, "top_instrument_share": None}}, "groups": {"confirm": ["w"]}, "primary": "confirm"}
+    assert RL.evaluate(RL.parse("all(confirm, net > 0 and top_instrument_share <= 0.8)"), lost) is False     # no error: 'and' stops at net
+
+
+def test_validate_also_families_and_variance_source(gstore, tmp_path):
+    runs = str(tmp_path / "runs"); sch = dict(golden_scheme(), search={"on": "dev", "list": [{}], "select": {"maximize": "sharpe"}})
+    a = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=runs, campaign="k")
+    assert a["deflated_sharpe"]["variance_from"] in ("campaign", "family", "null") and "top_instrument_share" in a["windows"][1]["metrics"]
+    other = dict(golden_strategy(), signal={"type": "expression", "expr": "-sum(lret, 6) / sigma * 2"})
+    assert R.family_id(other) != R.family_id(golden_strategy())
+    b = validate(other, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=runs, campaign="k")
+    assert b["verdict"] != "unfrozen"
+    other2 = dict(other, signal={"type": "expression", "expr": "-sum(lret, 9) / sigma * 3 + 0"})
+    c = validate(other2, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=runs, campaign="k", also_families={R.family_id(golden_strategy())})
+    assert c["verdict"] == "unfrozen" and c["trials"]["this_strategy_family"] >= 2      # the same idea was already judged on confirm

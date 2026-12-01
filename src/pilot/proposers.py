@@ -13,8 +13,10 @@ later periods and another exchange you never see, with costs doubled and trades 
 correction for how many strategies were tried. So prefer ideas with an economic reason (risk premia, flows,
 behavioural effects, market structure) that should persist, robust to small parameter changes, with turnover the costs
 can carry. Fitting the development period closely is worthless. Diverse ideas are more useful than small variations:
-only the first strategy of each family (same formula and structure, numbers aside) that passes the development gate
-is judged on the later periods; later variants of it that differ only in numbers are not.
+only the first strategy of each idea that passes the development gate is judged on the later periods. A later
+strategy is the same idea when it has the same formula and structure with other numbers, or when its development
+daily returns closely track an earlier strategy's (the closest earlier strategy is shown for each). Results that
+come mostly from one coin or one month do not count.
 
 {reference}
 
@@ -53,9 +55,11 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
         head = f"#{r['n']} {s.get('name', '')!s}"[:70]
         if d:
             yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (r.get("by_year") or {}).items())
+            near = r.get("nearest")
             out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}, maxDD {d['maxdd']:.1f}, "
                        f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
-                       f"by year {yrs}" + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
+                       f"by year {yrs}" + (f"\n   closest earlier strategy: #{near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
+                       + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
         else:
             out.append(f"{head}\n   {r.get('status')}: {str(r.get('error', ''))[:300]}" + (f"\n   signal: {sig[:200]}" if sig else ""))
     return "\n".join(out)

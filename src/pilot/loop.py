@@ -14,11 +14,11 @@ import copy, json, os, time
 import numpy as np, pandas as pd
 from bt.data.store import Store
 from bt import api, registry as R, strategy as ST, execution as EX
-from bt.validation import Session, validate, apply_overrides, rules, governance as GV
+from bt.validation import Session, validate, apply_overrides, daily, rules, governance as GV
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "stage")     # all a proposer ever sees of a row
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage")     # all a proposer ever sees of a row
 DEV_KEYS = ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")
@@ -83,7 +83,7 @@ def gate_ok(tree, m: dict) -> bool:
 
 def summarize(res: dict) -> dict:
     """The parts of a validation result the report uses (kept out of every prompt)."""
-    pick = lambda m: {k: m.get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day", "beta_btc")}
+    pick = lambda m: {k: m.get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day", "beta_btc", "top_instrument_share", "top_month_share")}
     return {"run_id": res.get("run_id"), "verdict": res.get("verdict"), "reasons": res.get("reasons"), "pass_value": (res.get("pass") or {}).get("value"),
             "windows": {w["name"]: pick(w["metrics"]) for w in res.get("windows", [])},
             "robustness": {k: [{"window": r["window"], **pick(r["metrics"])} for r in v] for k, v in (res.get("robustness") or {}).items() if "bootstrap" not in k},
@@ -110,7 +110,19 @@ class Pilot:
         self.rows = [json.loads(x) for x in open(self.p_rows)] if os.path.exists(self.p_rows) else []
         self.spent = sum(json.loads(x).get("cost") or 0.0 for x in open(self.p_calls)) if os.path.exists(self.p_calls) else 0.0
         self.confirmed = {r["family"] for r in self.rows if r.get("confirm")}
+        self.confirmed_n = {r["n"] for r in self.rows if r.get("confirm")}
         self.configs = {r["config"]: r["n"] for r in self.rows if r.get("config")}
+        self.idea_corr = float(cfg.get("same_idea_corr", 0.7))           # development daily returns this correlated = the same idea
+        self.p_daily = os.path.join(self.out, "dev_daily.parquet")
+        self.daily = pd.read_parquet(self.p_daily) if os.path.exists(self.p_daily) else pd.DataFrame()
+
+    def related(self, d: pd.Series) -> dict:
+        """Earlier valid proposals by correlation of development daily returns with d (at least 30 common days)."""
+        if self.daily.empty or d.std() == 0:
+            return {}
+        with np.errstate(invalid="ignore", divide="ignore"):              # a flat earlier strategy has no correlation
+            c = pd.Series({k: d.corr(self.daily[k], min_periods=30) for k in self.daily.columns})
+        return {int(k): round(float(v), 3) for k, v in c.dropna().items()}
 
     # ---- one proposal
     def check(self, s):
@@ -165,21 +177,33 @@ class Pilot:
                        dev={k: (round(out["metrics"][k], 4) if isinstance(out["metrics"].get(k), float) else out["metrics"].get(k)) for k in DEV_KEYS},
                        by_year=by_year(mb, s["bar"]), alarms=out["alarms"], gate=gate_ok(self.gate, out["metrics"]))
             self.configs[cid] = n
+            dd = daily(mb); rel = self.related(dd)
+            if rel:
+                k = max(rel, key=rel.get); row["nearest"] = [k, rel[k]]
+            same = {k: c for k, c in rel.items() if c >= self.idea_corr}
+            row["same_idea"] = sorted(same)
+            seen = sorted((k for k in same if k in self.confirmed_n), key=lambda k: -same[k])
             if not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
             elif fam in self.confirmed:
                 row["stage"] = "development only (an earlier strategy of this family already went to confirmation)"
+            elif seen:
+                row["stage"] = (f"development only (same idea as #{seen[0]}: daily returns correlated {same[seen[0]]:.2f} on development; "
+                                f"it already went to confirmation)")
             else:
                 row["stage"] = "sent to confirmation (result not shown)"
+                also = {self.rows[k - 1]["family"] for k in same if self.rows[k - 1].get("family")}
                 try:
                     res = validate(s, self.datas, self.ex, self.scheme, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
-                                   campaign=self.campaign, session=self.sess, planned_trials=self.n_max)
+                                   campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=also)
                     row["confirm"] = summarize(res)
                 except GovernanceError:
                     raise
                 except Exception as e:                                        # noqa: BLE001
                     row["confirm"] = {"verdict": "error", "reasons": [f"{type(e).__name__}: {str(e)[:600]}"]}
-                self.confirmed.add(fam)
+                self.confirmed.add(fam); self.confirmed_n.add(n)
+            self.daily = pd.concat([self.daily, dd.rename(str(n)).to_frame()], axis=1)
+            self.daily.to_parquet(self.p_daily)
         row["seconds"] = round(time.time() - t, 1)
         with open(self.p_rows, "a") as f:
             f.write(json.dumps(row, default=float) + "\n")

@@ -5,6 +5,7 @@
   python3 scripts/edge_tests.py planted --store S --runs R --data specs/verify/hl_majors_4h.json
                                                                         scores = a x future return + noise: the result must
                                                                         grow with a; run ids are printed for the outside check
+R must be a folder of its own (e.g. ~/algopipe-tests), never the research governance folder.
 """
 import argparse, json, os, sys, time
 import numpy as np, pandas as pd
@@ -18,6 +19,12 @@ ap.add_argument("--n", type=int, default=200); ap.add_argument("--data", default
 ap.add_argument("--planned", action="store_true", help="noise: tell every validation the size of the batch (as bt validate does for a directory)")
 ap.add_argument("--free", action="store_true", help="noise: no fees and no funding, so chance alone decides and the trial-count correction is what must stop them")
 a = ap.parse_args()
+# test runs belong in their own governance folder: their trials (a planted edge has a Sharpe of 30) must not sit in the
+# research registry, and a folder holding a reserved holdout is a research folder
+os.environ["BT_GOVERNANCE"] = os.path.abspath(a.runs)
+from bt.validation import governance as GV
+if GV.Vault(a.runs).list()["reserved"]:
+    sys.exit(f"{a.runs} holds a reserved holdout, so it is a research folder: run the edge tests in a folder of their own (e.g. ~/algopipe-tests)")
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."); spec = lambda p: json.load(open(os.path.join(ROOT, "specs", p)))
 store = Store(a.store); ex = spec("exec/research.json")
 if a.free:

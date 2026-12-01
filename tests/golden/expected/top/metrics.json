@@ -17,6 +17,8 @@
  "sharpe_daily": -6.34998,
  "slippage": -9.793483,
  "sortino": -7.584525,
+ "top_instrument_share": null,
+ "top_month_share": null,
  "turn_day": 0.894382,
  "worst_day": -6.016724,
  "years": 0.203196

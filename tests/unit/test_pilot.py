@@ -125,3 +125,19 @@ def test_catalog_examples_and_prompt_fit():
         ST.load(copy.deepcopy(e))
     sp = PR.system_prompt()
     assert len(sp) < 20000 and "top_bottom" in sp and "funding_ann" in sp and "{" in sp
+
+
+def test_same_idea_by_returns_goes_to_confirmation_once(cfg):
+    a2 = strat("-mom(bars=6) * 2 + 0", name="A reworded")                       # other formula, other family, same positions
+    assert R.family_id(a2) != R.family_id(A)
+    p = Seen([A, a2, C])
+    pl = LP.Pilot(dict(cfg, budget={"proposals": 3, "usd": 1.0}), p, log=lambda m: None)
+    pl.run()
+    r1, r2, r3 = pl.rows
+    assert r1.get("confirm") and "confirm" not in r2 and "same idea as #1" in r2["stage"] and r2["nearest"][0] == 1 and r2["nearest"][1] > 0.99
+    assert r2["same_idea"] == [1] and r3["nearest"][1] < 0.7
+    assert any(h.get("nearest") for h in p.seen[-1])                            # the proposer sees the closest earlier strategy
+    s = RP.summarize(cfg["out"])
+    assert s["diversity"]["ideas"] == 2 and s["diversity"]["families"] == 3
+    more = LP.Pilot(dict(cfg, budget={"proposals": 3, "usd": 1.0}), PR.ScriptedProposer([]), log=lambda m: None)
+    assert list(more.daily.columns) == ["1", "2", "3"] and more.confirmed_n == {1, 3}         # resume keeps the returns

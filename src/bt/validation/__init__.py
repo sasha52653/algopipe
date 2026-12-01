@@ -179,6 +179,8 @@ def evaluate(sess: Session, s: dict, ex: dict, w: dict, refit: dict | None) -> d
     out["factor_ret"] = np.concatenate([p["factor_ret"] for p in parts]); out["alt_ret"] = np.concatenate([p["alt_ret"] for p in parts])
     out["alarms"] = sorted({a for p in parts for a in p["alarms"]})
     out["metrics"] = M.compute(b, sess.panel(key).bar, out["factor_ret"], out["alt_ret"])
+    bi = pd.concat([p["ledger"].by_instrument for p in parts], ignore_index=True).groupby("instrument", as_index=False).sum(numeric_only=True)
+    out["metrics"].update(M.concentration(bi, b))
     return out
 
 
@@ -212,14 +214,30 @@ def select(cands: list[dict], scored: list[dict], sel: dict):
     return (cands[bi], bi) if bi is not None else (None, None)
 
 
-def trial_sharpes(reg, tr: dict, campaign: str | None, fams) -> list[float]:
-    """Daily Sharpes for the variance across trials, from the same pool that set the trial count: the whole registry
-    when it holds more trials than the campaign and the family, else the campaign, else the family."""
-    if (tr["registry_total"] or 0) > max(tr.get("campaign") or 0, tr.get("this_strategy_family") or 0):
-        return reg.campaign_sharpes(None)
-    if (tr.get("campaign") or 0) > (tr.get("this_strategy_family") or 0):
-        return reg.campaign_sharpes(campaign)
-    return reg.family_sharpes(fams)
+def ref_windows(sch: dict, datas: dict, bar: str) -> list[dict]:
+    """The windows whose trials are comparable with a validation under this scheme: the search windows (where the
+    choice among trials is made), or the pass windows when there is no search or the search runs per step; one entry
+    per venue each window's data reads."""
+    windows, groups, primary = splits.make(sch["split"], bar)
+    search = sch.get("search")
+    per_step = bool(search) and search["on"] == "trains" and any(g.startswith("step_") for w in windows for g in w["groups"])
+    names = set(groups.get(search["on"], [])) if search and not per_step else set(groups.get(primary, []))
+    return [{"venue": v, "t0": w["t0"], "t1": w["t1"]} for w in windows if w["name"] in names for v in api.venues(datas[w["data"]])]
+
+
+def trial_sharpes(reg, campaign: str | None, fams, ref: list[dict]) -> tuple[list[float], str, int]:
+    """Daily Sharpes for the spread of Sharpes across trials, from comparable trials only: tried on the same windows
+    (ref_windows) in the same campaign, else in the same family; test runs left out. Sharpes measured on other periods
+    or venues, or from test runs, are not draws of the same statistic. With fewer than two, the deflated Sharpe uses
+    the null variance 1/T. The trial count itself still comes from the whole registry. Returns (Sharpes, the pool they
+    came from, how many comparable trials of that pool were left out as test runs) so a result shows any exclusion."""
+    for src, kw in (("campaign", {"campaign": campaign}), ("family", {"families": fams})):
+        if src == "campaign" and campaign is None:
+            continue
+        sh = reg.trial_sharpes(ref, **kw)
+        if len(sh) >= 2:
+            return sh, src, len(reg.trial_sharpes(ref, include_tests=True, **kw)) - len(sh)
+    return [], "null", 0
 
 
 def load_scheme(x) -> dict:
@@ -235,12 +253,14 @@ def load_scheme(x) -> dict:
 
 
 def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs", log=None, campaign: str = "default", session=None,
-             planned_trials: int | None = None) -> dict:
+             planned_trials: int | None = None, also_families=None) -> dict:
     """campaign: trials are also counted across every strategy validated under this name (default: one campaign per
     runs directory), and the deflated Sharpe uses the larger of the family and campaign counts.
     planned_trials: the number of strategies the search will try in all. The deflated Sharpe never uses fewer, so the
     first strategies of a batch are judged against the whole batch, not against the few tried so far.
-    session: a Session shared by several validations of the same data (panels and features are built once)."""
+    session: a Session shared by several validations of the same data (panels and features are built once).
+    also_families: family ids of other strategies judged to be the same idea (e.g. highly correlated returns); their
+    trials count as this family's and their results on pass windows make the spec unfrozen, like the family's own."""
     log = log or (lambda m: None)
     base = ST.load(_obj(strategy)); ex = EX.load(_obj(execution)); sch = load_scheme(scheme)
     datas = {k: _obj(v) for k, v in data.items()}
@@ -268,7 +288,7 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     # the ids older registry lines used (family_ids), so earlier peeks are not missed
     popped = apply_overrides(base, {p: None for p in (search.get("grid") or {}) or {}}) if search else base
     fam = R.family_id(popped)
-    fams = R.family_ids(popped) | R.family_ids(base) | {f for c in cands for f in R.family_ids(apply_overrides(base, c))}
+    fams = R.family_ids(popped) | R.family_ids(base) | {f for c in cands for f in R.family_ids(apply_overrides(base, c))} | set(also_families or ())
     snaps = {k: snap.load(store, d["snapshot"])["content_hash"] for k, d in datas.items()}
     hashes = {"strategy": hash_obj(base), "execution": hash_obj(ex), "scheme": hash_obj(sch), "data": {k: hash_obj(d) for k, d in datas.items()}}
     spec_id = hash_obj(hashes)[:16]
@@ -374,8 +394,9 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     pooled = np.concatenate([daily(wres[w["name"]]["bars"]).to_numpy() for w in prim]) if prim else np.array([])
     # every trial in the registry counts, whatever campaign it was filed under: a new campaign name is not a clean slate
     n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, tr["registry_total"] or 1, int(planned_trials or 1))
-    sh = trial_sharpes(reg, tr, campaign, fams)
+    sh, sh_from, sh_tests = trial_sharpes(reg, campaign, fams, ref_windows(sch, datas, base["bar"]))
     dsr = stats.deflated_sharpe(pooled, n_tr, [x / np.sqrt(365) for x in sh])
+    dsr.update({"variance_from": sh_from, "variance_trials": len(sh), "variance_test_runs_left_out": sh_tests})
     env["scalars"] = {"dsr": dsr.get("dsr"), "trials": float(n_tr)}
     pass_value = None
     if not reasons:
