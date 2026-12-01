@@ -1,0 +1,1085 @@
+{
+ "snapshot": "research-2026-11-30",
+ "checked_at": "2026-12-01",
+ "summary": {
+  "binance": {
+   "instruments_done": 911,
+   "with_exchange_bars": 907,
+   "exchange_has_no_bars": 4,
+   "bars_compared": 4126610,
+   "close_differing": 218,
+   "close_differing_instruments": 214,
+   "high_differing": 8,
+   "high_differing_instruments": 8,
+   "low_differing": 13,
+   "low_differing_instruments": 13,
+   "only_in_store": 65293,
+   "only_in_store_instruments": 14,
+   "only_at_exchange": 2018,
+   "only_at_exchange_instruments": 124,
+   "funding_instruments": 907,
+   "funding_compared": 2795351,
+   "funding_differing": 0,
+   "funding_missing_in_store": 95906,
+   "instruments_missing_funding": 753,
+   "missing_months_by_instruments": {
+    "2020-02": 1,
+    "2021-05": 1,
+    "2021-06": 1,
+    "2021-07": 2,
+    "2021-08": 2,
+    "2021-09": 2,
+    "2021-10": 2,
+    "2021-11": 2,
+    "2021-12": 2,
+    "2022-01": 2,
+    "2022-02": 2,
+    "2022-03": 2,
+    "2022-04": 3,
+    "2022-05": 3,
+    "2022-06": 3,
+    "2022-07": 3,
+    "2022-08": 3,
+    "2022-09": 2,
+    "2022-10": 2,
+    "2022-11": 2,
+    "2022-12": 2,
+    "2023-01": 2,
+    "2023-02": 1,
+    "2026-11": 752
+   },
+   "funding_only_in_store": 10063,
+   "first_bar_vs_listing_days": {
+    "median": 0.1,
+    "more_than_1_day_late": 59,
+    "before_listing": 16
+   }
+  },
+  "hyperliquid": {
+   "instruments_done": 226,
+   "with_exchange_bars": 226,
+   "exchange_has_no_bars": 0,
+   "bars_compared": 862830,
+   "close_differing": 0,
+   "close_differing_instruments": 0,
+   "high_differing": 0,
+   "high_differing_instruments": 0,
+   "low_differing": 0,
+   "low_differing_instruments": 0,
+   "only_in_store": 0,
+   "only_in_store_instruments": 0,
+   "only_at_exchange": 0,
+   "only_at_exchange_instruments": 0,
+   "funding_instruments": 25,
+   "funding_compared": 483435,
+   "funding_differing": 0,
+   "funding_missing_in_store": 13773,
+   "instruments_missing_funding": 25,
+   "missing_months_by_instruments": {
+    "2024-08": 24,
+    "2024-09": 1,
+    "2024-10": 1,
+    "2024-11": 1,
+    "2024-12": 1,
+    "2025-01": 1,
+    "2025-02": 1,
+    "2025-03": 1,
+    "2025-07": 25,
+    "2026-08": 4,
+    "2026-09": 4,
+    "2026-10": 4,
+    "2026-11": 25
+   },
+   "funding_only_in_store": 50,
+   "examples_with_differences": []
+  },
+  "binance_universe.json": {
+   "instruments_in_store": 911,
+   "listed_at_exchange_before_snapshot_end": 659,
+   "listed_but_not_in_store": [
+    "binance:perp:BTCDOMUSDT",
+    "binance:perp:DEFIUSDT",
+    "binance:perp:GAIBUSDT",
+    "binance:perp:USDCUSDT",
+    "binance:perp:\u54c8\u57fa\u7c73USDT",
+    "binance:perp:\u5e01\u5b89\u4eba\u751fUSDT",
+    "binance:perp:\u6211\u8e0f\u9a6c\u6765\u4e86USDT",
+    "binance:perp:\u725b\u6765USDT",
+    "binance:perp:\u9f99\u867eUSDT"
+   ],
+   "in_store_not_listed_now": 261
+  },
+  "hyperliquid_universe.json": {
+   "instruments_in_store": 226,
+   "at_exchange": 235,
+   "delisted_at_exchange": 56,
+   "delisted_in_store": 47,
+   "at_exchange_not_in_store": [
+    "hl:perp:CANTO",
+    "hl:perp:FRIEND",
+    "hl:perp:NFTI",
+    "hl:perp:OX",
+    "hl:perp:PANDORA",
+    "hl:perp:RNDR",
+    "hl:perp:SHIA",
+    "hl:perp:STRAX",
+    "hl:perp:UNIBOT"
+   ]
+  },
+  "stores": {
+   "bars": {
+    "rows_a": 868889,
+    "rows_b": 870297,
+    "rows_compared": 864748,
+    "instruments_a": 226,
+    "instruments_b": 226,
+    "instruments_only_in_a": [],
+    "instruments_only_in_b_count": 0,
+    "high_differing": 0,
+    "high_differing_instruments": [],
+    "high_differing_latest": null,
+    "low_differing": 0,
+    "low_differing_instruments": [],
+    "low_differing_latest": null,
+    "close_differing": 0,
+    "close_differing_instruments": [],
+    "close_differing_latest": null,
+    "in_overlap_only_in_a": 0,
+    "in_overlap_only_in_b": 0
+   },
+   "funding": {
+    "rows_a": 3315813,
+    "rows_b": 5069326,
+    "rows_compared": 3315813,
+    "instruments_a": 217,
+    "instruments_b": 235,
+    "instruments_only_in_a": [],
+    "instruments_only_in_b_count": 18,
+    "rate_differing": 0,
+    "rate_differing_instruments": [],
+    "rate_differing_latest": null,
+    "in_overlap_only_in_a": 0,
+    "in_overlap_only_in_b": 431607
+   }
+  }
+ },
+ "bar_2023_11_10_1600": {
+  "counts": {
+   "instruments_with_any_difference": 215,
+   "differing_at_this_bar": 209
+  },
+  "sample": [
+   {
+    "instrument": "binance:perp:1000FLOKIUSDT",
+    "store_close": 0.02983,
+    "api_4h_close": 0.02966,
+    "api_1m_close": 0.02983,
+    "archive_1m_close": 0.02983,
+    "next_open": 0.02983,
+    "store_volume": 249237511.0,
+    "api_volume": 186244631.0,
+    "api_1m_volume": 248858590.0,
+    "archive_1m_volume": 249237511.0,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   },
+   {
+    "instrument": "binance:perp:1000LUNCUSDT",
+    "store_close": 0.07893,
+    "api_4h_close": 0.07143,
+    "api_1m_close": 0.07893,
+    "archive_1m_close": 0.07893,
+    "next_open": 0.07892,
+    "store_volume": 435309266.0,
+    "api_volume": 159748727.0,
+    "api_1m_volume": 434961176.0,
+    "archive_1m_volume": 435309266.0,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   },
+   {
+    "instrument": "binance:perp:1000PEPEUSDT",
+    "store_close": 0.0012873,
+    "api_4h_close": 0.0012576,
+    "api_1m_close": 0.0012873,
+    "archive_1m_close": 0.0012873,
+    "next_open": 0.0012873,
+    "store_volume": 71816958278.0,
+    "api_volume": 49643823424.0,
+    "api_1m_volume": 71644470654.0,
+    "archive_1m_volume": 71816958278.0,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   },
+   {
+    "instrument": "binance:perp:1000SHIBUSDT",
+    "store_close": 0.008203,
+    "api_4h_close": 0.008173,
+    "api_1m_close": 0.008203,
+    "archive_1m_close": 0.008203,
+    "next_open": 0.008204,
+    "store_volume": 4614520632.0,
+    "api_volume": 4036374123.0,
+    "api_1m_volume": 4601908810.0,
+    "archive_1m_volume": 4614520632.0,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   },
+   {
+    "instrument": "binance:perp:1000XECUSDT",
+    "store_close": 0.0305,
+    "api_4h_close": 0.03054,
+    "api_1m_close": 0.0305,
+    "archive_1m_close": 0.0305,
+    "next_open": 0.03051,
+    "store_volume": 66168630.0,
+    "api_volume": 55202710.0,
+    "api_1m_volume": 65631765.0,
+    "archive_1m_volume": 66168630.0,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   },
+   {
+    "instrument": "binance:perp:1INCHUSDT",
+    "store_close": 0.3674,
+    "api_4h_close": 0.3644,
+    "api_1m_close": 0.3674,
+    "archive_1m_close": 0.3674,
+    "next_open": 0.3674,
+    "store_volume": 17689734.0,
+    "api_volume": 15005629.0,
+    "api_1m_volume": 17648456.0,
+    "archive_1m_volume": 17689734.0,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   },
+   {
+    "instrument": "binance:perp:AAVEUSDT",
+    "store_close": 97.74,
+    "api_4h_close": 97.3,
+    "api_1m_close": 97.74,
+    "archive_1m_close": 97.74,
+    "next_open": 97.73,
+    "store_volume": 174132.9,
+    "api_volume": 149985.0,
+    "api_1m_volume": 173497.4,
+    "archive_1m_volume": 174132.9,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   },
+   {
+    "instrument": "binance:perp:ACHUSDT",
+    "store_close": 0.02177,
+    "api_4h_close": 0.0218,
+    "api_1m_close": 0.02177,
+    "archive_1m_close": 0.02177,
+    "next_open": 0.02176,
+    "store_volume": 562561540.0,
+    "api_volume": 491485747.0,
+    "api_1m_volume": 560098193.0,
+    "archive_1m_volume": 562561540.0,
+    "store_matches_1m": "True",
+    "api_matches_1m": "False"
+   }
+  ]
+ },
+ "other_differing_bars": [
+  {
+   "instrument": "binance:perp:ACEUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    1.4257,
+    1.3302,
+    1.337
+   ],
+   "api_4h_hlc": [
+    1.4257,
+    1.3302,
+    1.3453
+   ],
+   "api_1m_hlc": [
+    1.4257,
+    1.3302,
+    1.3453
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:ACEUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    1.3861,
+    1.3463,
+    1.3829
+   ],
+   "api_4h_hlc": [
+    1.3861,
+    1.3304,
+    1.3829
+   ],
+   "api_1m_hlc": [
+    1.3861,
+    1.3304,
+    1.3829
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:ALLUSDT",
+   "bar": "2025-08-06 12:00",
+   "store_hlc": [
+    1.679,
+    1.0,
+    1.014
+   ],
+   "api_4h_hlc": [
+    1.224,
+    1.0,
+    1.014
+   ],
+   "api_1m_hlc": [
+    1.224,
+    1.0,
+    1.014
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:ATAUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    0.0995,
+    0.0938,
+    0.0943
+   ],
+   "api_4h_hlc": [
+    0.0995,
+    0.0938,
+    0.0947
+   ],
+   "api_1m_hlc": [
+    0.0995,
+    0.0938,
+    0.0947
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:ATAUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    0.0971,
+    0.0945,
+    0.0969
+   ],
+   "api_4h_hlc": [
+    0.0971,
+    0.0934,
+    0.0969
+   ],
+   "api_1m_hlc": [
+    0.0971,
+    0.0934,
+    0.0969
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:DASHUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    31.76,
+    31.01,
+    31.74
+   ],
+   "api_4h_hlc": [
+    31.76,
+    30.73,
+    31.74
+   ],
+   "api_1m_hlc": [
+    31.76,
+    30.73,
+    31.74
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:EGLDUSDT",
+   "bar": "2024-03-28 12:00",
+   "store_hlc": [
+    61.83,
+    60.79,
+    61.18
+   ],
+   "api_4h_hlc": [
+    61.83,
+    60.8,
+    61.18
+   ],
+   "api_1m_hlc": [
+    61.83,
+    60.8,
+    61.18
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:RDNTUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    0.04449,
+    0.04213,
+    0.04249
+   ],
+   "api_4h_hlc": [
+    0.04449,
+    0.04213,
+    0.04266
+   ],
+   "api_1m_hlc": [
+    0.04449,
+    0.04213,
+    0.04266
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:RDNTUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    0.04394,
+    0.04256,
+    0.04383
+   ],
+   "api_4h_hlc": [
+    0.04394,
+    0.04223,
+    0.04383
+   ],
+   "api_1m_hlc": [
+    0.04394,
+    0.04223,
+    0.04383
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:REZUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    0.02366,
+    0.02229,
+    0.02249
+   ],
+   "api_4h_hlc": [
+    0.02366,
+    0.02229,
+    0.02262
+   ],
+   "api_1m_hlc": [
+    0.02366,
+    0.02229,
+    0.02262
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:REZUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    0.02338,
+    0.02254,
+    0.02318
+   ],
+   "api_4h_hlc": [
+    0.02338,
+    0.02235,
+    0.02318
+   ],
+   "api_1m_hlc": [
+    0.02338,
+    0.02235,
+    0.02318
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:SLERFUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    0.1508,
+    0.1432,
+    0.144
+   ],
+   "api_4h_hlc": [
+    0.1508,
+    0.1432,
+    0.1444
+   ],
+   "api_1m_hlc": [
+    0.1508,
+    0.1432,
+    0.1444
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:SLERFUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    0.1489,
+    0.1448,
+    0.1485
+   ],
+   "api_4h_hlc": [
+    0.1489,
+    0.144,
+    0.1485
+   ],
+   "api_1m_hlc": [
+    0.1489,
+    0.144,
+    0.1485
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:TRUMPUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    28.448,
+    26.27,
+    27.334
+   ],
+   "api_4h_hlc": [
+    28.448,
+    26.27,
+    27.329
+   ],
+   "api_1m_hlc": [
+    28.448,
+    26.27,
+    27.329
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:TRUMPUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    28.1,
+    27.0,
+    27.523
+   ],
+   "api_4h_hlc": [
+    28.1,
+    27.0,
+    27.196
+   ],
+   "api_1m_hlc": [
+    28.1,
+    27.0,
+    27.196
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:TUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    0.02406,
+    0.02315,
+    0.02335
+   ],
+   "api_4h_hlc": [
+    0.02406,
+    0.02315,
+    0.02341
+   ],
+   "api_1m_hlc": [
+    0.02406,
+    0.02315,
+    0.02341
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:TUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    0.02409,
+    0.02349,
+    0.02404
+   ],
+   "api_4h_hlc": [
+    0.02409,
+    0.02338,
+    0.02404
+   ],
+   "api_1m_hlc": [
+    0.02409,
+    0.02338,
+    0.02404
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:USUALUSDT",
+   "bar": "2025-01-29 00:00",
+   "store_hlc": [
+    0.3014,
+    0.2796,
+    0.2806
+   ],
+   "api_4h_hlc": [
+    0.3014,
+    0.2796,
+    0.2833
+   ],
+   "api_1m_hlc": [
+    0.3014,
+    0.2796,
+    0.2833
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:USUALUSDT",
+   "bar": "2025-01-29 04:00",
+   "store_hlc": [
+    0.2964,
+    0.2787,
+    0.2947
+   ],
+   "api_4h_hlc": [
+    0.2964,
+    0.2761,
+    0.2947
+   ],
+   "api_1m_hlc": [
+    0.2964,
+    0.2761,
+    0.2947
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:WAVESUSDT",
+   "bar": "2023-11-10 12:00",
+   "store_hlc": [
+    2.2103,
+    2.122,
+    2.1867
+   ],
+   "api_4h_hlc": [
+    2.2103,
+    2.125,
+    2.1867
+   ],
+   "api_1m_hlc": [
+    2.2103,
+    2.125,
+    2.1867
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  },
+  {
+   "instrument": "binance:perp:ZENUSDT",
+   "bar": "2024-03-28 12:00",
+   "store_hlc": [
+    14.269,
+    13.797,
+    13.947
+   ],
+   "api_4h_hlc": [
+    14.269,
+    13.805,
+    13.947
+   ],
+   "api_1m_hlc": [
+    14.269,
+    13.805,
+    13.947
+   ],
+   "store_agrees_with_1m": false,
+   "api_4h_agrees_with_1m": true
+  }
+ ],
+ "other_summary": {
+  "bars": 21,
+  "store_agrees_with_1m": 0,
+  "api_agrees_with_1m": 21,
+  "neither": 0
+ },
+ "relisted_symbols": [
+  {
+   "instrument": "binance:perp:AIAUSDT",
+   "status": "TRADING",
+   "only_in_store": 742,
+   "bars_store": 2600,
+   "bars_exchange": 1858,
+   "store_first": "2025-09-18 12:00",
+   "exchange_first": "2026-01-20 12:00",
+   "listed_at_exchange": "2026-01-20 11:15"
+  },
+  {
+   "instrument": "binance:perp:ANTUSDT",
+   "status": "TRADING",
+   "only_in_store": 5299,
+   "bars_store": 5299,
+   "bars_exchange": 52,
+   "store_first": "2021-12-27 08:00",
+   "exchange_first": "2026-11-17 12:00",
+   "listed_at_exchange": "2026-11-17 06:00"
+  },
+  {
+   "instrument": "binance:perp:BNXUSDT",
+   "status": "SETTLING",
+   "only_in_store": 1806,
+   "bars_store": 10041,
+   "bars_exchange": 8235,
+   "store_first": "2022-04-01 04:00",
+   "exchange_first": "2023-02-22 16:00",
+   "listed_at_exchange": "2023-02-22 07:00"
+  },
+  {
+   "instrument": "binance:perp:CTKUSDT",
+   "status": "TRADING",
+   "only_in_store": 9737,
+   "bars_store": 13185,
+   "bars_exchange": 3448,
+   "store_first": "2020-11-19 08:00",
+   "exchange_first": "2025-04-30 12:00",
+   "listed_at_exchange": "2025-04-30 10:15"
+  },
+  {
+   "instrument": "binance:perp:CVCUSDT",
+   "status": "TRADING",
+   "only_in_store": 9881,
+   "bars_store": 13233,
+   "bars_exchange": 3352,
+   "store_first": "2020-11-11 08:00",
+   "exchange_first": "2025-05-16 12:00",
+   "listed_at_exchange": "2025-05-16 08:30"
+  },
+  {
+   "instrument": "binance:perp:CVXUSDT",
+   "status": "TRADING",
+   "only_in_store": 6207,
+   "bars_store": 9151,
+   "bars_exchange": 2944,
+   "store_first": "2022-09-22 16:00",
+   "exchange_first": "2025-07-23 12:00",
+   "listed_at_exchange": "2025-07-23 11:30"
+  },
+  {
+   "instrument": "binance:perp:ICPUSDT",
+   "status": "TRADING",
+   "only_in_store": 2868,
+   "bars_store": 11994,
+   "bars_exchange": 9126,
+   "store_first": "2021-05-11 04:00",
+   "exchange_first": "2022-09-27 04:00",
+   "listed_at_exchange": "2021-07-30 07:00"
+  },
+  {
+   "instrument": "binance:perp:LITUSDT",
+   "status": "TRADING",
+   "only_in_store": 10583,
+   "bars_store": 12607,
+   "bars_exchange": 2024,
+   "store_first": "2021-02-18 08:00",
+   "exchange_first": "2025-12-23 20:00",
+   "listed_at_exchange": "2025-12-23 17:30"
+  },
+  {
+   "instrument": "binance:perp:MAVIAUSDT",
+   "status": "TRADING",
+   "only_in_store": 2392,
+   "bars_store": 6048,
+   "bars_exchange": 3656,
+   "store_first": "2024-02-21 12:00",
+   "exchange_first": "2025-03-26 20:00",
+   "listed_at_exchange": "2025-03-26 17:00"
+  },
+  {
+   "instrument": "binance:perp:MDTUSDT",
+   "status": "TRADING",
+   "only_in_store": 7203,
+   "bars_store": 7417,
+   "bars_exchange": 214,
+   "store_first": "2023-06-30 16:00",
+   "exchange_first": "2026-10-21 12:00",
+   "listed_at_exchange": "2026-10-21 09:20"
+  },
+  {
+   "instrument": "binance:perp:NUUSDT",
+   "status": "TRADING",
+   "only_in_store": 703,
+   "bars_store": 703,
+   "bars_exchange": 82,
+   "store_first": "2021-10-21 04:00",
+   "exchange_first": "2026-11-12 12:00",
+   "listed_at_exchange": "2026-11-12 09:30"
+  },
+  {
+   "instrument": "binance:perp:PUMPUSDT",
+   "status": "TRADING",
+   "only_in_store": 531,
+   "bars_store": 3554,
+   "bars_exchange": 3023,
+   "store_first": "2025-04-12 16:00",
+   "exchange_first": "2025-07-10 08:00",
+   "listed_at_exchange": "2025-07-10 07:30"
+  },
+  {
+   "instrument": "binance:perp:SLPUSDT",
+   "status": "TRADING",
+   "only_in_store": 3783,
+   "bars_store": 6727,
+   "bars_exchange": 2944,
+   "store_first": "2023-10-31 16:00",
+   "exchange_first": "2025-07-23 12:00",
+   "listed_at_exchange": "2025-07-23 11:45"
+  },
+  {
+   "instrument": "binance:perp:TLMUSDT",
+   "status": "TRADING",
+   "only_in_store": 3558,
+   "bars_store": 11577,
+   "bars_exchange": 8019,
+   "store_first": "2021-07-16 04:00",
+   "exchange_first": "2023-03-30 16:00",
+   "listed_at_exchange": "2023-03-29 00:00"
+  }
+ ],
+ "funding_only_in_store": [
+  {
+   "instrument": "binance:perp:LITUSDT",
+   "store": 6619,
+   "api": 2055,
+   "only_in_store": 4747,
+   "only_in_store_range": [
+    "2021-02-18 08:00",
+    "2025-06-19 08:00"
+   ],
+   "api_range": [
+    "2025-12-23 20:00",
+    "2026-12-01 08:00"
+   ],
+   "only_in_store_hours": {
+    "8": 1583,
+    "16": 1582,
+    "0": 1582
+   }
+  },
+  {
+   "instrument": "binance:perp:ANTUSDT",
+   "store": 2805,
+   "api": 42,
+   "only_in_store": 2805,
+   "only_in_store_range": [
+    "2021-12-27 08:00",
+    "2024-07-19 00:00"
+   ],
+   "api_range": [
+    "2026-11-17 16:00",
+    "2026-12-01 08:00"
+   ],
+   "only_in_store_hours": {
+    "8": 935,
+    "16": 935,
+    "0": 935
+   }
+  },
+  {
+   "instrument": "binance:perp:MDTUSDT",
+   "store": 2195,
+   "api": 124,
+   "only_in_store": 2163,
+   "only_in_store_range": [
+    "2023-06-29 16:00",
+    "2025-06-19 08:00"
+   ],
+   "api_range": [
+    "2026-10-21 08:00",
+    "2026-12-01 08:00"
+   ],
+   "only_in_store_hours": {
+    "16": 721,
+    "0": 721,
+    "8": 721
+   }
+  },
+  {
+   "instrument": "binance:perp:NUUSDT",
+   "store": 357,
+   "api": 60,
+   "only_in_store": 357,
+   "only_in_store_range": [
+    "2021-10-19 08:00",
+    "2022-02-15 00:00"
+   ],
+   "api_range": [
+    "2026-11-11 16:00",
+    "2026-12-01 08:00"
+   ],
+   "only_in_store_hours": {
+    "8": 119,
+    "16": 119,
+    "0": 119
+   }
+  }
+ ],
+ "only_at_exchange": {
+  "bars": 1958,
+  "before_store_first_bar": 0,
+  "inside_history": 1958,
+  "instruments_missing_their_first_bars": 0,
+  "instruments_with_gaps_inside": [
+   {
+    "instrument": "binance:perp:ANTUSDT",
+    "only_at_exchange": 52,
+    "before_store_first_bar": 0,
+    "first_bar": "2021-12-27 08:00",
+    "listed": "2026-11-17 06:00"
+   },
+   {
+    "instrument": "binance:perp:FILUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2020-10-16 08:00",
+    "listed": "2020-10-16 06:00"
+   },
+   {
+    "instrument": "binance:perp:FLMUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2020-09-29 08:00",
+    "listed": "2020-09-29 07:00"
+   },
+   {
+    "instrument": "binance:perp:FLOWUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2022-02-10 04:00",
+    "listed": "2022-02-09 07:00"
+   },
+   {
+    "instrument": "binance:perp:FTMUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2020-09-24 08:00",
+    "listed": "2020-09-24 07:00"
+   },
+   {
+    "instrument": "binance:perp:GMTUSDT",
+    "only_at_exchange": 12,
+    "before_store_first_bar": 0,
+    "first_bar": "2022-03-15 08:00",
+    "listed": "2022-03-14 07:00"
+   },
+   {
+    "instrument": "binance:perp:GRTUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2020-12-19 08:00",
+    "listed": "2020-12-18 07:00"
+   },
+   {
+    "instrument": "binance:perp:GTCUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2021-06-11 04:00",
+    "listed": "2021-03-15 07:00"
+   },
+   {
+    "instrument": "binance:perp:HBARUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2021-03-17 08:00",
+    "listed": "2021-03-17 07:00"
+   },
+   {
+    "instrument": "binance:perp:HOTUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2021-03-30 08:00",
+    "listed": "2021-03-30 07:00"
+   },
+   {
+    "instrument": "binance:perp:IMXUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2022-02-11 04:00",
+    "listed": "2022-02-10 07:00"
+   },
+   {
+    "instrument": "binance:perp:IOTAUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2020-02-12 12:00",
+    "listed": "2020-02-12 08:00"
+   },
+   {
+    "instrument": "binance:perp:KNCUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2020-06-22 12:00",
+    "listed": "2020-06-22 08:50"
+   },
+   {
+    "instrument": "binance:perp:KSMUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2020-10-14 08:00",
+    "listed": "2020-10-14 07:00"
+   },
+   {
+    "instrument": "binance:perp:LINAUSDT",
+    "only_at_exchange": 30,
+    "before_store_first_bar": 0,
+    "first_bar": "2021-03-19 08:00",
+    "listed": "2021-03-17 07:00"
+   }
+  ]
+ },
+ "only_at_exchange_days_top40": {
+  "2026-11-26": 39,
+  "2026-11-27": 39,
+  "2026-11-28": 39,
+  "2026-11-29": 39,
+  "2026-11-30": 39,
+  "2026-12-01": 39,
+  "2022-02-26": 38,
+  "2022-02-27": 38,
+  "2022-02-28": 38,
+  "2022-03-01": 38,
+  "2022-04-01": 38,
+  "2022-04-02": 38,
+  "2022-04-03": 38,
+  "2026-11-25": 5,
+  "2026-11-17": 2
+ }
+}

@@ -58,6 +58,23 @@ All data is on the VPS (65.109.3.27); RunPod is used only for ML jobs.
 To rerun an acceptance there:
 `RESEARCH_DIR=~/algopipe-research/hl PAPER_DIR=~/algopipe-research/hlpaper BT_STORE=~/algopipe-research/btstore python3 scripts/accept_phase5.py`
 
+## Data cross-check against the exchanges (1 Dec 2026)
+
+`scripts/crosscheck_data.py` compared the research snapshot `research-2026-11-30` with data fetched again from the
+Binance and Hyperliquid APIs; details in `research/data_crosscheck_2026-12-01.json`.
+
+| | compared | differing | notes |
+|---|---|---|---|
+| Hyperliquid bars | 862,830 bars, 226 coins | 0 | live store = research store on every shared row |
+| Hyperliquid funding | 483,435 settlements, 25 coins | 0 values | research store lacks Aug 2024 (24 coins), Jul 2025 (25), Aug-Oct 2026 (4); the live store has them |
+| Binance bars | 4,126,610 bars, 907 instruments | 239 values | 209 at the bar closing 2023-11-10 16:00: the store is right (equals the 1m data of both sources and the next open), the API's 4h bar is truncated. 21 others (most at 2025-01-29 00:00/04:00): the API is right, the archive's 4h bar is wrong (closes 0.1-1.2% off, one high 37%) |
+| Binance funding | 2,795,351 settlements | 0 values | November 2026 missing for 752 instruments (the monthly archive appears after the month ends); 1-3 instruments with gaps in 2020-23 |
+| Binance bars only at the exchange | 1,958 bars | | all inside histories: ~40 older coins miss 26 Feb-1 Mar and 1-3 Apr 2022 in the archive; no listing misses its first bars (Binance's listing date can precede first trading) |
+| Binance bars and funding only in the store | 65,293 bars, 10,063 settlements | | 14 symbols Binance delisted and relisted (LIT, CTK, CVC, MDT, CVX, ANT, SLP, TLM, ICP, MAVIA, BNX, NU, AIA, PUMP): the API serves only the new listing. 12 of them hold both listings in one series, so the panel carries the old price across the gap and the relisting bar shows a false return |
+
+Open: split relisted symbols at the delisting gap (or drop the old listing), fill the 2022 archive gaps and the 21 bad
+archive bars from 1m data, and sync November 2026 Binance funding before the next research snapshot.
+
 ## Phase 1 acceptance
 
 `scripts/accept_phase1.py` builds panels from the `research-2026-11-30` snapshot and compares them with the research
