@@ -159,7 +159,7 @@ class RunPod(SSH):
             pod = next((p for p in pods if p.get("name") == name and p.get("status") != "TERMINATED"), None)
             if pod is None:
                 body = {"name": name, "image": self.cfg.get("image", "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"), "cloud": "SECURE",
-                        "cpu": {"id": self.cfg.get("cpu_id", "cpu3c"), "vcpuCount": int(self.cfg.get("vcpus", 8))}, "disk": int(self.cfg.get("disk", 20)),
+                        "cpu": {"id": self.cfg.get("cpu_id", "cpu3g"), "vcpuCount": int(self.cfg.get("vcpus", 8))}, "disk": int(self.cfg.get("disk", 20)),
                         "ports": ["22/tcp"], "env": {"PUBLIC_KEY": open(self.key + ".pub").read().strip()},
                         "mounts": {"network": [{"volumeId": self.cfg["network_volume"], "path": "/workspace"}]}}
                 if self.cfg.get("data_center"):
@@ -168,7 +168,7 @@ class RunPod(SSH):
                 pod = self.api("POST", "/pods", body); self.started_here = True
             elif pod.get("status") != "RUNNING":
                 log(f"  runpod: starting pod {name}")
-                self.api("POST", f"/pods/{pod['id']}/start"); self.started_here = True
+                self.api("POST", f"/pods/{pod['id']}/action", {"action": "start"}); self.started_here = True
             self.pod_id = pod["id"]
             for _ in range(90):                                               # up to 15 minutes for RUNNING and a direct SSH mapping
                 p = self.api("GET", f"/pods/{self.pod_id}")
@@ -194,7 +194,7 @@ class RunPod(SSH):
     def close(self, log):
         if self.pod_id and self.started_here and self.cfg.get("stop_when_done", True):
             try:
-                self.api("POST", f"/pods/{self.pod_id}/stop"); log(f"  runpod: pod {self.pod_id} stopped")
+                self.api("POST", f"/pods/{self.pod_id}/action", {"action": "stop"}); log(f"  runpod: pod {self.pod_id} stopped")
             except Exception as e:                                            # noqa: BLE001
                 log(f"  runpod: could not stop pod {self.pod_id}: {e}")
         self.host = None; self.ready = False; self.synced.clear()
