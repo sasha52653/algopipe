@@ -98,6 +98,7 @@ def test_round_send_hold_repair_and_no_leak(council_cfg, monkeypatch):
         if cw:
             for p in Fake.prompts:
                 assert "c1" not in p and f"net {cw['net']:.1f}" not in p
+    assert RP.summarize(c["out"], first=2)["proposals"] == 2                     # orchestrator calls (no proposal number) are kept
     s = RP.summarize(c["out"])
     assert set(s["by_member"]) == {"explorer", "refiner", "contrarian"} and s["by_member"]["refiner"]["repaired"] == 1
     assert "by_purpose" in s["cost"] and "| member |" in RP.markdown([s])

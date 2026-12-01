@@ -50,6 +50,7 @@ def test_view_hides_judging_windows_and_refuses_overlap(campaign1):
         View(k, [{"venue": "hyperliquid", "from": "2026-03-17 00:00", "to": None}], [])
     d = v.digest()
     assert "KNOWLEDGE BASE" in d and "-mom(bars=6)" in d and "c1" not in d
+    assert d.count("ALREADY JUDGED") == 2                               # both strategies were validated: that much is shown, never the result
     for r in pl.rows:                                                   # no confirmation figure reaches the digest
         cn = r["confirm"]["windows"]["c1"]["net"]
         assert f"net {cn:.1f}%/yr" not in d

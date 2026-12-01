@@ -107,6 +107,8 @@ class View:
                 else:
                     ideas.append([c])
         t["idea"] = t["config"].map({c: i + 1 for i, g in enumerate(ideas) for c in g})
+        judged = set(self.kb.q("SELECT config FROM validations WHERE source='research' AND is_test=0")["config"])
+        t["judged"] = t["config"].isin(judged)          # that it was judged, never how: an idea is judged once
         t.attrs["daily"] = D
         return t, ideas
 
@@ -135,7 +137,8 @@ class View:
             b = by.loc[g[0]]; sh = by.loc[g, "sharpe"]
             head = (f"{i}. Sharpe {b['sharpe']:.2f}, net {b['net']:.1f}%/yr, maxDD {b['maxdd']:.0f}%, cost {b['cost']:.1f}, funding {b['funding']:.1f}, "
                     f"turnover {b['turn_day']:.2f}/day; by year {years(g[0])}; {len(g)} strateg{'y' if len(g) == 1 else 'ies'}"
-                    + (f" (median Sharpe {sh.median():.2f})" if len(g) > 1 else ""))
+                    + (f" (median Sharpe {sh.median():.2f})" if len(g) > 1 else "")
+                    + (" (ALREADY JUDGED: variants of this idea cannot be sent again)" if by.loc[g, "judged"].any() else ""))
             src = f"{b['p_campaign']} #{int(b['n'])}" if pd.notna(b.get("n")) else str(b["campaign"])
             out = [head, f"   signal: {str(b['signal'])[:260]}", f"   book: {b['book']} | from {src}"]
             if full and isinstance(b.get("hypothesis"), str) and b["hypothesis"]:

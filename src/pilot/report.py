@@ -59,7 +59,7 @@ def summarize(out: str, first: int | None = None) -> dict:
     rows = _jl(os.path.join(out, "proposals.jsonl")); calls = _jl(os.path.join(out, "calls.jsonl"))
     audit = {a["n"]: a for a in _jl(os.path.join(out, "audit.jsonl"))}
     if first:
-        rows = rows[:first]; calls = [c for c in calls if c.get("n", 0) <= first]; audit = {k: v for k, v in audit.items() if k <= first}
+        rows = rows[:first]; calls = [c for c in calls if c.get("n") is None or c["n"] <= first]; audit = {k: v for k, v in audit.items() if k <= first}
     cfg = json.load(open(os.path.join(out, "config.json"))) if os.path.exists(os.path.join(out, "config.json")) else {}
     n = len(rows); ok = [r for r in rows if r["status"] == "ok"]
     s = {"out": out, "name": cfg.get("name"), "campaign": cfg.get("campaign"), "proposer": rows[0]["proposer"] if rows else None,
