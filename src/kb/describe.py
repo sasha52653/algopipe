@@ -1,12 +1,37 @@
 """Short descriptions of a strategy file: the features it uses and its book in one line."""
 from __future__ import annotations
-import re
+import json, re
 from bt.features import FEATURES
+
+
+def _columns(s: dict) -> list:
+    ms = ((s or {}).get("signal") or {}).get("model_spec") or {}
+    return list((ms.get("features") or {}).get("columns") or [])
 
 
 def features_of(s: dict) -> set:
     txt = str(((s or {}).get("signal") or {}).get("expr") or "") + " " + str(((s or {}).get("portfolio") or {}).get("when") or "")
-    return {m for m in re.findall(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(", txt) if m in FEATURES}
+    out = {m for m in re.findall(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(", txt) if m in FEATURES}
+    for c in _columns(s):
+        if len(c) >= 2 and c[1] == "expr":
+            out |= {m for m in re.findall(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(", str((c[2] if len(c) > 2 else {}).get("expr", ""))) if m in FEATURES}
+        elif len(c) >= 2 and c[1] in FEATURES:
+            out.add(c[1])
+    return out
+
+
+def signal_text(s: dict) -> str:
+    """The signal in one line: the formula, or for a model its type, label and inputs."""
+    sig = (s or {}).get("signal") or {}
+    if sig.get("type") == "model" and sig.get("model_spec"):
+        ms = sig["model_spec"]; lab = ms.get("label") or {}
+        cols = []
+        for c in _columns(s):
+            p = c[2] if len(c) > 2 else {}
+            cols.append(f"{c[0]}={p.get('expr')}" if c[1] == "expr" else f"{c[0]}={c[1]}({', '.join(f'{k}={v}' for k, v in p.items())})")
+        ins = ", ".join(cols) or f"feature set {(ms.get('features') or {}).get('set')}"
+        return f"model {ms.get('type', 'lightgbm')} {json.dumps(ms.get('params') or {})} predicting {lab.get('name')} over {lab.get('bars')} bars from: {ins}"
+    return str(sig.get("expr") or ((s or {}).get("portfolio") or {}).get("when") or "")
 
 
 def book_of(s: dict) -> str:

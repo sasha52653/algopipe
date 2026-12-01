@@ -38,7 +38,7 @@ hidden results, only development results.
 
 You also set each member's next task. Use the knowledge base and this campaign to steer: explore what is untested,
 make promising but fragile ideas robust, keep the contrarian away from the dominant ideas. Give concrete tasks
-(mechanism, features, book, holding period), not formulas to copy.
+(mechanism, features, book, holding period), not formulas to copy.{ml}
 
 Answer with one JSON object:
 {{"send": [<numbers of eligible strategies to send>], "hold": {{"<number>": "<reason>"}}, "notes": "<what this round taught, 1-3 sentences>",
@@ -85,7 +85,7 @@ class Council:
         self.members = {m["role"]: {"client": mk(m), "id": m["id"], "blocking": m.get("blocking", True)} for m in spec["members"]}
         self.critics = spec.get("critics") or {}
         self.repairer = mk(spec["repairer"]) if spec.get("repairer") else None
-        self.system = PR.system_prompt(); self.knowledge = ""
+        self.system = PR.system_prompt(pilot.ml); self.knowledge = ""
         self.pool = cf.ThreadPoolExecutor(max_workers=8); self.pending: dict = {}
         self.p_rounds = os.path.join(pilot.out, "rounds.jsonl")
         past = [json.loads(x) for x in open(self.p_rounds)] if os.path.exists(self.p_rounds) else []
@@ -163,7 +163,10 @@ class Council:
 
     def orchestrate(self, rows: list[dict] | None = None) -> dict:
         roles = ", ".join(f'"{k}": "<task>"' for k in self.members)
-        system = LEAD.format(members="; ".join(f"{k} ({m['id']})" for k, m in self.members.items()), roles=roles)
+        ml = ("\nMembers can also propose model strategies (a LightGBM or ridge model over features and formulas, retrained walk-forward). "
+              "Each takes minutes to evaluate and adds more freedom to overfit: assign a model task only when several inputs already look "
+              "useful, at most one per round, usually to the refiner, naming the inputs to combine.") if self.P.ml else ""
+        system = LEAD.format(members="; ".join(f"{k} ({m['id']})" for k, m in self.members.items()), roles=roles, ml=ml)
         parts = [f"RESEARCH BRIEF\n{self.brief}", self.knowledge,
                  f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{self.history([visible(r) for r in self.P.rows])}"]
         if rows:
@@ -275,6 +278,8 @@ class Council:
                 pass
         self.pending.clear(); self.pool.shutdown(wait=False)
         P.log(f"stopped: {stop}")
+        if P.jobs is not None:
+            P.jobs.close()
         if P.kb is not None:
             P.kb.sync(P.cfg["kb"].get("sources", []), P.cfg["kb"].get("pilots", []))
         return {"stop": stop, "rounds": self.round, "proposals": len(P.rows), "spent": round(P.spent, 4)}

@@ -156,3 +156,43 @@ def test_report_first_n_and_overlap_between_arms(cfg):
     assert ov["b"]["new_vs_others"] <= 0.5                                       # b's first strategy is a's first, reworded
     assert ov["_all"]["ideas"] <= 4 and ov["a"]["ideas_found"] >= 1
     assert "Overlap between arms" in RP.markdown([dict(RP.summarize(c1["out"]), _key="a"), dict(RP.summarize(c2["out"]), _key="b")], ov)
+
+
+def ml_strat(model="ridge", params=None, cols=None, label=None, name="M"):
+    s = strat("0", name=name)
+    s["signal"] = {"type": "model", "model_spec": {"type": model, "params": params if params is not None else {"alpha": 1.0},
+                                                   "features": {"columns": cols or [["m", "mom", {"bars": 6}], ["r", "expr", {"expr": "-sum(lret, 3) / sigma"}]]},
+                                                   "label": label or {"name": "fwd_ret", "bars": 6, "vol_scaled": True, "clip": 4}}}
+    return s
+
+
+ML = {"refit": {"every": "5d", "from": "2026-03-25 00:00"}, "seeds": [0], "min_train_rows": 50}
+
+
+def test_model_strategies_train_walk_forward_and_validate(cfg):
+    c = dict(cfg, ml=ML, budget={"proposals": 2, "usd": 1.0})
+    p = Seen([ml_strat(), ml_strat(params={"alpha": 50.0}, name="M2")])
+    pl = LP.Pilot(c, p, log=lambda m: None)
+    pl.run()
+    r1, r2 = pl.rows
+    assert r1["status"] == "ok" and r1["confirm"]["windows"].keys() == {"dev", "c1"}, r1.get("error")
+    ms = r1["strategy"]["signal"]["model_spec"]
+    assert ms["train"] == [{"data": "g", "universe": {k: v for k, v in UNI.items() if k not in ("venue", "kind")}, "rows_to": c["dev"]["to"]}] and ms["seeds"] == [0]
+    man = json.load(open(os.path.join(c["runs"], r1["dev_run"], "manifest.json")))
+    assert man["inputs"]["signal_inputs"]["refit"]["from"] == ML["refit"]["from"] and man["inputs"]["window"]["from"] == ML["refit"]["from"]
+    assert r1["family"] == r2["family"] and r1["config"] != r2["config"] and "family already went to confirmation" in r2["stage"]
+    assert "model ridge" in p.prompts[-1] and "m=mom(bars=6)" in p.prompts[-1]
+
+
+@pytest.mark.parametrize("bad, msg", [({"params": {"alpha": -1}}, "alpha must be"), ({"params": {"n_estimators": 5}}, "not available"),
+                                      ({"cols": [["x", "nosuch", {}]]}, "unknown feature"), ({"cols": [["x", "expr", {"expr": "mom(bars=6) +"}]]}, "formula is invalid"),
+                                      ({"cols": [[f"c{i}", "mom", {"bars": 6}] for i in range(31)]}, "at most 30"),
+                                      ({"label": {"name": "peek", "bars": 6}}, "label must be"), ({"label": {"name": "fwd_ret", "bars": 99}}, "label bars"),
+                                      ({"model": "xgboost"}, "lightgbm or ridge")])
+def test_model_menu_is_enforced(cfg, bad, msg):
+    pl = LP.Pilot(dict(cfg, ml=ML), None, log=lambda m: None)
+    assert msg in pl.check(ml_strat(**bad))
+
+
+def test_model_strategies_need_ml_enabled(cfg):
+    assert "signal type must be one of" in LP.Pilot(cfg, None, log=lambda m: None).check(ml_strat())

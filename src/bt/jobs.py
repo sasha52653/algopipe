@@ -1,0 +1,72 @@
+"""Walk-forward prediction jobs: the expensive part of a model strategy, run on this machine or another.
+
+A job holds everything Session.model_signal needs: the strategy with its model_spec, the data key it predicts, the data
+specs of that key and of its training sources, and the refit block. Running it fills the store's prediction cache
+(cache/predictions/<key>.json, the scores file and the fitted models). A validation or a recorded run then reads the
+predictions from the cache. The cache key is a pure function of the inputs, the snapshot contents and the training
+code's fingerprint, so a job run on another machine with the same code and snapshot yields the predictions this machine
+would make; the job refuses to run when the code differs.
+
+  python -m bt.jobs run   SPEC.json --store S        run one job, print what it wrote
+  python -m bt.jobs files SPEC.json --store S        the store files a finished job wrote (to copy back)
+"""
+from __future__ import annotations
+import argparse, json, os, sys
+from . import train as TR, registry as R
+from .data import snapshot as snap
+from .data.store import Store
+
+
+def spec(datas: dict, s: dict, key: str, refit: dict) -> dict:
+    ms = s["signal"]["model_spec"]
+    keys = {key} | {src["data"] for src in ms["train"]}
+    return {"schema": "job/1", "kind": "predictions", "strategy": s, "key": key, "refit": refit,
+            "datas": {k: datas[k] for k in sorted(keys)}, "code": TR.code_fingerprint(), "commit": R.code_state()["commit"]}
+
+
+def path(store: Store, sp: dict) -> str:
+    from .validation import prediction_path
+    return prediction_path(store, sp["strategy"], sp["key"], sp["refit"], sp["datas"])
+
+
+def done(store: Store, sp: dict) -> bool:
+    return os.path.exists(path(store, sp))
+
+
+def files(store: Store, sp: dict) -> list[str]:
+    """Store-relative files a finished job wrote: the cache entry, the scores, the fitted models."""
+    p = path(store, sp); c = json.load(open(p))
+    out = [os.path.relpath(p, store.root), os.path.join("scores", f"{c['scores_id']}.parquet")]
+    out += sorted({os.path.join("models", "fits", b["fit"]) for b in c["blocks"] if b.get("fit")})
+    return out
+
+
+def snapshot_files(sp: dict) -> list[str]:
+    """Store-relative paths a machine needs to run the job: each snapshot's manifest and frozen copy."""
+    ids = sorted({d["snapshot"] for d in sp["datas"].values()})
+    return [x for i in ids for x in (os.path.join("snapshots", f"{i}.json"), os.path.join("snapshots", i))]
+
+
+def run(store: Store, sp: dict, log=None) -> dict:
+    if sp["code"] != TR.code_fingerprint():
+        raise RuntimeError(f"training code differs from the job's ({TR.code_fingerprint()} here, {sp['code']} in the job): "
+                           "predictions would not be the ones the job's machine expects")
+    from .validation import Session
+    for d in sp["datas"].values():
+        snap.load(store, d["snapshot"])                                  # the snapshot must be here
+    Session(store, sp["datas"], log or (lambda m: None)).model_signal(sp["strategy"], sp["key"], sp["refit"])
+    return {"done": True, "files": files(store, sp), "commit": R.code_state()["commit"]}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m bt.jobs"); ap.add_argument("cmd", choices=["run", "files"]); ap.add_argument("spec")
+    ap.add_argument("--store", required=True)
+    a = ap.parse_args(argv)
+    st = Store(os.path.expanduser(a.store)); sp = json.load(open(a.spec))
+    if a.cmd == "files":
+        print(json.dumps(files(st, sp))); return 0
+    print(json.dumps(run(st, sp, log=lambda m: print(m, file=sys.stderr, flush=True)))); return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

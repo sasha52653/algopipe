@@ -5,6 +5,7 @@ import json, re
 import numpy as np
 from . import catalog
 from .llm import Client
+from kb.describe import signal_text
 
 SYSTEM = """You are a quantitative researcher searching for systematic trading strategies on crypto perpetual futures.
 You write each strategy as a JSON file in the language below; a deterministic backtester runs it. You see the results
@@ -51,7 +52,7 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
            "by year = net %/yr within each year."]
     for r in sorted({x["n"]: x for x in keep}.values(), key=lambda r: r["n"]):
         s = r.get("strategy") or {}; d = r.get("dev")
-        sig = ((s.get("signal") or {}).get("expr") or "") + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
+        sig = signal_text(s) + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
         head = f"#{r['n']} {s.get('name', '')!s}"[:70] + (f" (by the {r['member']})" if r.get("member") else "")
         if d:
             yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (r.get("by_year") or {}).items())
@@ -89,8 +90,8 @@ def _json(text: str) -> dict:
     return max(found, key=lambda x: x[0])[1]
 
 
-def system_prompt() -> str:
-    return SYSTEM.format(reference=catalog.reference(), examples="\n".join(json.dumps(e) for e in catalog.EXAMPLES))
+def system_prompt(ml: dict | None = None) -> str:
+    return SYSTEM.format(reference=catalog.reference(ml), examples="\n".join(json.dumps(e) for e in catalog.EXAMPLES))
 
 
 class LLMProposer:

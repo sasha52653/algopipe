@@ -29,7 +29,10 @@ def _proposer(cfg, a):
     from . import proposers as PR
     if a.proposer == "random":
         return PR.RandomProposer(a.seed)
-    return PR.LLMProposer(cfg["model"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), cfg["budget"]["proposals"])
+    p = PR.LLMProposer(cfg["model"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), cfg["budget"]["proposals"])
+    if cfg.get("ml"):
+        p.system = PR.system_prompt(cfg["ml"])
+    return p
 
 
 def main(argv=None):

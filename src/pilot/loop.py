@@ -37,6 +37,25 @@ def load_config(path_or_dict) -> dict:
     return cfg
 
 
+def ml_refit(cfg: dict) -> dict | None:
+    ml = cfg.get("ml")
+    if not ml:
+        return None
+    return {"every": ml["refit"]["every"], "from": ml["refit"]["from"], "purge": "auto", "seeds": list(ml.get("seeds", [0, 1]))}
+
+
+def scheme_ml(cfg: dict) -> dict | None:
+    """The frozen scheme for model strategies: the same windows and rule, with the development window starting where
+    the walk-forward predictions start, and the refit block (training data is the development data only, so the
+    model that trades the confirmation windows is the one fitted through the end of development)."""
+    r = ml_refit(cfg)
+    if r is None:
+        return None
+    sc = scheme(cfg); sc["split"]["dev"] = dict(sc["split"]["dev"], **{"from": r["from"]}); sc["refit"] = r
+    sc["name"] += " (model strategies)"
+    return sc
+
+
 def scheme(cfg: dict) -> dict:
     """The one frozen scheme every gated strategy is validated with. The development window is the search window (one
     candidate: the strategy as written), so it is not a pass window and the recorded development run does not make
@@ -102,6 +121,12 @@ class Pilot:
         os.makedirs(self.out, exist_ok=True)
         self.ex = EX.load(cfg["execution"]); self.datas = cfg["data"]
         self.dk = cfg["dev"]["data"]; self.scheme = scheme(cfg)
+        self.ml = cfg.get("ml"); self.refit = ml_refit(cfg); self.scheme_ml = scheme_ml(cfg)
+        self.jobs = None
+        if self.ml and self.ml.get("compute"):                                # training jobs on the VPS and RunPod
+            from .jobs import Runner
+            self.jobs = Runner.from_config(self.store, self.datas, self.ml["compute"], lambda m: self.log(m))
+        self.signals = SIGNALS + (("model",) if self.ml else ())
         self.gate = rules.parse(cfg["gate"]); rules.parse(cfg["pass"])
         self.n_max = int(cfg["budget"]["proposals"]); self.usd_max = float(cfg["budget"]["usd"])
         self.campaign = cfg["campaign"]
@@ -168,24 +193,100 @@ class Pilot:
             return f"the strategy file is invalid: {str(e)[:600]}"
         if s["bar"] != self.datas[self.dk]["bar"]:
             return f"bar must be {self.datas[self.dk]['bar']}"
-        if s["signal"]["type"] not in SIGNALS:
-            return f"signal type must be one of {', '.join(SIGNALS)}"
+        if s["signal"]["type"] not in self.signals:
+            return f"signal type must be one of {', '.join(self.signals)}"
         if s["portfolio"]["type"] not in PORTFOLIOS:
             return f"portfolio type must be one of {', '.join(PORTFOLIOS)}"
         if set(s["universe"]) & {"include", "exclude", "sample"}:
             return "lists of instruments (include, exclude) and samples are not available: the strategy has to carry over to another exchange"
+        if s["signal"]["type"] == "model":
+            err = self.ml_check(s)
+            if err:
+                return err
+            s = self.ml_fill(s)
         cid = R.config_id(s, self.ex)
         if cid in self.configs:
             return f"this is identical to strategy #{self.configs[cid]}; propose a different one"
         d = self.cfg["dev"]
         try:
-            out = api.run(s, self.datas[self.dk], self.ex, self.store, d["from"], d["to"], runs=self.runs, panel=self.sess.panel(self.dk), campaign=self.campaign)
+            if s["signal"]["type"] == "model":
+                try:
+                    sig = self.ml_signal(s)
+                except GovernanceError:
+                    raise
+                except Exception as e:                                        # noqa: BLE001
+                    return f"the model could not be trained: {type(e).__name__}: {str(e)[:600]}"
+                out = api.run(s, self.datas[self.dk], self.ex, self.store, self.refit["from"], d["to"], runs=self.runs, panel=self.sess.panel(self.dk),
+                              campaign=self.campaign, signal=sig, signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
+            else:
+                out = api.run(s, self.datas[self.dk], self.ex, self.store, d["from"], d["to"], runs=self.runs, panel=self.sess.panel(self.dk), campaign=self.campaign)
         except GovernanceError:
             raise
         except Exception as e:                                                # noqa: BLE001
             return f"the backtest failed: {type(e).__name__}: {str(e)[:600]}"
         self.last = (s, out)
         return None
+
+    # ---- model strategies
+    def ml_check(self, s: dict) -> str | None:
+        """The model menu the proposers are given (catalog.ML_LIMITS); None when the spec keeps to it."""
+        from bt.features import FEATURES
+        from bt.strategy import expr as E
+        from .catalog import ML_LIMITS, LABELS_SHOWN, HIDDEN
+        sig = s["signal"]; ms = sig.get("model_spec")
+        if "model_id" in sig or not isinstance(ms, dict):
+            return "a model signal needs a model_spec (stored models are not available here)"
+        t = ms.get("type", "lightgbm")
+        if t not in ("lightgbm", "ridge"):
+            return f"model type must be lightgbm or ridge, not {t!r}"
+        for k, v in (ms.get("params") or {}).items():
+            if k not in ML_LIMITS[t]:
+                return f"{t} param {k!r} is not available (available: {', '.join(ML_LIMITS[t])})"
+            lo, hi = ML_LIMITS[t][k]
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
+                return f"{t} param {k} must be a number in {lo:g}..{hi:g}"
+        cols = (ms.get("features") or {}).get("columns")
+        if not isinstance(cols, list) or not cols:
+            return "model_spec.features.columns must be a non-empty list of [name, feature, params]"
+        if len(cols) > ML_LIMITS["max_columns"]:
+            return f"at most {ML_LIMITS['max_columns']} columns"
+        names = set()
+        for c in cols:
+            if not (isinstance(c, list) and len(c) == 3 and isinstance(c[0], str) and isinstance(c[2], dict)):
+                return f"column {c!r} must be [name, feature, params]"
+            if c[0] in names:
+                return f"column name {c[0]!r} is used twice"
+            names.add(c[0])
+            if c[1] == "expr":
+                try:
+                    E.parse(str(c[2].get("expr", "")))
+                except Exception as e:                                        # noqa: BLE001
+                    return f"column {c[0]}: the formula is invalid: {e}"
+            elif c[1] not in FEATURES or c[1] in HIDDEN:
+                return f"column {c[0]}: unknown feature {c[1]!r}"
+        lab = ms.get("label") or {}
+        if lab.get("name") not in LABELS_SHOWN or set(lab) - {"name", "bars", "vol_scaled", "clip"}:
+            return f"label must be {{\"name\": {' | '.join(LABELS_SHOWN)}, \"bars\": H, \"vol_scaled\": true|false, \"clip\": c}}"
+        lo, hi = ML_LIMITS["label_bars"]
+        if not isinstance(lab.get("bars"), int) or not lo <= lab["bars"] <= hi:
+            return f"label bars must be an integer in {lo}..{hi}"
+        return None
+
+    def ml_fill(self, s: dict) -> dict:
+        """The harness's part of a model spec: training data (the development data only), seeds, subsampling."""
+        s = copy.deepcopy(s); ms = s["signal"]["model_spec"]; ml = self.ml
+        uni = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
+        s["signal"]["model_spec"] = {"type": ms.get("type", "lightgbm"), "params": ms.get("params") or {}, "features": {"columns": ms["features"]["columns"]},
+                                     "label": ms["label"], "train": [{"data": self.dk, "universe": uni, "rows_to": self.cfg["dev"]["to"]}],
+                                     "seeds": list(ml.get("seeds", [0, 1])), "subsample_every_bars": ml.get("subsample_every_bars"),
+                                     "min_train_rows": int(ml.get("min_train_rows", 2000))}
+        return ST.load(s)
+
+    def ml_signal(self, s: dict):
+        """Walk-forward predictions on the development data (from the store's cache when a job already made them)."""
+        if getattr(self, "jobs", None) is not None:
+            self.jobs.ensure([(s, self.dk, self.refit)])
+        return self.sess.model_signal(s, self.dk, self.refit)
 
     def evaluate(self, p: dict, extra: dict | None = None) -> dict:
         """A proposal's row: its development results, the gate, the closest earlier strategies, and whether it may go to
@@ -234,7 +335,10 @@ class Pilot:
         """The frozen validation of an eligible row (its result is kept out of every prompt)."""
         row["stage"] = "sent to confirmation (result not shown)"
         try:
-            res = validate(row["strategy"], self.datas, self.ex, self.scheme, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
+            model = row["strategy"]["signal"]["type"] == "model"
+            if model and getattr(self, "jobs", None) is not None:              # predictions for every window, on the VPS and RunPod
+                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.cfg["dev"]] + self.cfg["confirm"]])
+            res = validate(row["strategy"], self.datas, self.ex, self.scheme_ml if model else self.scheme, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
                            campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=set(row.get("_also") or []))
             row["confirm"] = summarize(res)
         except GovernanceError:
@@ -279,6 +383,8 @@ class Pilot:
             if len(tail) == max_invalid_in_a_row and all(r["status"] == "invalid" for r in tail):
                 stop = f"{max_invalid_in_a_row} invalid proposals in a row"
         self.log(f"stopped: {stop}")
+        if self.jobs is not None:
+            self.jobs.close()
         if self.kb is not None:                                              # this campaign joins the knowledge base
             self.kb.sync(self.cfg["kb"].get("sources", []), self.cfg["kb"].get("pilots", []))
         return {"stop": stop, "proposals": len(self.rows), "spent": round(self.spent, 4)}

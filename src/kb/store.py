@@ -11,7 +11,7 @@ import numpy as np, pandas as pd
 from bt import registry as R, strategy as ST, execution as EX, api
 from bt.validation import apply_overrides, daily
 from bt.util import to_ns, BAR_NS
-from .describe import features_of, book_of
+from .describe import features_of, book_of, signal_text
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS strategies (config TEXT PRIMARY KEY, family TEXT, name TEXT, strategy TEXT, execution TEXT,
@@ -93,7 +93,7 @@ class KB:
         return out
 
     def _strategy(self, s: dict, ex: dict, config: str, campaign: str | None, recorded: str | None):
-        sig = (s.get("signal") or {}).get("expr") or (s.get("portfolio") or {}).get("when") or ""
+        sig = signal_text(s)
         self.db.execute("INSERT OR IGNORE INTO strategies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (config, R.family_id(s), s.get("name"), json.dumps(s, sort_keys=True), json.dumps(ex, sort_keys=True), sig,
                          ",".join(sorted(features_of(s))), book_of(s), (s.get("portfolio") or {}).get("type"),

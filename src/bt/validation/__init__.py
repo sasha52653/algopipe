@@ -52,6 +52,17 @@ def daily(bars: pd.DataFrame) -> pd.Series:
     return b["net"].groupby((b["time"].to_numpy() - 1) // DAY).sum()
 
 
+def prediction_path(store, s: dict, key: str, refit: dict, datas: dict) -> str:
+    """Where the walk-forward predictions of a model_spec strategy on data `key` are cached: a pure function of the
+    model spec, universe, refit block, data specs, snapshot contents and training code, so predictions made by a job on
+    another machine at the same code are found here (bt.jobs)."""
+    ms = s["signal"]["model_spec"]
+    snaps = {k: snap.load(store, datas[k]["snapshot"])["content_hash"] for k in {key} | {src["data"] for src in ms["train"]}}
+    cache_key = hash_obj({"ms": ms, "universe": s["universe"], "refit": refit, "test": datas[key],
+                          "train": {src["data"]: datas[src["data"]] for src in ms["train"]}, "snapshots": snaps, "code": TR.code_fingerprint(), "v": 2})[:16]
+    return os.path.join(store.root, "cache", "predictions", f"{cache_key}.json")
+
+
 class Session:
     """Caches panels, contexts and model predictions for one validation."""
 
@@ -120,10 +131,7 @@ class Session:
                 raise ValueError(f"training data {src['data']!r} has {self.datas[src['data']]['bar']} bars and the test data {key!r} "
                                  f"{self.datas[key]['bar']}: the label horizon and the purge are counted in bars, so the bars must match")
         pn = self.panel(key); mv = pn.main_view(); bar_ns = BAR_NS[pn.bar]
-        snaps = {k: snap.load(self.store, self.datas[k]["snapshot"])["content_hash"] for k in {key} | {src["data"] for src in ms["train"]}}
-        cache_key = hash_obj({"ms": ms, "universe": s["universe"], "refit": refit, "test": self.datas[key],
-                              "train": {src["data"]: self.datas[src["data"]] for src in ms["train"]}, "snapshots": snaps, "code": TR.code_fingerprint(), "v": 2})[:16]
-        cpath = os.path.join(self.store.root, "cache", "predictions", f"{cache_key}.json")
+        cpath = prediction_path(self.store, s, key, refit, self.datas)
         if os.path.exists(cpath):                             # walk-forward predictions are a pure function of their inputs
             c = json.load(open(cpath)); sc = SC.get(self.store, c["scores_id"])
             self.log(f"walk-forward predictions on {key} from cache ({c['scores_id']})")
