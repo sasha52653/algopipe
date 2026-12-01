@@ -142,3 +142,15 @@ def test_demean_within_a_continuous_feature_is_an_error_not_a_hang(cfg):
     s = strat("-mom(bars=6)"); s["signal"]["post"] = [{"op": "demean_within", "by": "sigma", "params": {}}]
     assert "at most 64 distinct values" in pl.check(s)
     assert pl.check(strat("demean_within(-mom(bars=6), vol_bucket(n=3))")) is None
+
+
+def test_resume_after_a_round_stopped_before_its_rows_were_saved(cfg):
+    c = dict(cfg, budget={"proposals": 3, "usd": 1.0})
+    pl = LP.Pilot(c, PR.ScriptedProposer([A, C]), log=lambda m: None)
+    pl.run()
+    import pandas as pd
+    d = pd.read_parquet(pl.p_daily); d["3"] = d["1"]; d.to_parquet(pl.p_daily)     # evaluated, then the process was killed
+    more = LP.Pilot(c, PR.ScriptedProposer([dict(A, name="A copy", portfolio=dict(A["portfolio"], hold_bars=4))]), log=lambda m: None)
+    assert list(more.daily.columns) == ["1", "2"]
+    more.run()
+    assert [r["n"] for r in more.rows] == [1, 2, 3] and more.rows[2]["status"] == "ok"

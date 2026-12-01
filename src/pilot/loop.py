@@ -156,6 +156,7 @@ class Pilot:
         self.idea_corr = float(cfg.get("same_idea_corr", 0.7))           # development daily returns this correlated = the same idea
         self.p_daily = os.path.join(self.out, "dev_daily.parquet")
         self.daily = pd.read_parquet(self.p_daily) if os.path.exists(self.p_daily) else pd.DataFrame()
+        self.daily = self.daily[[c for c in self.daily.columns if int(c) <= len(self.rows)]]   # a round stopped before its rows were saved
         self.prior_daily, self.prior_meta = pd.DataFrame(), pd.DataFrame()   # earlier campaigns' strategies on the same window (knowledge base)
         self.kb = self.view = None
 
