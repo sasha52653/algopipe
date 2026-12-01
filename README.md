@@ -199,6 +199,38 @@ PYTHONPATH=src python3 -m kb analyze --config pilots/hl_pilot_1.json    # an ana
   campaign's strategy that was already judged on the confirmation windows is not sent again, and earlier families of
   the same idea count toward its trials.
 
+## Model strategies and training jobs (`src/bt/train.py`, `src/bt/jobs.py`, `src/pilot/jobs.py`)
+
+With an `ml` block in the pilot or council config (`pilots/council_ml_1.json`), members can propose a learned model as
+the signal: LightGBM or ridge over registered features and formulas in the strategy language (`["name", "expr",
+{"expr": "-mom(bars=6)"}]`, so promising formulas become inputs), predicting `fwd_ret` or `resid2_fwd` over 3-42 bars.
+The model writes the model part only; the harness sets the training data (the development data only), the seeds,
+the subsampling and the refits, and checks the limits (30 columns, parameter bounds) before anything runs.
+
+- Walk-forward: retrained every 90 days on all earlier data from 1 June 2022 (`refit`), with a purge of the label
+  horizon + 1 bars, so a model's development results start there. Its development run is one recorded trial like any
+  other, with the refit block and the training data recorded as `signal_inputs`; the frozen validation uses the same
+  refits (`scheme_ml`). A refit whose training rows did not change reuses the previous fit.
+- Predictions are cached in the store (`cache/predictions/<key>.json` with the scores and fitted models); the key holds
+  the strategy's model part, the data, the refits, the training code's fingerprint and the library versions (numpy,
+  pandas, pyarrow, lightgbm, scikit-learn), so a different library version is a different prediction, never a silent
+  reuse.
+- Training jobs: a job spec names one walk-forward prediction; a job refuses to run when the training code or the
+  library versions differ from the spec. The pilot sends each model strategy's jobs (development and every
+  confirmation window) to a runner with two backends: the VPS (`vps_workers` subprocesses) and a RunPod CPU pod. For the
+  pod the runner starts the `algopipe-worker` pod (or creates one: 8 vCPU, else 4, in whichever region has capacity),
+  installs the VPS's exact library versions in a venv, copies the code and the snapshot files the job reads, runs the
+  job over SSH and copies the predictions back; at the end it terminates the pod (stops it when it has a network
+  volume). A job that fails on the pod runs on the VPS. Without a RunPod API key (`RUNPOD_API_KEY` or
+  `~/.config/algopipe/runpod.key`, chmod 600) and an SSH key (`~/.ssh/algopipe_runpod`), jobs run on the VPS only.
+- Same predictions on both machines: one Binance walk-forward on a 4 vCPU RunPod pod gave scores identical to the
+  VPS's to the bit (53 s with the venv set up, 21 s on the VPS). Before the library versions were pinned the pod's
+  newer numpy and pandas gave different predictions, which is why they are part of the key.
+- Shuffled labels (1 Dec 2026, a LightGBM model over seven features on the 40 most liquid Binance coins, June 2022 -
+  July 2024, top and bottom 8, 3-day hold): real labels net +13.4% (gross +28.2%, Sharpe 0.71); labels shuffled across
+  coins within each bar net -27.5% and -37.8% (gross +1.0% and -21.8%), i.e. the costs and nothing else.
+  `"shuffle_seed"` in a label spec does this for any model.
+
 ## Phase 1 acceptance
 
 `scripts/accept_phase1.py` builds panels from the `research-2026-11-30` snapshot and compares them with the research

@@ -196,3 +196,19 @@ def test_model_menu_is_enforced(cfg, bad, msg):
 
 def test_model_strategies_need_ml_enabled(cfg):
     assert "signal type must be one of" in LP.Pilot(cfg, None, log=lambda m: None).check(ml_strat())
+
+
+def test_shipped_configs_load():
+    """Every config in pilots/ loads; one with an ml block gives a refit block, a model scheme and the model reference."""
+    import glob
+    from pilot import catalog as CT
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "pilots")
+    files = sorted(glob.glob(os.path.join(root, "*.json")))
+    assert files
+    for f in files:
+        c = LP.load_config(f)
+        assert c["holdout"]["from"] and "{n_max}" in c["brief"]
+        if c.get("ml"):
+            assert LP.ml_refit(c)["from"] == c["ml"]["refit"]["from"]
+            assert LP.scheme_ml(c)["split"]["dev"]["from"] == c["ml"]["refit"]["from"]
+            assert "Model signal" in CT.reference(c["ml"])
