@@ -86,8 +86,8 @@ class SSH:
         with self._lock:
             if not self.ready:
                 self.ssh(f"mkdir -p {self.repo} {self.rstore} && (command -v rsync >/dev/null || (apt-get update -qq && apt-get install -y -qq rsync >/dev/null))")
-                self.ssh(f"{self.python} -c 'import numpy, pandas, pyarrow, jsonschema, lightgbm' 2>/dev/null || "
-                         f"{self.python} -m pip install -q --break-system-packages numpy pandas pyarrow jsonschema lightgbm", timeout=1200)
+                self.ssh(f"{self.python} -c 'import numpy, pandas, pyarrow, jsonschema, lightgbm, sklearn' 2>/dev/null || "
+                         f"{self.python} -m pip install -q --break-system-packages numpy pandas pyarrow jsonschema lightgbm scikit-learn", timeout=1200)
                 self.ready = True
             self.rsync(os.path.join(REPO, "src") + "/", self.remote(f"{self.repo}/src/"), extra=("--delete", "--exclude", "__pycache__"))
             for rel in J.snapshot_files(self.store, sp):
