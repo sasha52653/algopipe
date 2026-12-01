@@ -41,4 +41,5 @@ if [ "${SKIP_FIRST_FILL:-0}" != "1" ]; then
   nohup bash -c "$F --tables funding --since 2023-05-01" >> "$STORE/logs/funding_backfill.log" 2>&1 &
   echo "first fill started in the background: tail -f $STORE/logs/first_fill.log $STORE/logs/funding_backfill.log"
 fi
+grep -q BT_GOVERNANCE "$REPO/.venv/bin/activate" || printf '\nexport BT_GOVERNANCE=$HOME/algopipe-runs\nexport BT_RUNS=$HOME/algopipe-runs\n' >> "$REPO/.venv/bin/activate"
 echo "check any time:  BT_STORE=$STORE $REPO/.venv/bin/bt data status"

@@ -96,6 +96,15 @@ windows where the strategy's family already had results before that (verdict `un
 tried is a trial and the deflated Sharpe uses that count; vault windows need a recorded, single-use release; runs from
 uncommitted code cannot pass.
 
+The registry, the frozen specs and the vault live in one governance folder (`BT_GOVERNANCE`; without it, the runs
+folder). Set it once on a machine, so a new runs folder or a new campaign name is not a clean slate: the deflated Sharpe
+counts every trial in the registry, and a batch is judged against at least its own size (`--planned-trials`). Registry
+lines are chained by hash, and the vault and spec files are tied to the registry, so an edited, deleted or truncated
+file is refused (`bt registry verify`); a deliberate manual repair is recorded with `bt registry reseal --note`. With
+`BT_GOVERNANCE` set, the Python API refuses unrecorded backtests on a reserved holdout. None of this stops a person who
+rewrites the files and the chain by hand: keep the folder writable only by the account that runs bt.
+`scripts/governance_attacks.py` tries 22 ways around these rules; all are stopped.
+
 `scripts/accept_phase4.py`: the listing study from one strategy file and one scheme selects the research setting
 (age 1-30 days, BTC hedge, 40% guard) and gives 76.8 / 58.2 / 123.4 %/yr; the training rows equal the research rows
 (1,345,725 Binance and 345,203 HL rows, difference 0); 21 monthly walk-forward refits of model C reproduce the research
