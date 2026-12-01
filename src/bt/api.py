@@ -129,24 +129,30 @@ def _sigma_full(cx, pn, mv) -> np.ndarray:
 
 
 def run(strategy, data, execution, store: Store, frm: str, to: str | None = None, runs: str | None = "runs", panel=None, campaign: str = "default",
-        engine: str = "auto") -> dict:
+        engine: str = "auto", signal=None, signal_inputs: dict | None = None) -> dict:
     """One backtest measured on [frm, to); the book is built from data before frm. Returns {run_id, run_dir, metrics, ...}.
     runs=None runs without recording (tests, acceptance checks): it is an unrecorded backtest, so with BT_GOVERNANCE set
     it may not touch a reserved holdout. Every recorded run is a trial of its family. A vault release is checked before
-    the run and consumed (by this run id) only once the run has a result."""
+    the run and consumed (by this run id) only once the run has a result.
+    signal: a precomputed (n_times, n_main) score array (walk-forward predictions of a model_spec strategy) with
+    signal_inputs, everything it was computed from (refit block, training data specs), recorded as part of the run."""
     s, ds, ex = ST.load(_obj(strategy)), _obj(data), EX.load(_obj(execution))
+    if signal is not None and not signal_inputs:
+        raise ValueError("a recorded run with a precomputed signal needs signal_inputs: what the signal was computed from")
     if runs is None:
-        return backtest(s, ds, ex, store, frm, to, panel, engine=engine, _recorded=False)
+        return backtest(s, ds, ex, store, frm, to, panel, signal=signal, engine=engine, _recorded=False)
     from .validation import governance as GV
     vw = vault_windows(ds, to_ns(frm), to_ns(to) if to else None)
     GV.Vault(runs).check(vw, consume_for=None)
-    out = backtest(s, ds, ex, store, frm, to, panel, engine=engine, _recorded=True)
+    out = backtest(s, ds, ex, store, frm, to, panel, signal=signal, engine=engine, _recorded=True)
     met, al, window, led = out["metrics"], out["alarms"], out["window"], out["ledger"]
     man_snap = snap.load(store, ds["snapshot"])
     code = R.code_state()
     inputs = {"strategy": s, "data": ds, "execution": ex, "scheme": None, "window": {"from": frm, "to": to}}
     if engine != "auto":
         inputs["engine"] = engine                           # a forced engine is part of what was run
+    if signal_inputs:
+        inputs["signal_inputs"] = signal_inputs             # how the walk-forward signal was made
     rid = R.run_id(inputs, man_snap["content_hash"], code["commit"]); fam = R.family_id(s)
     releases = GV.Vault(runs).check(vw, consume_for=rid)
     reg = R.Registry(runs)

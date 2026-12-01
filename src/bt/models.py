@@ -58,7 +58,8 @@ def predict(store, model_id: str, cx: Context) -> np.ndarray:
     import lightgbm as lgb
     b = load(store, model_id)
     cols = columns(b)
-    feats = [cx.get(f, **p) for _, f, p in cols]
+    from .train import values
+    feats = [values(cx, f, p) for _, f, p in cols]
     ti, ii = np.nonzero(cx.universe)
     out = np.full(cx.panel.shape, np.nan)
     if not len(ti):

@@ -15,7 +15,8 @@ from .features import Context
 from .features.library import SETS
 from . import labels as LB
 
-MODEL_TYPES = {"lightgbm"}
+MODEL_TYPES = {"lightgbm", "ridge"}
+RIDGE_PARAMS = {"alpha"}
 DEFAULT_LGB = dict(n_estimators=300, learning_rate=0.03, num_leaves=15, max_depth=4, min_child_samples=500,
                    subsample=0.7, subsample_freq=1, colsample_bytree=0.7, reg_lambda=10.0, verbose=-1, n_jobs=1)
 
@@ -25,7 +26,10 @@ SEED_KEYS = {"random_state", "seed", "random_seed", "bagging_seed", "feature_fra
 
 
 def check_model(ms: dict) -> None:
-    """Refuse model params that would fight the seeds list (every seed would fit the same model)."""
+    """Refuse an unregistered model type, and model params that would fight the seeds list (every seed would fit the
+    same model)."""
+    if ms.get("type", "lightgbm") not in MODEL_TYPES:
+        raise ValueError(f"model type {ms.get('type')!r} is not registered ({', '.join(sorted(MODEL_TYPES))})")
     bad = SEED_KEYS & set(ms.get("params") or {})
     if bad:
         raise ValueError(f"model params {sorted(bad)}: seeds are set by the seeds list (one model per seed), not in params")
@@ -39,7 +43,7 @@ def code_fingerprint() -> str:
         root = os.path.dirname(os.path.abspath(__file__)); h = hashlib.sha256()
         files = [os.path.join("features", f) for f in sorted(os.listdir(os.path.join(root, "features"))) if f.endswith(".py")]
         files += ["labels.py", "train.py", "models.py", os.path.join("data", "panel.py"), os.path.join("data", "universe.py"),
-                  os.path.join("strategy", "build.py"), "util.py"]
+                  os.path.join("strategy", "build.py"), os.path.join("strategy", "expr.py"), "util.py"]
         for f in files:
             h.update(f.encode()); h.update(open(os.path.join(root, f), "rb").read())
         _FP = h.hexdigest()[:16]
@@ -47,9 +51,25 @@ def code_fingerprint() -> str:
 
 
 def columns(features: dict) -> list:
+    """[(name, feature, params)]. A column whose feature is "expr" is a formula in the strategy language
+    (params {"expr": "..."}), evaluated causally like a strategy's signal."""
     if "set" in features:
         return SETS[features["set"]](**features.get("params", {}))
-    return [tuple(c) for c in features["columns"]]
+    out = [tuple(c) for c in features["columns"]]
+    for name, f, p in out:
+        if f == "expr":
+            from .strategy import expr as E
+            E.parse(p["expr"])                                     # refuse a bad formula before any training
+    return out
+
+
+def values(cx: Context, f: str, p: dict) -> np.ndarray:
+    """One feature column on a Context: a registered feature, or a formula (f == "expr")."""
+    if f == "expr":
+        from .strategy import expr as E
+        x = np.asarray(E.evaluate(E.parse(p["expr"], cx.bpd), cx), float)
+        return np.broadcast_to(x, cx.panel.shape) if x.ndim == 0 else x
+    return cx.get(f, **p)
 
 
 def _universe(panel, uni: dict):
@@ -78,7 +98,7 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
     ti, ii = np.nonzero(m)
     X = np.empty((len(ti), len(cols)), dtype=np.float32)
     for j, (_, f, p) in enumerate(cols):
-        X[:, j] = cx.get(f, **p)[ti, ii]
+        X[:, j] = values(cx, f, p)[ti, ii]
     X[~np.isfinite(X)] = np.nan
     out = {"X": X, "t": t[ti], "ins": np.array(mv.instruments)[ii].astype(str)}
     out["y"] = LB.compute(cx, label_spec)[ti, ii].astype(np.float32) if label_spec else np.full(len(ti), np.nan, np.float32)
@@ -96,19 +116,44 @@ def blocks(start_ns: int, end_ns: int, every_ns: int) -> list[tuple[int, int]]:
     return out
 
 
-def _fit_predict(model: dict, Xtr, ytr, Xte, seeds) -> tuple[np.ndarray, list[str]]:
-    import lightgbm as lgb
+def _fit(model: dict, Xtr, ytr, seeds) -> tuple[list, list[str]]:
+    """Fitted models (one per seed; one for ridge, which has no randomness) and their texts (saved with each fit)."""
     bad = SEED_KEYS & set(model.get("params", {}))
     if bad:
         raise ValueError(f"model params {sorted(bad)}: seeds are set by the seeds list (one model per seed), not in params")
     if not len(seeds):
         raise ValueError("at least one seed is needed")
+    if model.get("type", "lightgbm") == "ridge":
+        extra = set(model.get("params", {})) - RIDGE_PARAMS
+        if extra:
+            raise ValueError(f"ridge takes only {sorted(RIDGE_PARAMS)}, not {sorted(extra)}")
+        X = np.asarray(Xtr, float); y = np.asarray(ytr, float)
+        mu = np.nanmean(X, axis=0); sd = np.nanstd(X, axis=0); mu = np.where(np.isfinite(mu), mu, 0.0); sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0)
+        Z = np.nan_to_num((X - mu) / sd, nan=0.0)                  # a missing value is the training mean
+        alpha = float(model.get("params", {}).get("alpha", 1.0)) * len(Z)
+        b0 = float(y.mean()); coef = np.linalg.solve(Z.T @ Z + alpha * np.eye(Z.shape[1]), Z.T @ (y - b0))
+        m = {"type": "ridge", "mean": mu.tolist(), "std": sd.tolist(), "coef": coef.tolist(), "intercept": b0, "alpha": alpha / len(Z)}
+        return [m], [json.dumps(m)]
+    import lightgbm as lgb
     params = dict(DEFAULT_LGB, **model.get("params", {}))
-    out = np.zeros(len(Xte)); texts = []
-    for s in seeds:
-        m = lgb.LGBMRegressor(random_state=s, **params).fit(Xtr, ytr)
-        out += m.predict(Xte); texts.append(m.booster_.model_to_string())
-    return out / len(seeds), texts
+    ms = [lgb.LGBMRegressor(random_state=s, **params).fit(Xtr, ytr) for s in seeds]
+    return ms, [m.booster_.model_to_string() for m in ms]
+
+
+def _predict(models: list, Xte) -> np.ndarray:
+    out = np.zeros(len(Xte))
+    for m in models:
+        if isinstance(m, dict):
+            Z = np.nan_to_num((np.asarray(Xte, float) - np.array(m["mean"])) / np.array(m["std"]), nan=0.0)
+            out += Z @ np.array(m["coef"]) + m["intercept"]
+        else:
+            out += m.predict(Xte)
+    return out / len(models)
+
+
+def _fit_predict(model: dict, Xtr, ytr, Xte, seeds) -> tuple[np.ndarray, list[str]]:
+    ms, texts = _fit(model, Xtr, ytr, seeds)
+    return _predict(ms, Xte), texts
 
 
 def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_ns: int, subsample_bars: int | None,
@@ -117,7 +162,7 @@ def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_n
     """Returns (predictions aligned with test rows, [{block, train_rows, test_rows, fit}])."""
     if model.get("type", "lightgbm") not in MODEL_TYPES:
         raise ValueError(f"model type {model.get('type')!r} is not registered")
-    pred = np.full(len(test["t"]), np.nan); info = []
+    pred = np.full(len(test["t"]), np.nan); info = []; last = (None, None, None, None)   # (training rows, models, texts, fit id)
     sub = np.isfinite(train["y"])
     if subsample_bars:
         sub &= (train["t"] // bar_ns) % subsample_bars == 0
@@ -128,7 +173,15 @@ def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_n
         te = (test["t"] >= s) & (test["t"] < e)
         if tr.sum() < min_train_rows or te.sum() == 0:
             continue
-        pred[te], texts = _fit_predict(model, train["X"][tr], train["y"][tr], test["X"][te], seeds)
+        key = hashlib.sha256(np.flatnonzero(tr).tobytes()).hexdigest()
+        if key == last[0]:                                        # same training rows as the block before: the same models
+            pred[te] = _predict(last[1], test["X"][te])
+            info.append({"block": [int(s), int(e)], "train_rows": int(tr.sum()), "test_rows": int(te.sum()), "fit": last[3], "reused": True})
+            if log:
+                log(f"  block {k + 1}/{len(blk)} {pd.Timestamp(s, tz='UTC').date()}: training rows unchanged, previous fit reused")
+            continue
+        ms, texts = _fit(model, train["X"][tr], train["y"][tr], seeds)
+        pred[te] = _predict(ms, test["X"][te])
         fit_id = None
         if save_fits:
             fit_id = hashlib.sha256("".join(texts).encode()).hexdigest()[:16]
@@ -139,6 +192,7 @@ def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_n
                     open(os.path.join(d + ".tmp", f"seed{seeds[i]}.txt"), "w").write(txt)
                 os.replace(d + ".tmp", d)
         info.append({"block": [int(s), int(e)], "train_rows": int(tr.sum()), "test_rows": int(te.sum()), "fit": fit_id})
+        last = (key, ms, texts, fit_id)
         if log:
             log(f"  refit {k + 1}/{len(blk)} {pd.Timestamp(s, tz='UTC').date()} train {int(tr.sum())} test {int(te.sum())}")
     return pred, info

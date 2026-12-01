@@ -309,3 +309,67 @@ def test_validate_also_families_and_variance_source(gstore, tmp_path):
     other2 = dict(other, signal={"type": "expression", "expr": "-sum(lret, 9) / sigma * 3 + 0"})
     c = validate(other2, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=runs, campaign="k", also_families={R.family_id(golden_strategy())})
     assert c["verdict"] == "unfrozen" and c["trials"]["this_strategy_family"] >= 2      # the same idea was already judged on confirm
+
+
+def _ml_strategy(model_type="lightgbm", params=None, cols=None, rows_to=None):
+    s = golden_strategy()
+    tr = {"data": "g", "universe": MG.UNI}
+    if rows_to:
+        tr["rows_to"] = rows_to
+    s["signal"] = {"type": "model", "post": s["signal"]["post"],
+                   "model_spec": {"type": model_type, "seeds": [0, 1], "params": params if params is not None else {"n_estimators": 5, "num_leaves": 4, "min_child_samples": 20, "max_depth": 3},
+                                  "features": {"columns": cols or [["mom_1d", "mom", {"bars": 6}], ["rev", "expr", {"expr": "-sum(lret, 3) / sigma"}]]},
+                                  "label": {"name": "fwd_ret", "bars": 6, "vol_scaled": True, "clip": 4}, "train": [tr], "min_train_rows": 50}}
+    s["universe"] = dict(MG.UNI)
+    return s
+
+
+ML_SCHEME = {"schema": "validation/1", "split": {"type": "regimes", "data": "g", "windows": {"late": ["2026-04-25 00:00", None]}},
+             "refit": {"every": "5d", "from": "2026-04-20 00:00"}, "pass": "all(regimes, net > -1000)"}
+
+
+def test_formula_features_ridge_and_fit_reuse(gstore, tmp_path):
+    pytest.importorskip("lightgbm")
+    a = validate(_ml_strategy(), {"g": MG.DATA}, MG.EXEC["research"], ML_SCHEME, gstore, runs=str(tmp_path / "a"))
+    assert a["verdict"] in ("pass", "fail") and a["refits"]["g"]["blocks"]
+    with pytest.raises(Exception):
+        validate(_ml_strategy(cols=[["bad", "expr", {"expr": "nosuch(bars=2) +"}]]), {"g": MG.DATA}, MG.EXEC["research"], ML_SCHEME, gstore, runs=str(tmp_path / "b"))
+    r1 = validate(_ml_strategy("ridge", {"alpha": 0.5}), {"g": MG.DATA}, MG.EXEC["research"], ML_SCHEME, gstore, runs=str(tmp_path / "c"))
+    shutil.rmtree(os.path.join(gstore.root, "cache"))
+    r2 = validate(_ml_strategy("ridge", {"alpha": 0.5}), {"g": MG.DATA}, MG.EXEC["research"], ML_SCHEME, gstore, runs=str(tmp_path / "d"))
+    assert r1["refits"]["g"]["scores_id"] == r2["refits"]["g"]["scores_id"]                     # ridge is deterministic
+    with pytest.raises(ValueError, match="ridge takes only"):
+        validate(_ml_strategy("ridge", {"alpha": 1, "n_estimators": 5}), {"g": MG.DATA}, MG.EXEC["research"], ML_SCHEME, gstore, runs=str(tmp_path / "e"))
+    with pytest.raises(ValueError, match="not registered"):
+        validate(_ml_strategy("xgboost"), {"g": MG.DATA}, MG.EXEC["research"], ML_SCHEME, gstore, runs=str(tmp_path / "f"))
+    # training rows stop at 2026-04-26: later blocks see the same rows and reuse the fit, with the same predictions as fresh fits
+    fz = validate(_ml_strategy(rows_to="2026-04-26 00:00"), {"g": MG.DATA}, MG.EXEC["research"], ML_SCHEME, gstore, runs=str(tmp_path / "g"))
+    blocks = fz["refits"]["g"]["blocks"]
+    assert any(b.get("reused") for b in blocks) and len({b["fit"] for b in blocks if b.get("reused")}) == 1
+    from bt import train as TR
+    import numpy as np
+    rng = np.random.default_rng(0); X = rng.normal(size=(300, 2)).astype(np.float32); y = (X[:, 0] + rng.normal(size=300) * 0.1).astype(np.float32)
+    t = np.repeat(np.arange(30), 10) * 4 * 3600 * 10**9
+    tr = {"X": X, "y": y, "t": t}; te = {"X": X, "t": t, "y": y}
+    blk = [(int(t[100]), int(t[150])), (int(t[150]), int(t[200]))]
+    p1, i1 = TR.walk_forward(gstore, {"type": "ridge"}, tr, te, blk, 0, None, 4 * 3600 * 10**9, (0,), 10, save_fits=False)
+    tr2 = dict(tr, y=np.where(t <= blk[0][0], y, np.nan).astype(np.float32))             # no new labelled rows for block 2
+    p2, i2 = TR.walk_forward(gstore, {"type": "ridge"}, tr2, te, blk, 0, None, 4 * 3600 * 10**9, (0,), 10, save_fits=False)
+    assert i2[1].get("reused") and not i1[1].get("reused")
+    assert np.allclose(p2[te["t"] >= blk[1][0]][: (t < blk[1][1]).sum() - (t < blk[1][0]).sum()],
+                       TR._fit_predict({"type": "ridge"}, X[t <= blk[0][0]], y[t <= blk[0][0]], X[(t >= blk[1][0]) & (t < blk[1][1])], (0,))[0])
+
+
+def test_recorded_run_with_a_walk_forward_signal(gstore, tmp_path):
+    from bt import api
+    import numpy as np
+    from bt.data import panel as P
+    pn = P.build(gstore, MG.DATA); sig = np.random.default_rng(1).normal(size=pn.main_view().shape)
+    s = golden_strategy()
+    with pytest.raises(ValueError, match="signal_inputs"):
+        api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-01 00:00", None, runs=str(tmp_path / "r"), panel=pn, signal=sig)
+    a = api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-01 00:00", None, runs=str(tmp_path / "r"), panel=pn, signal=sig, signal_inputs={"refit": {"every": "5d"}})
+    b = api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-01 00:00", None, runs=str(tmp_path / "r"), panel=pn, signal=sig, signal_inputs={"refit": {"every": "10d"}})
+    assert a["run_id"] != b["run_id"]
+    man = json.load(open(os.path.join(a["run_dir"], "manifest.json")))
+    assert man["inputs"]["signal_inputs"] == {"refit": {"every": "5d"}}
