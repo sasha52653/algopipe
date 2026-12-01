@@ -248,30 +248,33 @@ class Pilot:
         return None
 
     def tradable(self, s: dict) -> str | None:
-        """Enough coins in the universe for the book on every confirmation window's data on the last day before that
-        window starts (never the window itself: what the strategy starts the window with, history filters included), so
-        a strategy that could hardly trade on another exchange is fixed before it uses a trial. None when it can trade;
-        config tradable_check false turns the check off."""
+        """Whether the universe holds enough coins for the book (n_long + n_short, and at least min_names) on at least half
+        of the bars of every confirmation window whose data differs from the development data, so a strategy that could
+        hardly trade on another exchange is fixed before it uses a trial. It reads only how many coins pass the universe
+        filters there (dollar volume, history, activity), never a return, and tells the author only "fewer than half"
+        and the count on the last day before the window. None when it can trade; config tradable_check false turns the
+        check off. In council-1 and council-ml-1, 25 of 130 strategies made exactly nothing on Hyperliquid."""
         if not self.cfg.get("tradable_check", True):
             return None
         from bt.strategy.build import universe_mask
-        pf = s["portfolio"]
+        pf = s["portfolio"]; day = 86400 * 10**9
         need = max(int(pf.get("min_names", 15)), int(pf.get("n_long", 5)) + int(pf.get("n_short", 5))) if pf["type"] == "top_bottom" else 1
         for w in self.cfg["confirm"]:
             if w["data"] == self.dk:
                 continue
-            pn = self.sess.panel(w["data"]); t1 = to_ns(w["from"]); t0 = t1 - 86400 * 10**9
-            rows = (pn.times >= t0) & (pn.times < t1)
-            if not rows.any():
+            pn = self.sess.panel(w["data"]); t1, t2 = to_ns(w["from"]), to_ns(w["to"])
+            m = universe_mask(s, pn); n = m.sum(axis=1)
+            inside = (pn.times >= t1) & (pn.times < t2)
+            if not inside.any() or float(np.mean(n[inside] >= need)) >= 0.5:
                 continue
-            n = universe_mask(s, pn)[rows].sum(axis=1); med = float(np.median(n))
-            if med < need:
-                venue, days = self.datas[w["data"]]["venue"], int((t1 - to_ns(self.datas[w["data"]]["from"])) // (86400 * 10**9))
-                hist = s["universe"].get("min_history_days")
-                return (f"at the start of its later test period on {venue} this universe holds {med:.0f} coins, and this book needs {need}"
-                        + (" (n_long + n_short, and at least min_names)" if pf["type"] == "top_bottom" else "") + ": it would hardly trade there. "
-                        + (f"The {venue} data before that period covers {days} days, so min_history_days {hist} leaves few coins; " if hist and hist > days - 30 else "")
-                        + f"use a universe that exists on {venue} too (e.g. top_n_by_adv 30-60, or min_adv_usd of 1-5 million) or a book that needs fewer coins.")
+            before = (pn.times >= t1 - day) & (pn.times < t1)
+            start = int(np.median(n[before])) if before.any() else 0
+            venue, days = self.datas[w["data"]]["venue"], int((t1 - to_ns(self.datas[w["data"]]["from"])) // day)
+            hist = s["universe"].get("min_history_days")
+            return (f"on {venue} this universe holds enough coins for this book ({need}" + (": n_long + n_short, and at least min_names" if pf["type"] == "top_bottom" else "")
+                    + f") on fewer than half of the bars of its later test period, so it would hardly trade there (on the day before that period it holds {start}). "
+                    + (f"The {venue} data before that period covers {days} days, so min_history_days {hist} removes coins for a long time; " if hist and hist > days - 30 else "")
+                    + f"Use a universe that exists on {venue} too (e.g. top_n_by_adv 30-60, or min_adv_usd of 1-5 million) or a book that needs fewer coins.")
         return None
 
     # ---- model strategies

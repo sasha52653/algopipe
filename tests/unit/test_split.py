@@ -70,7 +70,7 @@ def test_tradability_check_before_the_trial(cfg):
     err = pl.check(thin)
     assert err and "hardly trade" in err and "hyperliquid" in err and pl.last is None
     big = copy.deepcopy(A); big["portfolio"].update(n_long=40, n_short=40)
-    assert "needs 80" in pl.check(big)
+    assert "(80: n_long" in pl.check(big)
     assert pl.check(A) is None
     assert LP.Pilot(dict(c, tradable_check=False), None, log=lambda m: None).check(thin) != err
 
