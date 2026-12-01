@@ -18,7 +18,7 @@ from bt.validation import Session, validate, apply_overrides, daily, rules, gove
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage")     # all a proposer ever sees of a row
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member")     # all a proposer ever sees of a row
 DEV_KEYS = ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")
@@ -187,32 +187,34 @@ class Pilot:
         self.last = (s, out)
         return None
 
-    def step(self) -> dict:
-        n = len(self.rows) + 1; t = time.time()
-        p = self.proposer.propose([visible(r) for r in self.rows], self.check)
+    def evaluate(self, p: dict, extra: dict | None = None) -> dict:
+        """A proposal's row: its development results, the gate, the closest earlier strategies, and whether it may go to
+        confirmation (row["eligible"]). Nothing is validated or saved here; the row joins self.rows."""
+        n = len(self.rows) + 1
         with open(self.p_calls, "a") as f:
             for i, c in enumerate(p["calls"]):
                 f.write(json.dumps({"n": n, "attempt": i, **c}, default=str) + "\n")
         cost = float(sum(c.get("cost") or 0.0 for c in p["calls"])); self.spent += cost
-        row = {"n": n, "proposer": self.proposer.kind, "hypothesis": p.get("hypothesis"), "differs": p.get("differs"), "repaired": bool(p.get("repaired")),
-               "errors": p.get("errors") or [],
+        row = {"n": n, "proposer": getattr(self.proposer, "kind", "council"), "hypothesis": p.get("hypothesis"), "differs": p.get("differs"),
+               "repaired": bool(p.get("repaired")), "errors": p.get("errors") or [],
                "calls": len(p["calls"]), "cost": round(cost, 6), "tokens_in": sum(c.get("prompt_tokens") or 0 for c in p["calls"]),
-               "tokens_out": sum(c.get("completion_tokens") or 0 for c in p["calls"])}
+               "tokens_out": sum(c.get("completion_tokens") or 0 for c in p["calls"]), **(extra or {})}
         if not p["valid"]:
-            row.update(status="invalid", error=p["error"], strategy=p.get("strategy"))
+            row.update(status="invalid", error=p["error"], strategy=p.get("strategy"), eligible=False)
         else:
-            s, out = self.last
+            s, out = p["checked"] if p.get("checked") else self.last
             fam, cid = R.family_id(s), R.config_id(s, self.ex)
             mb = out["ledger"].bars[out["ledger"].bars["phase"] == "measure"]
             row.update(status="ok", strategy=s, family=fam, config=cid, dev_run=out["run_id"],
                        dev={k: (round(out["metrics"][k], 4) if isinstance(out["metrics"].get(k), float) else out["metrics"].get(k)) for k in DEV_KEYS},
-                       by_year=by_year(mb, s["bar"]), alarms=out["alarms"], gate=gate_ok(self.gate, out["metrics"]))
+                       by_year=by_year(mb, s["bar"]), alarms=out["alarms"], gate=gate_ok(self.gate, out["metrics"]), eligible=False)
             self.configs[cid] = n
             dd = daily(mb); rel = self.related(dd)
             if rel:
                 k = max(rel, key=rel.get); row["nearest"] = [self.label(k), rel[k]]
             same = {k: c for k, c in rel.items() if c >= self.idea_corr}
             row["same_idea"] = sorted(self.label(k) for k in same)
+            row["_also"] = sorted({self.family_of(k) for k in same if self.family_of(k)})
             seen = sorted((k for k in same if self.judged(k)), key=lambda k: -same[k])
             if not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
@@ -222,27 +224,43 @@ class Pilot:
                 row["stage"] = (f"development only (same idea as {self.label(seen[0])}: daily returns correlated {same[seen[0]]:.2f} on development; "
                                 f"it already went to confirmation)")
             else:
-                row["stage"] = "sent to confirmation (result not shown)"
-                also = {self.family_of(k) for k in same if self.family_of(k)}
-                try:
-                    res = validate(s, self.datas, self.ex, self.scheme, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
-                                   campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=also)
-                    row["confirm"] = summarize(res)
-                except GovernanceError:
-                    raise
-                except Exception as e:                                        # noqa: BLE001
-                    row["confirm"] = {"verdict": "error", "reasons": [f"{type(e).__name__}: {str(e)[:600]}"]}
-                self.confirmed.add(fam); self.confirmed_n.add(n)
+                row["stage"] = "passed the gate"; row["eligible"] = True
             self.daily = pd.concat([self.daily, dd.rename(str(n)).to_frame()], axis=1)
             self.daily.to_parquet(self.p_daily)
-        row["seconds"] = round(time.time() - t, 1)
+        self.rows.append(row)
+        return row
+
+    def confirm(self, row: dict) -> dict:
+        """The frozen validation of an eligible row (its result is kept out of every prompt)."""
+        row["stage"] = "sent to confirmation (result not shown)"
+        try:
+            res = validate(row["strategy"], self.datas, self.ex, self.scheme, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
+                           campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=set(row.get("_also") or []))
+            row["confirm"] = summarize(res)
+        except GovernanceError:
+            raise
+        except Exception as e:                                                # noqa: BLE001
+            row["confirm"] = {"verdict": "error", "reasons": [f"{type(e).__name__}: {str(e)[:600]}"]}
+        self.confirmed.add(row["family"]); self.confirmed_n.add(row["n"])
+        return row
+
+    def save(self, row: dict, t0: float) -> dict:
+        row["seconds"] = round(time.time() - t0, 1)
         with open(self.p_rows, "a") as f:
             f.write(json.dumps(row, default=float) + "\n")
-        self.rows.append(row)
         d = row.get("dev") or {}
-        self.log(f"#{n} {row['status']}" + (f" dev net {d['net']:.1f}%/yr Sharpe {d['sharpe']:.2f} | {row['stage']}" if d else f": {str(row.get('error'))[:160]}")
+        self.log(f"#{row['n']} {row.get('member', row['status'])} {row['status'] if row.get('member') else ''}".rstrip()
+                 + (f" dev net {d['net']:.1f}%/yr Sharpe {d['sharpe']:.2f} | {row['stage']}" if d else f": {str(row.get('error'))[:160]}")
                  + (f" -> {row['confirm']['verdict']}" if row.get("confirm") else "") + f" | ${self.spent:.2f} spent")
         return row
+
+    def step(self) -> dict:
+        t = time.time()
+        p = self.proposer.propose([visible(r) for r in self.rows], self.check)
+        row = self.evaluate(p)
+        if row.get("eligible"):
+            self.confirm(row)
+        return self.save(row, t)
 
     def run(self, max_invalid_in_a_row: int = 5) -> dict:
         check_holdout(self.cfg)

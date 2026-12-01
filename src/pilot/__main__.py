@@ -34,13 +34,15 @@ def _proposer(cfg, a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m pilot"); sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "audit", "prompt"):
+    for name in ("run", "audit", "prompt", "council"):
         p = sub.add_parser(name); p.add_argument("--config", required=True)
         p.add_argument("--proposer", choices=["llm", "random"], default="llm"); p.add_argument("--seed", type=int, default=0)
         p.add_argument("--runs"); p.add_argument("--out"); p.add_argument("--campaign"); p.add_argument("--proposals", type=int); p.add_argument("--usd", type=float)
         p.add_argument("--model", help="OpenRouter model id in place of the config's"); p.add_argument("--no-kb", action="store_true", help="without the knowledge base")
-        if name == "run":
+        if name in ("run", "council"):
             p.add_argument("--audit", action="store_true", help="afterwards, run every valid proposal on the confirmation windows")
+        if name == "council":
+            p.add_argument("--rounds", type=int, help="stop after this many rounds")
     p = sub.add_parser("report"); p.add_argument("outs", nargs="+"); p.add_argument("--md"); p.add_argument("--json")
     p.add_argument("--first", type=int, help="only the first N proposals of each arm")
     a = ap.parse_args(argv)
@@ -72,6 +74,17 @@ def main(argv=None):
         print(p.system, "\n\n=====\n\n", p.user_prompt([]))
         return 0
     from .loop import Pilot
+    if a.cmd == "council":
+        from .council import Council
+        pl = Pilot(cfg, None, log)
+        co = Council(pl, cfg["council"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), (cfg.get("model") or {}).get("key_file"))
+        log(json.dumps(co.run(max_rounds=a.rounds)))
+        if a.audit:
+            pl.audit()
+        from . import report as RP
+        arm = RP.summarize(cfg["out"]); open(os.path.join(cfg["out"], "report.md"), "w").write(RP.markdown([arm]))
+        json.dump(arm, open(os.path.join(cfg["out"], "report.json"), "w"), indent=1, default=str)
+        return 0
     pl = Pilot(cfg, _proposer(cfg, a), log)
     if a.cmd == "run":
         r = pl.run(); log(json.dumps(r))

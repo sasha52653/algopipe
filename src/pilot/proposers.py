@@ -52,7 +52,7 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
     for r in sorted({x["n"]: x for x in keep}.values(), key=lambda r: r["n"]):
         s = r.get("strategy") or {}; d = r.get("dev")
         sig = ((s.get("signal") or {}).get("expr") or "") + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
-        head = f"#{r['n']} {s.get('name', '')!s}"[:70]
+        head = f"#{r['n']} {s.get('name', '')!s}"[:70] + (f" (by the {r['member']})" if r.get("member") else "")
         if d:
             yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (r.get("by_year") or {}).items())
             near = r.get("nearest")

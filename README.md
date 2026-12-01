@@ -142,6 +142,33 @@ PYTHONPATH=src python3 -m pilot report ~/algopipe-runs/pilots/pilot-1 ~/algopipe
 - The key: `OPENROUTER_API_KEY`, or a file only its owner can read (`~/.config/algopipe/openrouter.key`, chmod 600). It
   is never logged.
 
+## Council (`src/pilot/council.py`)
+
+Several models working as one research team, through the same loop as the pilot (development runs as trials, the
+same-idea rule, the frozen validation, logs, the knowledge base). Config `pilots/council_1.json`; models chosen by the
+bake-off of 1 Dec 2026 (`~/algopipe-runs/pilots/bakeoff-report-50.md`: GPT-6.2 Sol found the most ideas no other model
+found, Sonnet 5.5's strategies held up best on the hidden windows, Gemini 4 Carbon cost 54 cents and 8 minutes a
+strategy).
+
+```bash
+PYTHONPATH=src python3 -m pilot council --config pilots/council_1.json --audit   # [--rounds N]
+```
+
+Each round:
+1. the orchestrator (Claude Opus 5.5) has given each member a task; the explorer (GPT-6.2 Sol) looks for untried ideas,
+   the refiner (Claude Sonnet 5.5) makes promising ideas robust, the contrarian (Qwen4 Max) proposes ideas unrelated
+   to the dominant ones. All read the knowledge base digest and the campaign's development results. The contrarian
+   does not hold the round up: a late answer joins the next round.
+2. each answer is checked and run on the development window; Claude Haiku 5.5 repairs an invalid file once
+3. a critic from another lab reviews each strategy's development results; the author of a strategy that passed the
+   gate answers the critique
+4. the orchestrator decides which eligible strategies go to the frozen validation (it can only hold strategies back,
+   never send one the gate stopped; if its answer fails, the gate alone decides) and sets the next tasks
+
+`rounds.jsonl` records each round's tasks, eligible, sent and held strategies and the orchestrator's notes;
+`calls.jsonl` every model call with its role and purpose. The report adds a table per member. No prompt to any model
+holds a confirmation result (tested).
+
 ## Knowledge base (`src/kb`)
 
 Every recorded result, growing across campaigns, for models to analyze and refine new strategies on. One SQLite file

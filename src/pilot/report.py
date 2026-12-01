@@ -126,6 +126,19 @@ def summarize(out: str, first: int | None = None) -> dict:
                       "with_risk_rules": sum(bool(r["strategy"].get("risk")) for r in ok),
                       "ideas": len(groups) if groups is not None else None, "ideas_per_valid": _q(len(groups) / len(ok)) if groups else None,
                       "largest_ideas": sorted(groups, key=len, reverse=True)[:5] if groups else None}
+    # council runs: each member, and what the research lead did with eligible strategies
+    if any(r.get("member") for r in rows):
+        bm = {}
+        for m in sorted({r["member"] for r in rows if r.get("member")}):
+            rs = [r for r in rows if r.get("member") == m]; om = [r for r in rs if r["status"] == "ok"]
+            bm[m] = {"model": next((r.get("model") for r in rs if r.get("model")), None), "proposals": len(rs), "valid": _q(len(om) / len(rs)),
+                     "repaired": sum(bool(r.get("repaired")) for r in rs),
+                     "dev_sharpe_median": _q(np.median([r["dev"]["sharpe"] for r in om])) if om else None,
+                     "new_at_proposal": _q(np.mean([not r.get("nearest") or r["nearest"][1] < float(cfg.get("same_idea_corr", 0.7)) for r in om])) if om else None,
+                     "gate": sum(bool(r.get("gate")) for r in om), "sent": sum(bool(r.get("confirm")) for r in om), "held": sum(bool(r.get("held")) for r in om),
+                     "critic_said_send": sum((r.get("critique") or {}).get("recommend") == "send" for r in om)}
+        s["by_member"] = bm
+        s["cost"]["by_purpose"] = {k: _q(v) for k, v in pd.DataFrame(calls).groupby("purpose")["cost"].sum().items()} if calls and "purpose" in pd.DataFrame(calls) else None
     # learning curve: quarters of the run, in order
     q = np.array_split(np.arange(n), min(4, n))
     s["learning"] = [{"proposals": f"{int(ix[0]) + 1}-{int(ix[-1]) + 1}",
@@ -193,6 +206,14 @@ def markdown(arms: list[dict], overlap_table: dict | None = None) -> str:
               for c, o in ((c, overlap_table.get(a.get("_key"))) for a, c in zip(arms, cols)) if o]
     for a, c in zip(arms, cols):
         L += ["", f"## {c}", ""]
+        if a.get("by_member"):
+            L += ["| member | model | proposals | valid | repaired | median dev Sharpe | new when proposed | passed gate | sent | held by the lead | critic said send |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
+            L += [f"| {m} | {x['model']} | {x['proposals']} | {x['valid']} | {x['repaired']} | {x['dev_sharpe_median']} | {x['new_at_proposal']} | {x['gate']} | "
+                  f"{x['sent']} | {x['held']} | {x['critic_said_send']} |" for m, x in a["by_member"].items()]
+            if (a.get("cost") or {}).get("by_purpose"):
+                L.append("- cost by purpose: " + ", ".join(f"{k} ${v}" for k, v in a["cost"]["by_purpose"].items()))
+            L.append("")
         for w, d in (a.get("decay") or {}).items():
             L.append(f"- {w}: {d['strategies']} strategies, mean Sharpe dev {d['dev_sharpe_mean']} -> confirm {d['confirm_sharpe_mean']}, "
                      f"rank correlation {d['rank_corr_dev_confirm']}, gated {d['gated_confirm_sharpe_mean']} vs not gated {d['not_gated_confirm_sharpe_mean']}")
