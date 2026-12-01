@@ -9,3 +9,4 @@ __pycache__/
 
 # golden store: snapshot copies are hard links locally; git keeps only the manifests
 tests/golden/store/snapshots/*/
+*.egg-info/
