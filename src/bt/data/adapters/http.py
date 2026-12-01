@@ -5,15 +5,15 @@ UA = {"User-Agent": "Mozilla/5.0 (bt data adapter)"}
 STATS = {"requests": 0, "retries": 0, "rate_limited": 0}
 
 
-def get_bytes(url: str, tries: int = 5, timeout: int = 60) -> bytes | None:
-    """GET; None on 404; raises after `tries` other failures."""
+def get_bytes(url: str, tries: int = 5, timeout: int = 60, none_on: tuple = (404,)) -> bytes | None:
+    """GET; None on the HTTP codes in none_on (404: no such file); raises after `tries` other failures."""
     err = None
     for k in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
-            if e.code == 404:
+            if e.code in none_on:
                 return None
             err = e
         except Exception as e:                                   # noqa: BLE001  (network errors vary)

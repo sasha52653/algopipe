@@ -12,7 +12,7 @@ PAUSE = 0.12                                                    # well inside th
 
 
 def _get(path: str):
-    b = get_bytes(f"{BASE}/{path}")
+    b = get_bytes(f"{BASE}/{path}", none_on=(400, 404))           # 400: a symbol the exchange no longer knows
     time.sleep(PAUSE)
     if b is None:
         return None
