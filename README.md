@@ -183,9 +183,12 @@ Hyperliquid, and the orchestrator cost half the money. Changes since (`pilots/co
   second part ranks the hidden results.
 - Critics score each strategy 0-100 (how likely it passes the hidden judgement) instead of send / hold; the lead sees
   the scores, and the report gives each member's median score and the rank correlation of scores with hidden results.
-- Tradability: before a strategy is run, its universe is counted on every confirmation window's data in the month
-  before that window starts (never the window itself); if the median count is below what the book needs (n_long +
-  n_short, and at least min_names), the strategy goes back to its author with the counts (`tradable_check`, on by default).
+- Tradability: before a strategy is run, its universe is counted on every confirmation window's data on the last day
+  before that window starts (never the window itself: what the strategy starts the window with, history filters
+  included); if the count is below what the book needs (n_long + n_short, and at least min_names), the strategy goes back
+  to its author with the count (`tradable_check`, on by default). In council-ml-1, 9 of 40 strategies made exactly
+  nothing on Hyperliquid: books of 40-60 coins on a universe that held about 30 there, or min_history_days of 210-300
+  on Hyperliquid data that starts 210 days before the window.
 - The lead reads a shorter context: a 5,000-character digest instead of 12,000, the 24 most relevant earlier
   strategies instead of 60 (`lead_rows`, `lead_digest_chars`), and condensed critiques. In council-1 its prompts
   averaged 20,600 tokens.

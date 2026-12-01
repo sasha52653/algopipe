@@ -248,9 +248,10 @@ class Pilot:
         return None
 
     def tradable(self, s: dict) -> str | None:
-        """Enough coins in the universe for the book on every confirmation window's data in the 30 days before that window
-        starts (never the window itself), so a strategy that could hardly trade on another exchange is fixed before it
-        uses a trial. None when it can trade; config tradable_check false turns the check off."""
+        """Enough coins in the universe for the book on every confirmation window's data on the last day before that
+        window starts (never the window itself: what the strategy starts the window with, history filters included), so
+        a strategy that could hardly trade on another exchange is fixed before it uses a trial. None when it can trade;
+        config tradable_check false turns the check off."""
         if not self.cfg.get("tradable_check", True):
             return None
         from bt.strategy.build import universe_mask
@@ -259,17 +260,18 @@ class Pilot:
         for w in self.cfg["confirm"]:
             if w["data"] == self.dk:
                 continue
-            pn = self.sess.panel(w["data"]); t1 = to_ns(w["from"]); t0 = t1 - 30 * 86400 * 10**9
+            pn = self.sess.panel(w["data"]); t1 = to_ns(w["from"]); t0 = t1 - 86400 * 10**9
             rows = (pn.times >= t0) & (pn.times < t1)
-            if rows.sum() < 6:
+            if not rows.any():
                 continue
             n = universe_mask(s, pn)[rows].sum(axis=1); med = float(np.median(n))
             if med < need:
-                venue = self.datas[w["data"]]["venue"]
-                return (f"on {venue} (the month before its later test period) this universe holds a median of {med:.0f} coins per bar "
-                        f"(at most {int(n.max())}), and this book needs {need}" + (" (n_long + n_short, and at least min_names)" if pf["type"] == "top_bottom" else "")
-                        + f": it would hardly trade there. Use a universe that exists on {venue} too (e.g. top_n_by_adv 30-60, or min_adv_usd of 1-5 million) "
-                        "or a book that needs fewer coins.")
+                venue, days = self.datas[w["data"]]["venue"], int((t1 - to_ns(self.datas[w["data"]]["from"])) // (86400 * 10**9))
+                hist = s["universe"].get("min_history_days")
+                return (f"at the start of its later test period on {venue} this universe holds {med:.0f} coins, and this book needs {need}"
+                        + (" (n_long + n_short, and at least min_names)" if pf["type"] == "top_bottom" else "") + ": it would hardly trade there. "
+                        + (f"The {venue} data before that period covers {days} days, so min_history_days {hist} leaves few coins; " if hist and hist > days - 30 else "")
+                        + f"use a universe that exists on {venue} too (e.g. top_n_by_adv 30-60, or min_adv_usd of 1-5 million) or a book that needs fewer coins.")
         return None
 
     # ---- model strategies
