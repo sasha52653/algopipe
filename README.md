@@ -187,10 +187,11 @@ Hyperliquid, and the orchestrator cost half the money. Changes since (`pilots/co
   whose data differs from the development data. If the book (n_long + n_short, and at least min_names) has enough
   coins on fewer than half of the window's bars, the strategy goes back to its author (`tradable_check`, on by default).
   This reads only how many coins pass the universe filters (dollar volume, history, activity), never a return, and the
-  author is told only "fewer than half" and the count on the day before the window. Checked on the earlier campaigns: it
-  flags all 24 strategies that made exactly nothing on Hyperliquid (16 of council-1's 90, 9 of council-ml-1's 40, one
-  basket missed) and 69 more that would have traded on a minority of Hyperliquid's bars, mostly books of 40-60 coins on
-  universes (top 50-60 with at least $5M a day) that held 26-33 coins there.
+  author is told only "fewer than half" and the count on the day before the window. Checked on the earlier campaigns: of
+  the 25 strategies that made exactly nothing on Hyperliquid (16 of council-1's 90, 9 of council-ml-1's 40) it flags 24
+  (the one it misses is a basket whose condition never fired there), and it flags 69 more that traded on a minority of
+  Hyperliquid's bars, mostly books of 40-60 coins on universes (top 50-60 with at least $5M a day) that held 26-33 coins
+  there.
 - The lead reads a shorter context: a 5,000-character digest instead of 12,000, the 24 most relevant earlier
   strategies instead of 60 (`lead_rows`, `lead_digest_chars`), and condensed critiques. In council-1 its prompts
   averaged 20,600 tokens.
