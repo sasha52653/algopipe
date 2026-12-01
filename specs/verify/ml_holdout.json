@@ -1,0 +1,71 @@
+{
+ "schema": "validation/1",
+ "name": "ML top-N on Hyperliquid: choose on 2025-03..2026-05, judge once on the holdout from 2026-06",
+ "split": {
+  "type": "holdout",
+  "data": "hl",
+  "from": "2025-03-15 04:00",
+  "test_from": "2026-06-01 00:00"
+ },
+ "search": {
+  "on": "train",
+  "list": [
+   {
+    "portfolio.n_long": 3,
+    "portfolio.n_short": 3,
+    "portfolio.hold_bars": 12
+   },
+   {
+    "portfolio.n_long": 3,
+    "portfolio.n_short": 3,
+    "portfolio.hold_bars": 18
+   },
+   {
+    "portfolio.n_long": 5,
+    "portfolio.n_short": 5,
+    "portfolio.hold_bars": 12
+   },
+   {
+    "portfolio.n_long": 5,
+    "portfolio.n_short": 5,
+    "portfolio.hold_bars": 18
+   },
+   {
+    "portfolio.n_long": 8,
+    "portfolio.n_short": 8,
+    "portfolio.hold_bars": 12
+   },
+   {
+    "portfolio.n_long": 8,
+    "portfolio.n_short": 8,
+    "portfolio.hold_bars": 18
+   }
+  ],
+  "select": {
+   "maximize": "sharpe",
+   "where": "net > 0"
+  }
+ },
+ "refit": {
+  "every": "90d",
+  "from": "2025-03-12 04:00",
+  "train_window": "expanding",
+  "purge": "auto",
+  "seeds": [
+   0
+  ]
+ },
+ "robustness": [
+  {
+   "delay_bars": 1
+  },
+  {
+   "cost_multiplier": 2
+  },
+  {
+   "bootstrap": 500,
+   "seed": 1
+  }
+ ],
+ "pass": "all(test, net > 0 and sharpe >= 1) and robust(delay_bars=1).net > 0 and robust(cost_multiplier=2).net > 0 and dsr >= 0.9"
+}
