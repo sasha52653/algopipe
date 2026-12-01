@@ -10,7 +10,7 @@
      6924,
      6924
     ],
-    "max_abs_diff_per_bar_net": 6.938893903907228e-18,
+    "max_abs_diff_per_bar_net": 8.023096076392733e-18,
     "module": {
      "net": 74.7,
      "gross": 95.1,
@@ -116,7 +116,7 @@
     }
    }
   },
-  "seconds": 17.4
+  "seconds": 14.4
  },
  "binance_2024_2026": {
   "measured_window": [
@@ -235,7 +235,7 @@
     }
    }
   },
-  "seconds": 39.2
+  "seconds": 25.6
  },
  "hyperliquid_2025_2026": {
   "measured_window": [
@@ -354,7 +354,7 @@
     }
    }
   },
-  "seconds": 13.7
+  "seconds": 11.0
  },
  "passed": true,
  "checks": "6/6"

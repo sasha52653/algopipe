@@ -14,38 +14,28 @@
    "binance_2024_2026": 58.2,
    "hyperliquid_2025_2026": 123.4
   },
-  "verdict": "fail",
-  "reasons": [
-   "run from uncommitted code (dev): it cannot pass"
-  ],
+  "verdict": "pass",
+  "reasons": [],
   "deflated_sharpe": {
-   "dsr": 0.950951,
+   "dsr": 0.874702,
    "trials": 24,
    "sharpe_ann": 1.5693,
-   "sharpe_expected_max_ann": 0.7293,
+   "sharpe_expected_max_ann": 0.9858,
    "days": 1472,
    "skew": -0.2924,
    "kurtosis": 10.067
   },
   "trials": {
    "this_strategy_family": 24,
+   "campaign": 24,
    "registry_total": 24
   },
   "robustness_delay1_net": [
    46.1,
    101.0
   ],
-  "seconds": 29.0
+  "seconds": 24.3
  },
- "checks": {
-  "listing_selected": true,
-  "listing_numbers": true,
-  "training_rows": true,
-  "refit_predictions": true,
-  "refit_top5": true
- },
- "passed": true,
- "summary": "5/5",
  "rows": {
   "binance": {
    "rows": 1345725,
@@ -81,20 +71,27 @@
   "max_abs_diff_last_3_bars": 0.31564108353594506,
   "top5_net": 98.6,
   "top5_sharpe": 3.15,
-  "verdict": "fail",
-  "reasons": [
-   "run from uncommitted code (dev): it cannot pass"
-  ],
+  "verdict": "pass",
+  "reasons": [],
   "deflated_sharpe": {
-   "dsr": 0.999989,
-   "trials": 1,
+   "dsr": 0.987327,
+   "trials": 25,
    "sharpe_ann": 3.23,
-   "sharpe_expected_max_ann": 0.0,
+   "sharpe_expected_max_ann": 1.5311,
    "days": 621,
    "skew": 0.3447,
    "kurtosis": 6.42
   },
   "robust_delay1_net": 96.3,
-  "seconds": 931.8
- }
+  "seconds": 898.1
+ },
+ "checks": {
+  "listing_selected": true,
+  "listing_numbers": true,
+  "training_rows": true,
+  "refit_predictions": true,
+  "refit_top5": true
+ },
+ "passed": true,
+ "summary": "5/5"
 }
