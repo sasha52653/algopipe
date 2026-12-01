@@ -1,6 +1,6 @@
 """Python API; mirrors the command line one to one and returns what the commands print."""
 from __future__ import annotations
-import json
+import json, os
 import numpy as np, pandas as pd
 from .util import to_ns, hash_obj
 from .data.store import Store
@@ -12,8 +12,7 @@ from .engine import simulate
 DEFAULT_FACTOR = {"hyperliquid": "hl:perp:BTC", "binance": "binance:perp:BTCUSDT"}
 
 
-class GovernanceError(RuntimeError):
-    pass
+from .registry import GovernanceError  # noqa: E402,F401  (one error type for every governance refusal)
 
 
 def _obj(x):
@@ -25,13 +24,19 @@ def engine_for(s: dict, ex: dict) -> str:
     return "event" if ST.build.path_rules(s) or EX.needs_event(ex) else "vector"
 
 
-def backtest(strategy, data, execution, store: Store, frm: str, to: str | None = None, panel=None, signal=None, cx=None, engine: str = "auto") -> dict:
+def backtest(strategy, data, execution, store: Store, frm: str, to: str | None = None, panel=None, signal=None, cx=None, engine: str = "auto",
+             _recorded: bool = False) -> dict:
     """One backtest measured on [frm, to), nothing recorded. signal: a precomputed (n_times, n_main) score array that
     replaces the strategy's own signal (walk-forward model predictions); cx: a Context to reuse (same panel, same universe).
     engine: auto (vectorized unless the strategy or execution needs the event engine), vector or event."""
     s, ds, ex = ST.load(_obj(strategy)), _obj(data), EX.load(_obj(execution))
     from .schemas import validate
     validate(ds, "data")
+    if not _recorded and os.environ.get("BT_GOVERNANCE"):      # an unrecorded backtest may not look at a reserved holdout
+        from .validation import governance as GV
+        hit = GV.Vault(os.environ["BT_GOVERNANCE"]).touches([{"venue": ds["venue"], "t0": to_ns(frm), "t1": to_ns(to) if to else None}])
+        if hit:
+            raise GovernanceError(f"window touches the holdout vault {hit[0]['id']}; an unrecorded backtest cannot use it (bt validate with a release can)")
     if s["bar"] != ds["bar"]:
         raise ValueError(f"strategy bar {s['bar']} differs from data bar {ds['bar']}")
     pn = panel if panel is not None else P.build(store, ds)
@@ -117,7 +122,7 @@ def run(strategy, data, execution, store: Store, frm: str, to: str | None = None
     if runs is not None:
         from .validation import governance as GV
         GV.Vault(runs).check([{"venue": ds["venue"], "t0": to_ns(frm), "t1": to_ns(to) if to else None}], consume_for="run")
-    out = backtest(s, ds, ex, store, frm, to, panel, engine=engine)
+    out = backtest(s, ds, ex, store, frm, to, panel, engine=engine, _recorded=True)
     met, al, window, led = out["metrics"], out["alarms"], out["window"], out["ledger"]
     if runs is None:
         return out
@@ -130,7 +135,7 @@ def run(strategy, data, execution, store: Store, frm: str, to: str | None = None
     reg = R.Registry(runs)
     reg.append({"run_id": rid, "family": fam, "config": R.config_id(s, ex), "kind": "run", "status": "ok", "trial": True, "dev": code["dev"], "campaign": campaign,
                 "net": met.get("net"), "sharpe": met.get("sharpe"), "sharpe_daily": met.get("sharpe_daily"), "strategy": s.get("name"),
-                "windows": [{"venue": window["venue"], "t0": window["t0"], "t1": window["t1"]}]})
+                "windows": [{"venue": window["venue"], "t0": window["t0"], "t1": window["t1"] + 1}]})   # end not included
     tr = reg.trials(fam)
     manifest = {"schema": "manifest/1", "run_id": rid, "family": fam, "inputs": inputs,
                 "hashes": {k: hash_obj(v) for k, v in inputs.items() if v is not None},

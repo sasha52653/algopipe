@@ -10,16 +10,20 @@ unless an unused release is recorded for it; a release is consumed by the first 
 """
 from __future__ import annotations
 import fcntl, json, os, time
+import hashlib
 from ..util import hash_obj, to_ns
-
-
-class GovernanceError(RuntimeError):
-    pass
+from ..registry import GovernanceError, Registry, gov_root
 
 
 def _overlap(a0, a1, b0, b1) -> bool:
+    """Windows as [first measured bar, end), the end not included; None = open end. A window that ends where another
+    begins does not touch it."""
     a1 = a1 if a1 is not None else 2**62; b1 = b1 if b1 is not None else 2**62
-    return a0 <= b1 and b0 <= a1
+    return a0 < b1 and b0 < a1
+
+
+def _file_hash(path: str) -> str:
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()[:16]
 
 
 class _Locked:
@@ -36,10 +40,18 @@ class _Locked:
 
 
 class Vault:
+    """Every change of vault.json is recorded in the registry with the file's hash; a vault file that does not match
+    its last recorded hash (edited by hand, or deleted) is refused."""
     def __init__(self, runs: str):
-        self.path = os.path.join(os.path.abspath(runs), "vault.json")
+        self.runs = runs; self.path = os.path.join(gov_root(runs), "vault.json")
 
     def _load(self) -> dict:
+        last = next((r for r in reversed(Registry(self.runs).lines()) if r.get("kind") == "vault"), None)
+        if last is not None:
+            if not os.path.exists(self.path):
+                raise GovernanceError(f"{self.path} is missing but the registry records a holdout vault: it was removed")
+            if _file_hash(self.path) != last["vault_hash"]:
+                raise GovernanceError(f"{self.path} does not match the registry's record of it: the vault file was edited")
         return json.load(open(self.path)) if os.path.exists(self.path) else {"reserved": [], "releases": []}
 
     def _save(self, v: dict) -> None:
@@ -47,6 +59,12 @@ class Vault:
         with open(tmp, "w") as f:
             f.write(json.dumps(v, sort_keys=True, indent=1))
         os.replace(tmp, self.path)
+        Registry(self.runs).append({"run_id": None, "family": None, "kind": "vault", "status": "event", "trial": False, "vault_hash": _file_hash(self.path)})
+
+    def touches(self, windows: list[dict]) -> list[dict]:
+        """Reserved windows that any of the given windows overlaps (nothing is consumed)."""
+        v = self._load()
+        return [r for r in v["reserved"] if any(w["venue"] == r["venue"] and _overlap(w["t0"], w["t1"], r["t0"], r["t1"]) for w in windows)]
 
     def reserve(self, venue: str, frm: str, to: str | None, note: str = "") -> dict:
         with _Locked(self.path):
@@ -94,11 +112,18 @@ class Vault:
 
 
 class FrozenSpecs:
+    """Each registration is also a registry line; a registration the registry records but specs.jsonl no longer
+    holds means the file was edited or removed."""
     def __init__(self, runs: str):
-        self.path = os.path.join(os.path.abspath(runs), "specs.jsonl")
+        self.runs = runs; self.path = os.path.join(gov_root(runs), "specs.jsonl")
 
     def lines(self) -> list[dict]:
-        return [json.loads(x) for x in open(self.path)] if os.path.exists(self.path) else []
+        out = [json.loads(x) for x in open(self.path)] if os.path.exists(self.path) else []
+        have = {r["spec_id"] for r in out}
+        gone = [r["spec_id"] for r in Registry(self.runs).lines() if r.get("kind") == "spec" and r["spec_id"] not in have]
+        if gone:
+            raise GovernanceError(f"{self.path} no longer holds {len(gone)} frozen spec(s) the registry records: the file was edited or removed")
+        return out
 
     def register(self, spec_id: str, family: str, hashes: dict, registry_line: int) -> dict:
         """Register once; later calls return the first registration unchanged."""
@@ -110,6 +135,7 @@ class FrozenSpecs:
                    "registered": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
             with open(self.path, "a") as f:
                 f.write(json.dumps(row, sort_keys=True) + "\n")
+            Registry(self.runs).append({"run_id": None, "family": family, "kind": "spec", "status": "event", "trial": False, "spec_id": spec_id})
             return row
 
 

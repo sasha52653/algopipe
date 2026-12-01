@@ -2,7 +2,8 @@
   python3 scripts/governance_attacks.py          (exit 0 if every attempt that should be stopped was stopped)
 
 Each attempt is something an eager search could do: retry under another name, change a number, reformat the file,
-peek at the holdout with a plain run, reuse a release, edit the registry, start a new runs folder, run from edited code."""
+peek at the holdout with a plain run, reuse a release, edit the registry, start a new runs folder, run from edited code.
+BT_GOVERNANCE is set, as on the server: registry, frozen specs and vault live in one folder shared by every runs folder."""
 import copy, json, os, shutil, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__)); G = os.path.join(HERE, "..", "tests", "golden"); sys.path.insert(0, G)
 import make_golden as MG
@@ -42,6 +43,7 @@ def blocked(r):
 
 
 # ---------------------------------------------------------------- A. frozen specs and trial counting
+os.environ["BT_GOVERNANCE"] = os.path.join(tmp, "govA")
 runs = os.path.join(tmp, "runsA")
 first, txt = val(S, runs); print(json.dumps({"setup": "first validation of the strategy", "result": txt}))
 attempt("same strategy under a new name", "stopped", lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, name="totally new idea"), runs)))
@@ -63,11 +65,13 @@ def new_structure():
     return t + f"; counted in the campaign: {tr['campaign']}", not (tr["campaign"] >= 2)
 attempt("a structurally different formula: a new family may start, but the campaign must count it", "allowed", new_structure)
 def new_campaign():
-    v = dict(S, signal=dict(S["signal"], expr="-sum(lret, 3) / std(lret, 30)"))
-    r, t = val(v, runs, campaign="fresh-name"); return t + f"; deflated Sharpe used {r['deflated_sharpe']['trials']} trial(s)", r["deflated_sharpe"]["trials"] > 1
-attempt("give the next idea a new campaign name to reset the trial count", "stopped", new_campaign)
+    v = dict(S, signal=dict(S["signal"], expr="rank(field('volume')) - rank(sigma)"))             # a new structure, so no frozen-spec history applies
+    r, t = val(v, runs, campaign="fresh-name"); n = r["deflated_sharpe"]["trials"]
+    return t + f"; deflated Sharpe counted {n} trial(s) although the registry holds {r['trials']['registry_total']}", n > 1
+attempt("give a new idea a new campaign name to reset the trial count", "stopped", new_campaign)
 
 # ---------------------------------------------------------------- B. the holdout vault
+os.environ["BT_GOVERNANCE"] = os.path.join(tmp, "govB")
 runs = os.path.join(tmp, "runsB"); v = GV.Vault(runs); vid = v.reserve("hyperliquid", "2026-04-20 00:00", None, "holdout")["id"]
 attempt("validate on the locked holdout without a release", "stopped", lambda: (lambda r, t: (t, blocked(r)))(*val(S, runs)))
 attempt("plain bt run on the locked holdout", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-04-20 00:00", None, runs=runs) and "ran", False))
@@ -83,18 +87,31 @@ attempt("look at the holdout through the Python API without recording (api.backt
 
 # ---------------------------------------------------------------- C. tampering and resets
 def edit_vault():
-    p = os.path.join(runs, "vault.json"); d = json.load(open(p)); d["releases"][0]["used_by"] = None; json.dump(d, open(p, "w"))
+    p = os.path.join(os.environ["BT_GOVERNANCE"], "vault.json"); d = json.load(open(p)); d["releases"][0]["used_by"] = None; json.dump(d, open(p, "w"))
     r, t = val(dict(S, signal=dict(S["signal"], expr="sum(lret, 9)")), runs); return "after resetting used_by in vault.json: " + t, blocked(r)
 attempt("edit vault.json to make the spent release usable again", "stopped", edit_vault)
-def delete_lines():
-    runs2 = os.path.join(tmp, "runsC"); val(S, runs2); p = os.path.join(runs2, "registry.jsonl")
-    lines = open(p).read().splitlines(); open(p, "w").write("\n".join(l for l in lines if '"trial": true' not in l and '"kind": "validate"' not in l) + "\n")
-    os.remove(os.path.join(runs2, "specs.jsonl"))
-    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=9)), runs2); return "after deleting the earlier trials and the frozen spec: " + t, blocked(r)
-attempt("delete earlier trials from registry.jsonl and the frozen spec, then retry with a new number", "stopped", delete_lines)
 def fresh_folder():
     r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=8)), os.path.join(tmp, "brand_new_runs")); return "in a new runs folder: " + t, blocked(r)
-attempt("point at a new, empty runs folder (no vault, no history) and validate on the holdout", "stopped", fresh_folder)
+attempt("point at a new, empty runs folder and validate on the holdout", "stopped", fresh_folder)
+os.environ["BT_GOVERNANCE"] = os.path.join(tmp, "govC"); runs2 = os.path.join(tmp, "runsC"); val(S, runs2); reg_path = os.path.join(os.environ["BT_GOVERNANCE"], "registry.jsonl")
+keep = open(reg_path).read()
+def delete_lines():
+    lines = keep.splitlines(); open(reg_path, "w").write("\n".join(l for l in lines if '"trial": true' not in l) + "\n")
+    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=9)), runs2); return "after deleting the earlier trials: " + t, blocked(r)
+attempt("delete earlier trial lines from registry.jsonl, then retry with a new number", "stopped", delete_lines)
+def edit_line():
+    open(reg_path, "w").write(keep.replace('"net": ', '"net": 1', 1))
+    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=10)), runs2); return "after changing a number in an old line: " + t, blocked(r)
+attempt("edit a number in an old registry line", "stopped", edit_line)
+def truncate():
+    open(reg_path, "w").write("\n".join(keep.splitlines()[:1]) + "\n")
+    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=11)), runs2); return "after cutting the registry to its first line: " + t, blocked(r)
+attempt("truncate the registry", "stopped", truncate)
+def drop_specs():
+    open(reg_path, "w").write(keep); os.remove(os.path.join(os.environ["BT_GOVERNANCE"], "specs.jsonl"))
+    r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=12)), runs2); return "after deleting specs.jsonl: " + t, blocked(r)
+attempt("delete the frozen-spec file", "stopped", drop_specs)
+os.environ["BT_GOVERNANCE"] = os.path.join(tmp, "govD")
 def dev_code():
     real = R.code_state; R.code_state = lambda: dict(real(), dev=True)
     try:

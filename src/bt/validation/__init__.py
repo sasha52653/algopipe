@@ -135,7 +135,7 @@ def evaluate(sess: Session, s: dict, ex: dict, w: dict, refit: dict | None) -> d
         out = api.backtest(s, sess.datas[key], ex, sess.store, w["from"], w["to"], sess.panel(key), signal=sig, cx=cx)
         out["bars"] = out["ledger"].bars[out["ledger"].bars["phase"] == "measure"]
         return out
-    out = api.backtest(s, sess.datas[key], ex, sess.store, splits.iso(w["t0"]), splits.iso(w["t1"]), sess.panel(key), signal=sig, cx=cx)
+    out = api.backtest(s, sess.datas[key], ex, sess.store, splits.iso(w["t0"]), splits.iso(w["t1"]), sess.panel(key), signal=sig, cx=cx, _recorded=True)
     b = out["ledger"].bars; b = b[b["phase"] == "measure"]
     keep = np.zeros(len(b), bool)
     for a, z in w["segments"]:

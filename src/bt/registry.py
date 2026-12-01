@@ -12,7 +12,7 @@ family_id = hash of the strategy with its name and every numeric value blanked: 
 A run from a working tree with uncommitted changes is marked dev (counted as a trial; it can never pass a validation).
 """
 from __future__ import annotations
-import fcntl, json, os, re, subprocess, sys, time
+import fcntl, hashlib, json, os, re, subprocess, sys, time
 import pandas as pd, pyarrow as pa, pyarrow.parquet as pq
 from .util import canonical_json, hash_obj
 
@@ -62,15 +62,55 @@ def run_id(inputs: dict, snapshot_hash: str, commit: str) -> str:
     return hash_obj({"inputs": inputs, "snapshot": snapshot_hash, "commit": commit})[:16]
 
 
+class GovernanceError(RuntimeError):
+    pass
+
+
+def gov_root(runs: str) -> str:
+    """Where the registry, the frozen specs and the vault live. With BT_GOVERNANCE set they are shared by every runs
+    folder, so pointing at a new, empty runs folder does not reset trial counts, prior results or the holdout vault."""
+    return os.path.abspath(os.environ.get("BT_GOVERNANCE") or runs)
+
+
+def _h(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 class Registry:
+    """Append-only run registry. Every line carries the hash of the line before it, and a head file holds the line
+    count and the last line's hash, so an edited, reordered, deleted or truncated line is detected the next time the
+    registry is read (GovernanceError). A person who rewrites the whole chain by hand is not stopped by this: keep the
+    governance folder writable only by the account that runs bt."""
+    _cache: dict = {}
+
     def __init__(self, root: str):
         self.root = os.path.abspath(root); os.makedirs(self.root, exist_ok=True)
-        self.path = os.path.join(self.root, "registry.jsonl")
+        self.gov = gov_root(root); os.makedirs(self.gov, exist_ok=True)
+        self.path = os.path.join(self.gov, "registry.jsonl"); self.head = self.path + ".head"
 
     def lines(self) -> list[dict]:
+        head = json.load(open(self.head)) if os.path.exists(self.head) else None
         if not os.path.exists(self.path):
+            if head and head["n"] > 0:
+                raise GovernanceError(f"{self.path} is missing but its head file records {head['n']} lines: the registry was removed")
             return []
-        return [json.loads(x) for x in open(self.path) if x.strip()]
+        st = os.stat(self.path); key = (self.path, st.st_mtime_ns, st.st_size, json.dumps(head, sort_keys=True))
+        if key in Registry._cache:
+            return Registry._cache[key]
+        raw = [x.rstrip("\n") for x in open(self.path) if x.strip()]; out = []; chained = False
+        for i, x in enumerate(raw):
+            r = json.loads(x)
+            if "prev" in r:
+                chained = True
+                if r["prev"] != (_h(raw[i - 1]) if i else ""):
+                    raise GovernanceError(f"{self.path}: line {i + 1} does not follow the line before it: the registry was edited")
+            elif chained:
+                raise GovernanceError(f"{self.path}: line {i + 1} has no link to the line before it: the registry was edited")
+            out.append(r)
+        if head and (len(raw) != head["n"] or (raw and _h(raw[-1]) != head["last"])):
+            raise GovernanceError(f"{self.path} holds {len(raw)} lines but its head file records {head['n']}: lines were removed or changed")
+        Registry._cache = {key: out}
+        return out
 
     def trials(self, family: str | None = None) -> dict:
         """Distinct configurations tried per family (lines with trial=true; older lines without a config count by run_id)."""
@@ -115,8 +155,12 @@ class Registry:
         row = dict(row, recorded=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         with open(self.path, "a+") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
-            f.seek(0); n = sum(1 for x in f if x.strip())
-            f.write(json.dumps(row, sort_keys=True, default=float) + "\n")
+            f.seek(0); prev = [x.rstrip("\n") for x in f if x.strip()]; n = len(prev)
+            line = json.dumps(dict(row, prev=_h(prev[-1]) if prev else ""), sort_keys=True, default=float)
+            f.write(line + "\n"); f.flush()
+            with open(self.head + ".tmp", "w") as h:
+                h.write(json.dumps({"n": n + 1, "last": _h(line)}))
+            os.replace(self.head + ".tmp", self.head)
             fcntl.flock(f, fcntl.LOCK_UN)
         return n
 
