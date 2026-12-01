@@ -92,7 +92,8 @@ Done on 1 December in snapshot `research-2026-12-01` (see "Where the data lives"
 sources were off); of the 21 other disagreeing bars they confirmed 12 (the two exchange sources' minutes differ too)
 and corrected 8; the listing bar of ALLUSDT stays as stored (only 150 minutes exist). The cross-check rerun on the 86
 instruments a repair touched finds no bar and no funding payment on one side only, and no funding value differing;
-the 72 values that still differ are bars where the REST API's 4h bar disagrees with the 1-minute data. A strategy run
+the 72 values that still differ are bars where the REST API disagrees with the archive's 1-minute data, which the
+store follows (mostly the 2023-11-10 16:00 bar), plus the ALLUSDT listing bar. A strategy run
 on the repaired snapshot passes the independent recomputation from raw files (`verify_independent.py ...:positions`).
 
 ## Phase 1 acceptance
