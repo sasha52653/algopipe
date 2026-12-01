@@ -98,3 +98,16 @@ def test_same_idea_across_campaigns(campaign1):
     assert "KNOWLEDGE BASE" in p.knowledge and "t1 #1" in p.knowledge
     assert "same idea as t1 #1" in r["stage"] and "confirm" not in r and r["nearest"][0] == "t1 #1"
     assert "t2" in set(KB(k.path).q("SELECT DISTINCT campaign FROM results")["campaign"])            # the campaign joined the base
+
+
+def test_digest_sections_with_several_strategies(cfg):
+    c = dict(cfg, budget={"proposals": 5, "usd": 1.0}, campaign="t3", gate="net > 1000")
+    items = [strat(f"-mom(bars={b})", hold=h) for b, h in ((3, 3), (6, 6), (12, 3), (24, 6))] + [C]
+    pl = LP.Pilot(c, PR.ScriptedProposer(items), log=lambda m: None)
+    pl.run()
+    k = KB(os.path.join(os.path.dirname(cfg["out"]), "kb3", "kb.sqlite")); k.sync(*sources(c))
+    vis, judge = windows_for(c)
+    d = View(k, vis, judge).digest()
+    assert "BY FEATURE" in d and "mom 4," in d and "BY HOLDING" in d and "BY TURNOVER" in d and "RARELY OR NEVER USED FEATURES" in d
+    short = View(k, vis, judge).digest(chars=1500)
+    assert len(short) <= 1500

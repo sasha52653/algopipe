@@ -155,10 +155,11 @@ class View:
         f = t.assign(feature=t["features"].fillna("").str.split(",")).explode("feature")
         f = f[f["feature"] != ""]
         if len(f):
-            g = f.groupby("feature").agg(n=("sharpe", "size"), median=("sharpe", "median"), best=("sharpe", "max"), pos=("net", lambda x: (x > 0).mean()))
-            g = g[g["n"] >= 3].sort_values("median", ascending=False)
-            L += ["", "BY FEATURE (strategies using it: count, median Sharpe, best Sharpe, share with positive net):",
-                  "; ".join(f"{k} {int(r.n)}, {r.median:.2f}, {r.best:.2f}, {r.pos:.0%}" for k, r in g.iterrows())]
+            g = f.groupby("feature").agg(count=("sharpe", "size"), med=("sharpe", "median"), best=("sharpe", "max"), pos=("net", lambda x: (x > 0).mean()))
+            g = g[g["count"] >= 3].sort_values("med", ascending=False)
+            if len(g):
+                L += ["", "BY FEATURE (strategies using it: count, median Sharpe, best Sharpe, share with positive net):",
+                      "; ".join(f"{k} {int(r['count'])}, {r['med']:.2f}, {r['best']:.2f}, {r['pos']:.0%}" for k, r in g.iterrows())]
         hb = pd.cut(t["hold_bars"].fillna(1), [0, 3, 12, 42, 10**6], labels=["1-3", "4-12", "13-42", ">42"])
         tb = pd.cut(t["turn_day"].fillna(0), [-1, 0.3, 1, 10**6], labels=["<=0.3", "0.3-1", ">1"])
         L += ["", "BY BOOK: " + "; ".join(f"{k} {len(x)}: median Sharpe {x['sharpe'].median():.2f}" for k, x in t.groupby("portfolio")),
