@@ -64,6 +64,36 @@ def test_cost_rates_by_venue_and_multiplier():
         EX.load(dict(spec, fill={"type": "maker"}))
 
 
+def test_execution_checks_rebates_and_missing_volatility():
+    base = {"schema": "execution/1", "capital_usd": 1e6, "fees": {"default": {"taker_bps": 5.0, "maker_bps": -1.0}}}
+    with pytest.raises(ValueError, match="coef"):
+        EX.load(dict(base, fill={"type": "taker_impact", "curve": {"type": "sqrt", "spread_bps": 1}}))
+    with pytest.raises(ValueError, match="increasing"):
+        EX.load(dict(base, fill={"type": "taker_impact", "curve": {"type": "table", "points": [[0.01, 10], [0.0, 1]]}}))
+    mk = EX.load(dict(base, fill={"type": "maker", "offset_sigma": 0.2}, cost_multiplier=2.0))
+    assert np.isclose(EX.maker_rates(mk, ["x:perp:A"])[0], -0.5e-4)          # a stressed rebate shrinks, it does not double
+    ex = EX.load(dict(base, fill={"type": "taker_impact", "curve": {"type": "sqrt", "spread_bps": 0, "coef": 1.0}}))
+    sigma = np.array([[0.01, np.nan, 0.03]]); adv = np.array([[1e8, 1e8, 1e8]])
+    imp = EX.impact_model(ex, adv, sigma, 6)(0, np.array([0.1, 0.1, 0.1]))
+    assert imp[1] > imp[0] > 0                                     # a missing sigma is costed high, not at zero
+
+
+def test_alpha_regression_with_the_factor_as_the_whole_universe():
+    n = 6 * 300; rng = np.random.default_rng(3); f = rng.normal(0, 0.01, n)
+    bars = pd.DataFrame({"time": T0 + B4 * np.arange(n), "gross": 0.8 * f + 1e-4, "fees": 0.0, "slippage": 0.0, "funding": 0.0,
+                         "turnover": 0.0, "funding_cov": 1.0, "gross_exposure": 1.0})
+    bars["net"] = bars["gross"]
+    m = M.compute(bars, "4h", f, f.copy())                         # alt index = the factor (a BTC-only universe)
+    assert np.isclose(m["beta_btc"], 0.8, atol=1e-6) and m["beta_alt"] is None
+
+
+def test_trips_are_volume_weighted():
+    from bt.report import _trips
+    f = pd.DataFrame({"time": [1, 2, 3, 4, 5, 6], "qty": [0.5, 0.5, -0.5, -0.5, -1.0, 1.0], "price": [100, 110, 120, 130, 140, 150]})
+    trips, still = _trips(f)
+    assert trips[0][:4] == [1, 105.0, 4, 125.0] and np.isclose(trips[0][4], (125 / 105 - 1) * 100) and trips[1][1] == 140.0 and still is None
+
+
 def test_family_and_run_id():
     a = {"schema": "strategy/1", "name": "a", "portfolio": {"type": "top_bottom", "n_long": 5}}
     b = {"schema": "strategy/1", "name": "b", "portfolio": {"type": "top_bottom", "n_long": 7}}

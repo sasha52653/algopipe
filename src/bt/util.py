@@ -33,6 +33,8 @@ def to_ns(x) -> int:
     if isinstance(x, (int, np.integer)):
         return int(x)
     t = pd.Timestamp(x)
+    if pd.isna(t):
+        raise ValueError(f"not a date/time: {x!r}")
     t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
     return int(t.value)
 
@@ -51,7 +53,8 @@ def norm_epoch_ns(t: np.ndarray) -> np.ndarray:
     """Epoch timestamps in s, ms, us or ns -> ns. Exchanges change units without notice (Binance spot went to
     microseconds in 2025), so the unit is inferred per value from its magnitude. Integer arithmetic: a float64 cannot
     hold nanosecond timestamps exactly."""
-    f = np.asarray(t, dtype=np.float64)
-    i = np.rint(f).astype(np.int64)
+    a = np.asarray(t)
+    f = a.astype(np.float64)
+    i = a.astype(np.int64) if np.issubdtype(a.dtype, np.integer) else np.rint(f).astype(np.int64)     # integers stay exact
     mult = np.where(f < 1e11, 10**9, np.where(f < 1e14, 10**6, np.where(f < 1e17, 10**3, 1))).astype(np.int64)
     return i * mult

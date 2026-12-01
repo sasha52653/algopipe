@@ -68,13 +68,13 @@ def bars(coin: str, bar: str, start_ns: int, now_ns: int, instrument: str | None
 
 
 def funding(coin: str, start_ns: int, now_ns: int, pause: float = 0.25) -> pd.DataFrame:
-    rows, t = {}, int(start_ns // 10**6)
+    rows, t = {}, int(-(-start_ns // 10**6))                       # ceil: start_ns = last stored + 1 ns must not refetch it
     while t < now_ns // 10**6:
         r = post_json(URL, {"type": "fundingHistory", "coin": coin, "startTime": t}) or []
         if not r:
             break
         for x in r:
-            rows[(int(x["time"]) // 3600000 * 3600000) * 10**6] = float(x["fundingRate"])     # settles on the hour
+            rows[((int(x["time"]) + 1800000) // 3600000 * 3600000) * 10**6] = float(x["fundingRate"])     # settles on the hour (nearest: a stamp just before it is that hour's)
         nt = int(r[-1]["time"]) + 1
         if nt <= t or len(r) < 2:
             break
@@ -141,17 +141,25 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
         return _os.path.join(store.root, "state", f"delisted_seen_{table}_{bar_ or '-'}.json")
 
     def with_gone(table, bar_):
+        """Active instruments plus delisted ones not yet fetched. A delisted instrument is marked done only after a
+        fetch that did not fail (mark_gone), so a failed request is tried again at the next sync."""
         if not gone:
             return items
         p = _seen_path(table, bar_)
         seen = set(_json.load(open(p))) if _os.path.exists(p) else set()
-        new = [g for g in gone if g["instrument"] not in seen and (table != "funding" or g["kind"] != "spot")]
-        if new:                                                  # attempted once, whether or not the API still has rows
-            _os.makedirs(_os.path.dirname(p), exist_ok=True)
-            with open(p + ".tmp", "w") as f:
-                _json.dump(sorted(seen | {g["instrument"] for g in new}), f)
-            _os.replace(p + ".tmp", p)
-        return items + new
+        return items + [g for g in gone if g["instrument"] not in seen and (table != "funding" or g["kind"] != "spot")]
+
+    def mark_gone(table, bar_, tried, failed):
+        done = {g["instrument"] for g in tried if g["instrument"] in gone_ids} - set(failed or ())
+        if not done:
+            return
+        p = _seen_path(table, bar_)
+        seen = set(_json.load(open(p))) if _os.path.exists(p) else set()
+        _os.makedirs(_os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w") as f:
+            _json.dump(sorted(seen | done), f)
+        _os.replace(p + ".tmp", p)
+    gone_ids = {g["instrument"] for g in gone}
     if "bars" in tables:
         for table, its in (("bars", [i for i in with_gone("bars", bar) if i["kind"] != "spot"]), ("spot", [i for i in items if i["kind"] == "spot"])):
             if not its:
@@ -161,12 +169,15 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
                 d = bars(i["coin"], bar, last.get(i["instrument"], 0) + 1, now_ns, i["instrument"])
                 return d[d["time"] > last.get(i["instrument"], 0)] if len(d) else d
             res[table] = _collect(its, fetch, lambda d, table=table: store.write(SOURCE, table, bar, d), f"{table} {bar}", pause, log)
+            if table == "bars":
+                mark_gone("bars", bar, its, res[table].get("_failed_instruments"))
     if "funding" in tables:
-        its = [i for i in (with_gone("funding", None) if since_ns is not None else items) if i["kind"] != "spot"]
+        its = [i for i in with_gone("funding", None) if i["kind"] != "spot"]       # delisted too: their last payments, once
         last = store.last_times(SOURCE, "funding", None, lookback=6)
         if since_ns is None:
             start = lambda i: last.get(i["instrument"], now_ns - 30 * 86400 * 10**9) + 1
             res["funding"] = _collect(its, lambda i: funding(i["coin"], start(i), now_ns, pause), lambda d: store.write(SOURCE, "funding", None, d), "funding", pause, log)
+            mark_gone("funding", None, its, res["funding"].get("_failed_instruments"))
         else:                                                   # backfill: progress kept in a state file, so a restart resumes
             import json as _json, os as _os
             sp = _os.path.join(store.root, "state", f"funding_backfill_{since_ns}.json")
@@ -185,6 +196,7 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
                 with open(sp + ".tmp", "w") as f:
                     _json.dump({"since_ns": since_ns, "done": sorted(done)}, f)
                 _os.replace(sp + ".tmp", sp)
+            mark_gone("funding", None, [i for i in its if i["instrument"] in done], [])
             res["funding"] = tot
     if "book_snapshots" in tables:
         res["book_snapshots"] = _collect(items, lambda i: book(i["coin"], now_ns, instrument=i["instrument"]),

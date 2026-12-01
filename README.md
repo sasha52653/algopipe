@@ -94,7 +94,15 @@ variants (`delay_bars`, `cost_multiplier`, `universe_sample`, `bootstrap`), a ba
 Governance is enforced: the first validation of a strategy + scheme registers a frozen spec; a pass rule cannot hold on
 windows where the strategy's family already had results before that (verdict `unfrozen`, exit 3); every configuration
 tried is a trial and the deflated Sharpe uses that count; vault windows need a recorded, single-use release; runs from
-uncommitted code cannot pass.
+uncommitted code cannot pass. A family is the strategy with its numbers left out: spacing, `.5` against `0.5`, an
+explicit default and the name do not make a new family. Every line a search records also lists the family of the
+strategy actually evaluated, so validating a search's pick on its own later is `unfrozen` too. A search may not use the
+windows the pass rule judges (`search.on` the primary group or `windows` is invalid input). Pass rules treat a missing
+or NaN value, and a function over an empty group, as an error (the verdict fails), never as true. The deflated Sharpe's
+variance across trials is never taken below 1/T. A data spec touches the vault on its own venue and on every venue it
+joins (`extra`); a run consumes its release only once it has a result. k-fold training windows on both sides of the
+held-out fold are run as separate backtests, so no position or rule state crosses the fold. Model refits need
+training data with the test data's bar, a `purge` of at least the label horizon + 1 bars, and seeds only in `seeds`.
 
 The registry, the frozen specs and the vault live in one governance folder (`BT_GOVERNANCE`; without it, the runs
 folder). Set it once on a machine, so a new runs folder or a new campaign name is not a clean slate: the deflated Sharpe
@@ -103,7 +111,7 @@ lines are chained by hash, and the vault and spec files are tied to the registry
 file is refused (`bt registry verify`); a deliberate manual repair is recorded with `bt registry reseal --note`. With
 `BT_GOVERNANCE` set, the Python API refuses unrecorded backtests on a reserved holdout. None of this stops a person who
 rewrites the files and the chain by hand: keep the folder writable only by the account that runs bt.
-`scripts/governance_attacks.py` tries 22 ways around these rules; all are stopped.
+`scripts/governance_attacks.py` tries 31 ways around these rules (a crash counts as a failure, not a block); all hold.
 
 `scripts/accept_phase4.py`: the listing study from one strategy file and one scheme selects the research setting
 (age 1-30 days, BTC hedge, 40% guard) and gives 76.8 / 58.2 / 123.4 %/yr; the training rows equal the research rows
@@ -121,8 +129,11 @@ state (`BookState`, which the paper module will save).
 
 - Risk rules (strategy file): `stop` (`sigma` x volatility at entry x sqrt(`horizon_bars`), or `pct` of the entry
   price; `side`; `cooloff_bars` bans the instrument and side from the next bar on, a top-5 book takes the next-ranked
-  name; `check` close or intrabar, intrabar exits at the stop level), `vol_target` (`annual_vol`, `lookback_days`,
-  `max_scale`), `kill_switch` (`drawdown_pct` of capital, `resume_after_bars`). Fractions throughout: 0.1 = 10%.
+  name; `check` close or intrabar: an intrabar stop exits at the stop level, or the open if the bar gapped through it,
+  acts during the bar (before the close's margin check, and on a lot in its last bar), and re-prices only the stopped
+  lot's share of the held position), `vol_target` (`annual_vol`, `lookback_days`, `max_scale`), `kill_switch`
+  (`drawdown_pct` of capital; `resume_after_bars` N: flat for N bars, then the strategy decides again with the peak
+  reset; 0: never). Fractions throughout: 0.1 = 10%. `schedule.every_bars` is refused (decisions are every bar).
 - Fills (execution file): `maker` (limit at the close -/+ `offset_sigma` x sigma, filled only if the next bar trades
   through by `through_bps`, re-posted until filled or `fallback_after_bars` turn it into a taker trade; `maker_bps` in
   the fee table) and `taker_impact` (`curve` sqrt or a fitted table against the order's share of ADV; needs

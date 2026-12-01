@@ -46,6 +46,8 @@ def load(path_or_obj) -> dict:
     want_w = {"top_bottom": "equal", "bucket_neutral": "inverse_vol", "basket": "equal"}.get(pf)
     if want_w and s["portfolio"].get("weight", want_w) != want_w:
         raise InvalidSpec(f"portfolio {pf}: only weight {want_w!r} in this version")
+    if int(s.get("schedule", {}).get("every_bars", 1)) != 1:
+        raise InvalidSpec("schedule.every_bars is not available in this version (a sub-book is decided at every bar close; use hold_bars)")
     if sum(r["rule"] in ("vol_target",) for r in s.get("risk", [])) > 1 or sum(r["rule"] == "kill_switch" for r in s.get("risk", [])) > 1:
         raise InvalidSpec("at most one vol_target and one kill_switch rule")
     bpd = 6 if s["bar"] == "4h" else {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "1d": 1}[s["bar"]]
@@ -176,7 +178,7 @@ def _decisions(spec: dict, cx: Context, x, full) -> np.ndarray:
     elif kind == "basket":
         mem = cx.universe.copy()
         if pf.get("when"):
-            mem &= np.asarray(E.evaluate(E.parse(pf["when"], cx.bpd), cx), bool)
+            mem &= E.truth(E.evaluate(E.parse(pf["when"], cx.bpd), cx))
         if x is not None:
             mem &= np.isfinite(x)
         from ..data.universe import adv_usd
@@ -189,7 +191,7 @@ def _decisions(spec: dict, cx: Context, x, full) -> np.ndarray:
         join = pf["join"]
         act = cx.universe.copy()
         if pf.get("when"):
-            act &= np.asarray(E.evaluate(E.parse(pf["when"], cx.bpd), cx), bool)
+            act &= E.truth(E.evaluate(E.parse(pf["when"], cx.bpd), cx))
         ix = {c: j for j, c in enumerate(full.instruments)}
         act_full = np.zeros(full.shape, bool); act_full[:, [ix[c] for c in pn.instruments]] = act
         return PF.apply_risk(PF.pair(act_full, full.meta["joins"][join], full.instruments, pf.get("main_side", -1.0),

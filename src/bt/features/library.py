@@ -137,7 +137,11 @@ def _flow(cx, flow: str):
     if flow == "auto":
         flow = cx.panel.meta.get("flow", "own")
     if flow == "own":
-        return (_F(cx, cx.panel[k]) for k in ("volume", "taker_buy_volume", "trades"))
+        v, tb, n = (_F(cx, cx.panel[k]) for k in ("volume", "taker_buy_volume", "trades"))
+        raw = cx.panel.fields.get("taker_buy_volume_raw")
+        if raw is not None:                                    # a venue that never reported taker-buy volume (so far): unknown, not 0
+            tb = tb.where(np.maximum.accumulate(np.isfinite(raw), axis=0))
+        return v, tb, n
     return (_F(cx, cx.panel[f"{flow}.{k}"]) for k in ("volume", "taker_buy_volume", "trades"))
 
 
@@ -193,6 +197,7 @@ def listing_age_days(cx: Context) -> np.ndarray:
         return out
     k = ft >= 0
     out[:, k] = (cx.panel.times[:, None] - ft[None, k]) / 86400e9
+    out[out < 0] = np.nan                                      # before the first bar: not listed yet (and its date not yet known)
     return out
 
 

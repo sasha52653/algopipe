@@ -14,8 +14,10 @@ def _log(msg):
     print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), msg, file=sys.stderr, flush=True)      # log stamps only; never used in results
 
 
-def status(st, now_ns: int, max_age_hours: float | None) -> dict:
-    """Newest stored time per source/table/bar, and how old it is. stale lists series older than max_age_hours."""
+def status(st, now_ns: int, max_age_hours: float | None, per_series: dict | None = None) -> dict:
+    """Newest stored time per source/table/bar, and how old it is. stale lists series older than max_age_hours, or
+    than per_series[name] for a series whose source/table/bar key contains name (e.g. {"instruments": 30} for a
+    table synced once a day)."""
     import pyarrow.parquet as pq
     base = os.path.join(st.root, "raw"); out, stale = {}, []
     for src in sorted(os.listdir(base)) if os.path.isdir(base) else []:
@@ -29,7 +31,9 @@ def status(st, now_ns: int, max_age_hours: float | None) -> dict:
                 key = f"{src}/{table}/{bar}"
                 out[key] = {"newest": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(newest // 10**9)), "age_hours": round(age, 2), "files": len(fs),
                             "instruments_in_newest_file": int(t["instrument"].nunique()), "mb": round(sum(os.path.getsize(os.path.join(d, f)) for f in fs) / 1e6, 1)}
-                if max_age_hours is not None and age > max_age_hours:
+                lim = next((h for n_, h in (per_series or {}).items() if n_ in key.split("/")), max_age_hours)
+                out[key]["max_age_hours"] = lim
+                if lim is not None and age > lim:
                     stale.append(key)
     return {"series": out, "stale": stale}
 
@@ -66,7 +70,13 @@ def cmd_data(a) -> dict:
             return ba.sync(st, tables, a.bar, syms, months, log=_log)
         raise ValueError(f"unknown source {a.source!r}")
     if a.action == "status":
-        return status(st, int(time.time()) * 10**9, a.max_age_hours)
+        per = {}
+        for x in a.max_age or []:
+            k, _, v = x.partition("=")
+            if not k or not v:
+                raise ValueError(f"--max-age takes series=hours (e.g. instruments=30), got {x!r}")
+            per[k] = float(v)
+        return status(st, int(time.time()) * 10**9, a.max_age_hours, per)        # exit 1 when any series is stale
     if a.action == "snapshot":
         m = snap.create(st, a.id, a.note or "")
         return {"id": m["id"], "content_hash": m["content_hash"], "n_files": m["n_files"], "n_rows": m["n_rows"]}
@@ -107,14 +117,15 @@ def cmd_run(a) -> dict:
 
 def cmd_report(a) -> dict:
     from .report import render, render_validation
-    d = os.path.join(_runs(a), a.run_id)
+    from .registry import safe_id
+    d = os.path.join(_runs(a), safe_id(a.run_id, "run id"))
     kind = json.load(open(os.path.join(d, "manifest.json"))).get("kind")
     if kind == "validate":
         return render_validation(d)
     out = render(d)
     if os.environ.get("BT_STORE") or getattr(a, "store", None):       # price-and-trades chart for single-instrument runs
         from .report import render_chart
-        ch = render_chart(d, _store(a), os.path.join(_runs(a), a.baseline) if a.baseline else None,
+        ch = render_chart(d, _store(a), os.path.join(_runs(a), safe_id(a.baseline, "baseline run id")) if a.baseline else None,
                           [int(x) for x in a.avg.split(",")] if a.avg else None)
         out["chart"] = ch.get("chart")
         out["files"] = sorted(set(out.get("files", [])) | set(ch.get("files", [])))
@@ -127,20 +138,24 @@ def campaign_summary(reg, campaign: str) -> dict:
     """Every validation in a campaign, with its deflated Sharpe recomputed at the campaign's final trial count
     (a strategy validated early in a search was judged against fewer trials than it now faces)."""
     import numpy as np, pandas as pd
-    from .validation import stats, daily
-    tr = reg.trials_union(set(), campaign); n = tr["campaign"] or 1
-    sh = [x / np.sqrt(365) for x in reg.campaign_sharpes(campaign)]
-    rows = []
+    from .validation import stats, daily, trial_sharpes
+    tr = reg.trials_union(set(), campaign)
+    n = max(tr["campaign"] or 1, tr["registry_total"] or 1)             # the count validate itself uses: every trial in the registry
+    sh = [x / np.sqrt(365) for x in trial_sharpes(reg, tr, campaign, set())]
+    rows, elsewhere = [], []
     for r in reg.lines():
         if r.get("kind") != "validate" or r.get("campaign", "default") != campaign or r.get("status") != "ok":
             continue
-        d = reg.run_dir(r["run_id"]); res = json.load(open(os.path.join(d, "result.json")))
+        d = r.get("run_dir") or reg.run_dir(r["run_id"])
+        if not os.path.exists(os.path.join(d, "result.json")):          # recorded from another runs folder (shared governance)
+            elsewhere.append(r["run_id"]); continue
+        res = json.load(open(os.path.join(d, "result.json")))
         prim = [w["name"] for w in res["windows"] if any(g in w["groups"] for g in ("confirm", "test", "tests", "folds", "regimes"))]
         x = np.concatenate([daily(pd.read_parquet(os.path.join(d, "ledger", f"{w.replace(':', '_')}.parquet"))).to_numpy() for w in prim]) if prim else np.array([])
         name = res.get("strategy_name") or json.load(open(os.path.join(d, "manifest.json")))["inputs"]["strategy"].get("name")
         rows.append({"run_id": r["run_id"], "strategy": name, "verdict": res["verdict"], "dsr_at_validation": res["deflated_sharpe"].get("dsr"),
                      "trials_at_validation": res["deflated_sharpe"].get("trials"), "dsr_now": stats.deflated_sharpe(x, n, sh).get("dsr")})
-    return {"campaign": campaign, "trials": tr, "validations": rows}
+    return {"campaign": campaign, "trials": tr, "trials_used": n, "validations": rows, "not_in_this_runs_folder": elsewhere}
 
 
 def cmd_registry(a) -> dict:
@@ -150,7 +165,7 @@ def cmd_registry(a) -> dict:
         rows = reg.lines()[-a.limit:]
         return {"runs": rows, "total_lines": len(reg.lines())}
     if a.action == "show":
-        d = reg.run_dir(a.run_id)
+        d = reg.run_dir(a.run_id)                                # run_dir refuses ids that are not plain identifiers
         return {"result": json.load(open(os.path.join(d, "result.json"))), "manifest": json.load(open(os.path.join(d, "manifest.json")))}
     if a.action == "trials":
         if a.campaign:
@@ -247,6 +262,7 @@ def main(argv=None) -> int:
     d.add_argument("--source"); d.add_argument("--tables", default="bars,funding"); d.add_argument("--bar", default="4h")
     d.add_argument("--instruments"); d.add_argument("--month-from"); d.add_argument("--month-to")
     d.add_argument("--kinds", default="perp,hip3,spot"); d.add_argument("--since"); d.add_argument("--max-age-hours", type=float)
+    d.add_argument("--max-age", action="append", help="per-series limit, series=hours (repeatable), e.g. instruments=30")
     d.add_argument("--venue", default="hyperliquid"); d.add_argument("--detail", action="store_true")
     c = sub.add_parser("check"); c.add_argument("file")
     r = sub.add_parser("run", help="one backtest on one decision window [--from, --to)")

@@ -8,14 +8,18 @@ Order of operations at each bar close T (the design's timing rules):
   1. P&L for (T - bar, T]: positions held over the bar x return; maker orders posted at the previous close that the
      bar traded through, which earn the move from their limit price to the close; costs of the previous close's trades
   2. funding settled in (T - bar, T] on the positions after that bar's maker fills (positive rate: longs pay)
-  3. margin: equity (1 + cumulative net) at or below maintenance x gross -> everything closed at this close with the
+  3. intrabar stops on every lot held over the bar and opened before T (also those expiring at T): the bar's low
+     (longs) or high (shorts) against entry; exit at the stop level, or the open if the bar gapped through it. The
+     stopped lot's share of the held position is re-priced from the close to the exit. Then the equity peak.
+  4. margin: equity (1 + cumulative net) at or below maintenance x gross -> everything closed at this close with the
      liquidation cost, and the run stays flat
-  4. lots that reach their expiry close; then stops on the remaining lots opened before T: adverse move from entry
-     >= k x sigma_at_entry x sqrt(horizon) (or a fixed fraction), on the close or intrabar (high/low, exit at the stop
-     level). A stopped (instrument, side) can be banned from new sub-books for cooloff_bars (from the next bar on)
-  5. kill switch: drawdown from the equity peak at or beyond drawdown_pct -> flat, until resume_after_bars pass
-  6. the strategy's sub-book for T (bans respected; vol target scale), opened now or after delay_bars
-  7. execution moves positions toward the lots' total: taker at the close (cost booked in the next row, as in the
+  5. lots that reach their expiry close; then stops on the close for the remaining lots opened before T. A stop's
+     threshold: adverse move from entry >= k x sigma_at_entry x sqrt(horizon) (or a fixed fraction). A stopped
+     (instrument, side) can be banned from new sub-books for cooloff_bars (from the next bar on)
+  6. kill switch: drawdown from the equity peak at or beyond drawdown_pct -> flat; with resume_after_bars N the
+     strategy decides again N bars later (flat for N bars), the peak reset to the equity then; with 0, never
+  7. the strategy's sub-book for T (bans respected; vol target scale), opened now or after delay_bars
+  8. execution moves positions toward the lots' total: taker at the close (cost booked in the next row, as in the
      vectorized engine), or maker limit orders for the next bar with an optional taker fallback. Stops, liquidations
      and the kill switch always trade as taker.
 
@@ -64,6 +68,12 @@ class Rules:
 def parse_rules(risk: list | None, hold_bars: int) -> Rules:
     """The path-dependent risk rules of a strategy spec (fractions: pct 0.1 = 10%, drawdown_pct 0.2, annual_vol 0.2)."""
     r = Rules()
+
+    def whole(x, key, default, lo):
+        v = x.get(key, default)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < lo:
+            raise ValueError(f"{x['rule']} {key} must be a whole number >= {lo}, got {v!r}")
+        return int(v)
     for x in risk or []:
         if x["rule"] == "stop":
             if ("sigma" in x) == ("pct" in x):
@@ -72,16 +82,20 @@ def parse_rules(risk: list | None, hold_bars: int) -> Rules:
                 raise ValueError(f"stop pct is a fraction of the entry price (0.1 = 10%), got {x['pct']}")
             if "sigma" in x and not x["sigma"] > 0:
                 raise ValueError("stop sigma must be positive")
-            r.stops.append({"side": x.get("side", "both"), "sigma": x.get("sigma"), "pct": x.get("pct"), "horizon": int(x.get("horizon_bars", hold_bars)),
-                            "cooloff": int(x.get("cooloff_bars", 0)), "check": x.get("check", "close")})
+            if x.get("check", "close") not in ("close", "intrabar"):
+                raise ValueError(f"stop check must be close or intrabar, got {x.get('check')!r}")
+            r.stops.append({"side": x.get("side", "both"), "sigma": x.get("sigma"), "pct": x.get("pct"), "horizon": whole(x, "horizon_bars", hold_bars, 1),
+                            "cooloff": whole(x, "cooloff_bars", 0, 0), "check": x.get("check", "close")})
         elif x["rule"] == "vol_target":
             if not 0 < x["annual_vol"] <= 5:
                 raise ValueError(f"vol_target annual_vol is a fraction per year (0.2 = 20%), got {x['annual_vol']}")
+            if not float(x.get("lookback_days", 60)) > 0 or not float(x.get("max_scale", 2.0)) > 0:
+                raise ValueError("vol_target lookback_days and max_scale must be positive")
             r.vol_target = {"annual_vol": float(x["annual_vol"]), "lookback_days": float(x.get("lookback_days", 60)), "max_scale": float(x.get("max_scale", 2.0))}
         elif x["rule"] == "kill_switch":
             if not 0 < x["drawdown_pct"] <= 1:
                 raise ValueError(f"kill_switch drawdown_pct is a fraction of starting capital (0.2 = 20%), got {x['drawdown_pct']}")
-            r.kill_switch = {"drawdown": float(x["drawdown_pct"]), "resume": int(x.get("resume_after_bars", 0))}
+            r.kill_switch = {"drawdown": float(x["drawdown_pct"]), "resume": whole(x, "resume_after_bars", 0, 0)}
     return r
 
 
@@ -153,7 +167,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
     G, FE, SL, FU, GX, NX, TU, CV = (np.zeros(T) for _ in range(8))
     Q = np.zeros((T, N)); DT = np.zeros((T, N)); DM = np.zeros((T, N)); PXM = np.zeros((T, N)); CF = np.zeros((T, N)); CS = np.zeros((T, N))
     g_i = np.zeros(N); c_i = np.zeros(N); f_i = np.zeros(N)
-    events = []
+    events = []; orders = []; decided = []
     eq = 0.0; peak = 0.0; flat_from = None; killed_until = -1; n_capped = 0
     st = {"req": 0.0, "maker": 0.0, "taker": 0.0, "stops": 0, "stops_measured": 0, "kills": 0}
 
@@ -188,60 +202,76 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
             g_i += g; c_i += fee_t + slip_t; f_i += fu
         pend_fee = np.zeros(N); pend_slip = np.zeros(N); pend_turn = 0.0
         eq += G[t] + FE[t] + SL[t] + FU[t]
-        if t >= tr0:
-            peak = max(peak, eq)
         force = False; urgent = np.zeros(N, bool); extra = np.zeros(N)
-        # 3. margin -------------------------------------------------------------------------------------------------
-        if margin is not None and flat_from is None and t >= tr0:
-            gnow = np.abs(q).sum()
-            if gnow > 0 and 1.0 + eq <= maint * gnow:
-                flat_from = t; force = True; extra = liq_bps * np.abs(q)
-                Li, Lw, Lo, Lp, Le, Ls, Lg = take(np.zeros(len(Li), bool))
-                events.append((times[t], -1, 0.0, "liquidation", np.nan, np.nan))
-        # 4. expiry, then stops -----------------------------------------------------------------------------------------
-        if len(Li):
-            Li, Lw, Lo, Lp, Le, Ls, Lg = take(Le > t)
-        if rules.stops and len(Li):
+
+        def stops(check, Li, Lw, Lo, Lp, Le, Ls, Lg):
+            """Stop rules of one kind (intrabar: during the bar, before the close; close: at the close) on the lots
+            opened before t. An intrabar exit re-prices the stopped lot's share of the held position (the position
+            can differ from the lots' total: maker orders not yet filled, a leverage cap) from the close to the exit."""
+            nonlocal eq
+            rs = [sr for sr in rules.stops if sr["check"] == check]
+            if not rs or not len(Li):
+                return Li, Lw, Lo, Lp, Le, Ls, Lg
             alive = np.ones(len(Li), bool)
-            for sr in rules.stops:
+            lotsum = np.bincount(Li, weights=Lw, minlength=N)
+            for sr in rs:
                 m = alive & (Lo < t) & np.isin(Ls, side_of[sr["side"]]) & np.isfinite(Lp)
                 if not m.any():
                     continue
                 lim = sr["sigma"] * Lg * np.sqrt(sr["horizon"]) if sr["sigma"] is not None else np.full(len(Li), sr["pct"])
-                probe = close[t, Li] if sr["check"] == "close" else np.where(Ls > 0, low[t, Li], high[t, Li])
+                probe = close[t, Li] if check == "close" else np.where(Ls > 0, low[t, Li], high[t, Li])
                 with np.errstate(invalid="ignore", divide="ignore"):
                     adverse = (probe / Lp - 1) * -Ls
                     hit = m & (adverse >= lim)
                 for k in np.flatnonzero(hit):
-                    i = int(Li[k]); exit_px = close[t, i]
-                    if sr["check"] == "intrabar":                       # exit at the stop level, or the open if it gapped through
+                    i = int(Li[k]); exit_px = close[t, i]; held_k = np.nan
+                    if check == "intrabar":                             # exit at the stop level, or the open if it gapped through
                         lvl = Lp[k] * (1 - Ls[k] * lim[k])
                         o = open_[t, i] if open_ is not None and np.isfinite(open_[t, i]) else close[t - 1, i]
                         exit_px = (min(lvl, o) if Ls[k] > 0 else max(lvl, o)) if np.isfinite(o) else lvl
                         prev = close[t - 1, i]
-                        if np.isfinite(prev) and prev > 0 and np.isfinite(close[t, i]):
-                            adj = Lw[k] * (exit_px - close[t, i]) / prev
+                        share = Lw[k] * q[i] / lotsum[i] if abs(lotsum[i]) > TINY else 0.0
+                        held_k = share
+                        if share and np.isfinite(prev) and prev > 0 and np.isfinite(close[t, i]):
+                            adj = share * (exit_px - close[t, i]) / prev
                             G[t] += adj; eq += adj
                             if t >= start:
                                 g_i[i] += adj
                     if sr["cooloff"]:
                         bans.setdefault((i, Ls[k]), []).append((t, t + sr["cooloff"]))
                     urgent[i] = True
-                    events.append((times[t], i, Lw[k], "stop", Lp[k], exit_px))
+                    events.append((times[t], i, Lw[k], "stop", Lp[k], exit_px, held_k))
                     st["stops"] += 1; st["stops_measured"] += int(t >= start)
                 alive &= ~hit
-            Li, Lw, Lo, Lp, Le, Ls, Lg = take(alive)
-        # 5. kill switch ------------------------------------------------------------------------------------------------
+            return Li[alive], Lw[alive], Lo[alive], Lp[alive], Le[alive], Ls[alive], Lg[alive]
+
+        # 3. intrabar stops: they happen during the bar, so before the close's margin check, on every lot held over
+        #    the bar (including those whose holding period ends at this close)
+        Li, Lw, Lo, Lp, Le, Ls, Lg = stops("intrabar", Li, Lw, Lo, Lp, Le, Ls, Lg)
+        if t >= tr0:
+            peak = max(peak, eq)
+        # 4. margin -------------------------------------------------------------------------------------------------
+        if margin is not None and flat_from is None and t >= tr0:
+            gnow = np.abs(q).sum()
+            if gnow > 0 and 1.0 + eq <= maint * gnow:
+                flat_from = t; force = True; extra = liq_bps * np.abs(q)
+                Li, Lw, Lo, Lp, Le, Ls, Lg = take(np.zeros(len(Li), bool))
+                events.append((times[t], -1, 0.0, "liquidation", np.nan, np.nan, np.nan))
+        # 5. expiry, then stops on the close ------------------------------------------------------------------------------
+        if len(Li):
+            Li, Lw, Lo, Lp, Le, Ls, Lg = take(Le > t)
+        Li, Lw, Lo, Lp, Le, Ls, Lg = stops("close", Li, Lw, Lo, Lp, Le, Ls, Lg)
+        # 6. kill switch ------------------------------------------------------------------------------------------------
         if rules.kill_switch and flat_from is None and t >= tr0:
-            if killed_until == t:                                       # resuming: the drawdown counts from here
+            if killed_until == t:                                       # resuming now: the drawdown counts from here
                 peak = eq
-            if killed_until < t and peak - eq >= rules.kill_switch["drawdown"]:
+            if killed_until <= t and peak - eq >= rules.kill_switch["drawdown"]:
                 killed_until = t + rules.kill_switch["resume"] if rules.kill_switch["resume"] else end
                 force = True; st["kills"] += 1
                 Li, Lw, Lo, Lp, Le, Ls, Lg = take(np.zeros(len(Li), bool)); queue.clear()
-                events.append((times[t], -1, 0.0, "kill_switch", np.nan, np.nan))
-        # 6. the sub-book decided at t -----------------------------------------------------------------------------------
-        active = flat_from is None and killed_until < t
+                events.append((times[t], -1, 0.0, "kill_switch", np.nan, np.nan, np.nan))
+        # 7. the sub-book decided at t -----------------------------------------------------------------------------------
+        active = flat_from is None and killed_until <= t            # flat for resume_after_bars bars after a kill
         if active:
             row = Wt[t]
             if bans:
@@ -264,6 +294,8 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                 row = row * scale[t]
             if np.any(row):
                 queue[t + delay] = queue[t + delay] + row if t + delay in queue else row
+                for i in np.flatnonzero(row):
+                    decided.append((times[t], i, row[i]))
         if t in queue:
             row = queue.pop(t)
             if active:
@@ -271,7 +303,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                 Li = np.concatenate([Li, nz]); Lw = np.concatenate([Lw, row[nz] / hold]); Lo = np.concatenate([Lo, np.full(len(nz), t)])
                 Lp = np.concatenate([Lp, close[t, nz]]); Le = np.concatenate([Le, np.full(len(nz), t + hold)])
                 Ls = np.concatenate([Ls, np.sign(row[nz])]); Lg = np.concatenate([Lg, sigma[t, nz]])
-        # 7. execution -------------------------------------------------------------------------------------------------
+        # 8. execution -------------------------------------------------------------------------------------------------
         if t < tr0:
             continue
         target = np.bincount(Li, weights=Lw, minlength=N) if len(Li) else np.zeros(N)
@@ -288,6 +320,8 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
             dt = np.where(go, d, 0.0); post = want & ~go
             ok0 = np.isfinite(close[t]) & np.isfinite(sigma[t])
             posted = (close[t] * (1 - c_off * sigma[t]), close[t] * (1 + c_off * sigma[t]), np.where(post, d, 0.0), post, ok0)
+            for i in np.flatnonzero(post):                              # recorded at the close they are posted (the poison test compares them)
+                orders.append((times[t], i, d[i], posted[0][i] if d[i] > 0 else posted[1][i]))
             if t + 1 >= start:
                 st["req"] += np.abs(d[want]).sum()
         else:
@@ -324,13 +358,15 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
     fills = fills.astype({"instrument": "str", "kind": "str"}); positions = positions.astype({"instrument": "str"})   # same column types with or without rows
     bi = pd.DataFrame({"instrument": ins, "gross": g_i, "cost": -c_i, "funding": f_i}); bi["net"] = bi["gross"] + bi["cost"] + bi["funding"]
     bi = bi[(bi[["gross", "cost", "funding"]] != 0).any(axis=1)].reset_index(drop=True)
-    ev = pd.DataFrame(events, columns=["time", "i", "weight", "kind", "entry_price", "price"])
+    ev = pd.DataFrame(events, columns=["time", "i", "weight", "kind", "entry_price", "price", "held"])     # held: the share of the position an intrabar stop re-priced
     ev.insert(1, "instrument", np.where(ev["i"].to_numpy() >= 0, ins[np.maximum(ev["i"].to_numpy(dtype=np.int64), 0)], "") if len(ev) else [])
     ev = ev.drop(columns="i")
     weeks = (end - start) / bpd / 7
-    state = BookState(lots=tuple(Lot(str(ins[i]), float(w), int(times[o]), float(p), int(times[e]) if e < T else None, "long" if s > 0 else "short")
+    bar_ns = int(round(86400e9 / bpd))
+    at = lambda k: int(times[k]) if k < T else int(times[T - 1]) + (int(k) - (T - 1)) * bar_ns      # bar times past the panel's end
+    state = BookState(lots=tuple(Lot(str(ins[i]), float(w), int(times[o]), float(p), at(e), "long" if s > 0 else "short")
                                  for i, w, o, p, e, s in zip(Li, Lw, Lo, Lp, Le, Ls)),
-                      banned={(str(ins[k[0]]), "long" if k[1] > 0 else "short"): int(times[min(max(u for _, u in v), T - 1)]) for k, v in bans.items()},
+                      banned={(str(ins[k[0]]), "long" if k[1] > 0 else "short"): at(max(u for _, u in v)) for k, v in bans.items()},
                       positions={str(ins[i]): float(q[i]) for i in np.flatnonzero(q)}, equity=1.0 + eq)
     extras = {"engine": "event", "stops": st["stops_measured"], "stops_per_week": round(st["stops_measured"] / weeks, 2) if weeks > 0 else None,
               "liquidated_at": int(times[flat_from]) if flat_from is not None else None, "kill_switch_trips": st["kills"],
@@ -338,4 +374,9 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
               "maker_fill_share": round(float(st["maker"] / st["req"]), 4) if maker and st["req"] > 0 else None,
               "taker_share": round(float(st["taker"] / max(st["maker"] + st["taker"], 1e-12)), 4) if maker else None,
               "events": ev, "state": state}
-    return Ledger(bars, positions, fills, bi), extras
+    od = pd.DataFrame(orders, columns=["time", "i", "qty", "limit"]); dc = pd.DataFrame(decided, columns=["time", "i", "weight"])
+    for x in (od, dc):
+        x.insert(1, "instrument", ins[x["i"].to_numpy(dtype=np.int64)].astype(str) if len(x) else np.array([], dtype=str))
+    od = od.drop(columns="i").astype({"time": "int64", "instrument": "str", "qty": "float64", "limit": "float64"})
+    dc = dc.drop(columns="i").astype({"time": "int64", "instrument": "str", "weight": "float64"})
+    return Ledger(bars, positions, fills, bi, orders=od, decisions=dc), extras

@@ -19,6 +19,19 @@ def _obj(x):
     return json.load(open(x)) if isinstance(x, str) else x
 
 
+def venues(ds: dict) -> list[str]:
+    """The venues whose data a data spec reads: its own and those of the joins in extra."""
+    out = [ds["venue"]]
+    for e in ds.get("extra", []) or []:
+        if e.get("venue") and e["venue"] not in out:
+            out.append(e["venue"])
+    return out
+
+
+def vault_windows(ds: dict, t0: int, t1: int | None, **kw) -> list[dict]:
+    return [dict(kw, venue=v, t0=t0, t1=t1) for v in venues(ds)]
+
+
 def engine_for(s: dict, ex: dict) -> str:
     """'event' when a risk rule, the fill model or margin depends on the path of positions, else 'vector'."""
     return "event" if ST.build.path_rules(s) or EX.needs_event(ex) else "vector"
@@ -34,7 +47,7 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
     validate(ds, "data")
     if not _recorded and os.environ.get("BT_GOVERNANCE"):      # an unrecorded backtest may not look at a reserved holdout
         from .validation import governance as GV
-        hit = GV.Vault(os.environ["BT_GOVERNANCE"]).touches([{"venue": ds["venue"], "t0": to_ns(frm), "t1": to_ns(to) if to else None}])
+        hit = GV.Vault(os.environ["BT_GOVERNANCE"]).touches(vault_windows(ds, to_ns(frm), to_ns(to) if to else None))
         if hit:
             raise GovernanceError(f"window touches the holdout vault {hit[0]['id']}; an unrecorded backtest cannot use it (bt validate with a release can)")
     if s["bar"] != ds["bar"]:
@@ -117,31 +130,35 @@ def _sigma_full(cx, pn, mv) -> np.ndarray:
 def run(strategy, data, execution, store: Store, frm: str, to: str | None = None, runs: str | None = "runs", panel=None, campaign: str = "default",
         engine: str = "auto") -> dict:
     """One backtest measured on [frm, to); the book is built from data before frm. Returns {run_id, run_dir, metrics, ...}.
-    runs=None runs without recording (tests, acceptance checks); every recorded run is a trial of its family."""
+    runs=None runs without recording (tests, acceptance checks): it is an unrecorded backtest, so with BT_GOVERNANCE set
+    it may not touch a reserved holdout. Every recorded run is a trial of its family. A vault release is checked before
+    the run and consumed (by this run id) only once the run has a result."""
     s, ds, ex = ST.load(_obj(strategy)), _obj(data), EX.load(_obj(execution))
-    if runs is not None:
-        from .validation import governance as GV
-        GV.Vault(runs).check([{"venue": ds["venue"], "t0": to_ns(frm), "t1": to_ns(to) if to else None}], consume_for="run")
+    if runs is None:
+        return backtest(s, ds, ex, store, frm, to, panel, engine=engine, _recorded=False)
+    from .validation import governance as GV
+    vw = vault_windows(ds, to_ns(frm), to_ns(to) if to else None)
+    GV.Vault(runs).check(vw, consume_for=None)
     out = backtest(s, ds, ex, store, frm, to, panel, engine=engine, _recorded=True)
     met, al, window, led = out["metrics"], out["alarms"], out["window"], out["ledger"]
-    if runs is None:
-        return out
     man_snap = snap.load(store, ds["snapshot"])
     code = R.code_state()
     inputs = {"strategy": s, "data": ds, "execution": ex, "scheme": None, "window": {"from": frm, "to": to}}
     if engine != "auto":
         inputs["engine"] = engine                           # a forced engine is part of what was run
     rid = R.run_id(inputs, man_snap["content_hash"], code["commit"]); fam = R.family_id(s)
+    releases = GV.Vault(runs).check(vw, consume_for=rid)
     reg = R.Registry(runs)
     reg.append({"run_id": rid, "family": fam, "config": R.config_id(s, ex), "kind": "run", "status": "ok", "trial": True, "dev": code["dev"], "campaign": campaign,
                 "net": met.get("net"), "sharpe": met.get("sharpe"), "sharpe_daily": met.get("sharpe_daily"), "strategy": s.get("name"),
-                "windows": [{"venue": window["venue"], "t0": window["t0"], "t1": window["t1"] + 1}]})   # end not included
-    tr = reg.trials(fam)
+                "run_dir": os.path.abspath(reg.run_dir(rid)),
+                "windows": vault_windows(ds, window["t0"], window["t1"] + 1)})   # end not included; every venue the data spec reads
+    tr = reg.trials(R.family_ids(s))
     manifest = {"schema": "manifest/1", "run_id": rid, "family": fam, "inputs": inputs,
                 "hashes": {k: hash_obj(v) for k, v in inputs.items() if v is not None},
                 "snapshot": {"id": man_snap["id"], "content_hash": man_snap["content_hash"]}, "code": code, "versions": R.versions(), "seed": 0}
     result = {"schema": "result/1", "run_id": rid, "verdict": None, "dev": code["dev"], "window": window, "metrics": met, "alarms": al,
-              "trials": tr, "engine": out["engine"]}
+              "trials": tr, "engine": out["engine"], "vault_releases": releases}
     d = R.write_run(reg, rid, manifest, result, led, events=out.get("events"))
     out.update({"run_id": rid, "run_dir": d, "family": fam, "trials": tr, "dev": code["dev"]})
     return out

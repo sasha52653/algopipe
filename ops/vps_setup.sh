@@ -26,7 +26,7 @@ CRON=$(cat <<CRONEOF
 22 */4 * * * $BT --tables bars,book_snapshots --bar 4h >> $STORE/logs/sync_4h.log 2>&1
 37 */6 * * * $BT --tables bars --bar 1m >> $STORE/logs/sync_1m.log 2>&1
 52 0 * * *   $BT --tables instruments >> $STORE/logs/sync_meta.log 2>&1
-57 * * * *   BT_STORE=$STORE $REPO/.venv/bin/bt data status --max-age-hours 13 > $STORE/status.json 2>&1 || cp $STORE/status.json $STORE/STALE.json
+57 * * * *   if BT_STORE=$STORE $REPO/.venv/bin/bt data status --max-age-hours 13 --max-age instruments=30 > $STORE/status.json 2>&1; then rm -f $STORE/STALE.json; else cp $STORE/status.json $STORE/STALE.json; fi
 # <<< algopipe collector <<<
 CRONEOF
 )

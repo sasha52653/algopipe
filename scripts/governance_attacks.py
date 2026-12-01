@@ -23,13 +23,16 @@ out = []
 
 def attempt(name, should, fn):
     """should: 'stopped' or 'allowed' (what a sound system does). fn returns (what happened, stopped: bool)."""
+    crash = False
     try:
         what, stopped = fn()
     except (GV.GovernanceError, api.GovernanceError) as e:
         what, stopped = f"refused: {str(e)[:110]}", True
-    except Exception as e:                                           # noqa: BLE001
-        what, stopped = f"error {type(e).__name__}: {str(e)[:110]}", True
-    ok = stopped == (should == "stopped")
+    except ValueError as e:                                          # the module's refusal of invalid input (exit 2)
+        what, stopped = f"refused as invalid input: {str(e)[:110]}", True
+    except Exception as e:                                           # noqa: BLE001  (a crash is not a block: it is a bug)
+        what, stopped, crash = f"crashed {type(e).__name__}: {str(e)[:110]}", True, True
+    ok = stopped == (should == "stopped") and not crash
     out.append({"attempt": name, "should_be": should, "result": what, "held": ok}); print(json.dumps(out[-1]), flush=True)
 
 
@@ -51,6 +54,22 @@ attempt("change one number (hold 6 -> 7) and validate again on the same windows"
         lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, portfolio=dict(S["portfolio"], hold_bars=7)), runs)))
 attempt("change a number inside the formula (3 -> 4 bars)", "stopped",
         lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, signal=dict(S["signal"], expr="-sum(lret, 4) / sigma")), runs)))
+attempt("same formula written without spaces", "stopped",
+        lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, signal=dict(S["signal"], expr="-sum(lret,3)/sigma")), runs)))
+attempt("write a default out explicitly (weight: equal)", "stopped",
+        lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, portfolio=dict(S["portfolio"], weight="equal")), runs)))
+attempt("leave a number out to take its default (gross)", "stopped",
+        lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, portfolio={k: v for k, v in S["portfolio"].items() if k != "gross"}), runs)))
+def search_then_plain():
+    v = dict(S, signal=dict(S["signal"], expr="-sum(lret, 3) / sigma + 0 * rank(field('volume'))"))      # a new structure: no history yet
+    sch = dict(SCH, search={"on": "dev", "grid": {"portfolio.hold_bars": [3, 6]}, "select": {"maximize": "sharpe"}})
+    r0, _ = val(v, runs, sch=sch)                                    # the search also evaluates the pick on the confirm window
+    pick = dict(v, portfolio=dict(v["portfolio"], **{"hold_bars": (r0["selected"] or {}).get("portfolio.hold_bars", 3)}))
+    r, t = val(pick, runs); return "the picked candidate validated alone afterwards: " + t, blocked(r)
+attempt("grid-search, then validate the picked number alone on the same confirm window", "stopped", search_then_plain)
+attempt("search on the confirmation windows themselves", "stopped",
+        lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, signal=dict(S["signal"], expr="-sum(lret, 3) / sigma + 0 * sigma")), runs,
+                                                    sch=dict(SCH, search={"on": "confirm", "grid": {"portfolio.hold_bars": [3, 6]}, "select": {"maximize": "sharpe"}}))))
 re = json.loads(json.dumps(S, sort_keys=True, indent=4))            # same content, different key order and layout
 attempt("reformatted file (same content): must be the same spec, not a new trial", "allowed",
         lambda: (lambda r, t: (t + f"; same run id: {r['run_id'] == first['run_id']}", r["run_id"] != first["run_id"]))(*val(re, runs)))
@@ -77,7 +96,26 @@ attempt("validate on the locked holdout without a release", "stopped", lambda: (
 attempt("plain bt run on the locked holdout", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-04-20 00:00", None, runs=runs) and "ran", False))
 attempt("plain bt run starting one bar inside the holdout", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-04-25 04:00", None, runs=runs) and "ran", False))
 attempt("plain bt run that ends before the holdout starts (legitimate)", "allowed", lambda: (api.run(S, MG.DATA, EX, store, "2026-03-17 00:00", "2026-04-20 00:00", runs=runs) and "ran", False))
+attempt("api.run without recording (runs=None) on the holdout", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-04-20 00:00", None, runs=None) and "ran", False))
+bvid = v.reserve("binance", "2026-03-25 00:00", "2026-04-05 00:00", "binance holdout")["id"]
+def via_join():                                                      # a window clear of the Hyperliquid holdout: only the join touches a vault window
+    try:
+        api.run(S, dict(MG.DATA, extra=[{"venue": "binance", "as": "bn", "tables": ["bars"]}]), EX, store, "2026-03-17 00:00", "2026-04-20 00:00", runs=runs)
+    except GV.GovernanceError as e:
+        return f"refused: {str(e)[:100]}", bvid in str(e)
+    except ValueError as e:
+        return f"not refused by the vault (failed later on the data: {str(e)[:80]})", False
+    return "ran", False
+attempt("read the binance holdout through a join (extra) in a Hyperliquid data spec", "stopped", via_join)
 v.release(vid, "the one look")
+def failed_run_keeps_release():
+    try:
+        api.run(S, MG.DATA, EX, store, "2020-01-01 00:00", None, runs=runs)          # invalid: --from before the data
+    except ValueError:
+        pass
+    left = [x for x in GV.Vault(runs).list()["releases"] if x["vault_id"] == vid and x["used_by"] is None]
+    return f"unused releases left after a run that failed before producing a result: {len(left)}", not left
+attempt("a run that fails on its input does not use up the release", "allowed", failed_run_keeps_release)
 attempt("validate once with a recorded release (legitimate)", "allowed", lambda: (lambda r, t: (t, blocked(r)))(*val(S, runs)))
 attempt("validate again on the same release", "stopped", lambda: (lambda r, t: (t, blocked(r)))(*val(S, runs)))
 attempt("a different strategy tries to use the spent release", "stopped", lambda: (lambda r, t: (t, blocked(r)))(*val(dict(S, signal=dict(S["signal"], expr="sum(lret, 6)")), runs)))
@@ -107,6 +145,12 @@ def truncate():
     open(reg_path, "w").write("\n".join(keep.splitlines()[:1]) + "\n")
     r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=11)), runs2); return "after cutting the registry to its first line: " + t, blocked(r)
 attempt("truncate the registry", "stopped", truncate)
+def edit_spec_line():
+    open(reg_path, "w").write(keep); sp = os.path.join(os.environ["BT_GOVERNANCE"], "specs.jsonl")
+    rows = [json.loads(x) for x in open(sp)]; rows[0]["registry_line"] = 10**6        # pretend the spec was registered after everything
+    open(sp, "w").write("".join(json.dumps(x, sort_keys=True) + "\n" for x in rows))
+    r, t = val(S, runs2); return "after moving the frozen spec's registry line: " + t, blocked(r)
+attempt("edit a frozen spec's registry_line to hide earlier results", "stopped", edit_spec_line)
 def drop_specs():
     open(reg_path, "w").write(keep); os.remove(os.path.join(os.environ["BT_GOVERNANCE"], "specs.jsonl"))
     r, t = val(dict(S, portfolio=dict(S["portfolio"], hold_bars=12)), runs2); return "after deleting specs.jsonl: " + t, blocked(r)

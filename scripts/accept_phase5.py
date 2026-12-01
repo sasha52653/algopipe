@@ -27,13 +27,19 @@ PARTS = ["binance_2021_2024", "binance_2024_2026", "hyperliquid", "speed"]
 args = sys.argv[1:]
 if not args or len(args) > 1:                               # run the parts in fresh processes, then combine
     import subprocess
-    for part in args or PARTS:
+    want = args or PARTS
+    for part in want:
+        p = os.path.join(DST, f"phase5_{part}.json")
+        if os.path.exists(p):
+            os.remove(p)                                       # a stale result from an earlier run must not stand in for this one
         subprocess.run([sys.executable, os.path.abspath(__file__), part], check=False)
     out, checks = {}, {}
-    for part in PARTS:
+    for part in want:
         p = os.path.join(DST, f"phase5_{part}.json")
         if os.path.exists(p):
             d = json.load(open(p)); out[part] = d["out"]; checks.update(d["checks"]); os.remove(p)
+        else:                                                  # the part crashed or wrote nothing: that is a failed check
+            checks[f"part {part} finished"] = False
     res = {**out, "checks": checks, "passed": bool(checks) and all(checks.values()), "summary": f"{sum(checks.values())}/{len(checks)}"}
     json.dump(res, open(os.path.join(DST, "phase5_acceptance.json"), "w"), indent=1, default=str)
     print(json.dumps({"checks": checks, "passed": res["passed"], "summary": res["summary"]}, indent=1)); sys.exit(0 if res["passed"] else 1)

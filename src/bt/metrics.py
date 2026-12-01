@@ -38,11 +38,17 @@ def compute(bars: pd.DataFrame, bar: str, factor_ret: np.ndarray | None = None, 
            "gross_exposure": round(float(bars["gross_exposure"].mean()), 6)}
     if factor_ret is not None and alt_ret is not None:
         y = pd.Series(g).groupby(day).sum().to_numpy()
-        X = np.column_stack([np.ones(len(y)), pd.Series(factor_ret).groupby(day).sum().to_numpy(), pd.Series(alt_ret).groupby(day).sum().to_numpy()])
+        fd, ad = pd.Series(factor_ret).groupby(day).sum().to_numpy(), pd.Series(alt_ret).groupby(day).sum().to_numpy()
+        X = np.column_stack([np.ones(len(y)), fd, ad])
+        # the alt index can be the factor itself (a universe of one, or of the factor alone): then beta_alt is not
+        # identified and the regression is on the factor only, instead of splitting the beta between two equal columns
+        if np.linalg.matrix_rank(X) < 3 or (np.std(ad) > 0 and np.std(fd) > 0 and abs(np.corrcoef(fd, ad)[0, 1]) > 0.9999):
+            X = X[:, :2]
+        k = X.shape[1]
         co, *_ = np.linalg.lstsq(X, y, rcond=None); e = y - X @ co
-        se = np.sqrt(np.diag(np.linalg.pinv(X.T @ X) * e.var(ddof=3))) if len(y) > 3 else np.full(3, np.nan)
+        se = np.sqrt(np.diag(np.linalg.pinv(X.T @ X) * e.var(ddof=k))) if len(y) > k else np.full(k, np.nan)
         out.update({"alpha": round(float(co[0] * 365 * 100), 6), "alpha_t": round(float(co[0] / se[0]), 6) if se[0] > 0 else None,
-                    "beta_btc": round(float(co[1]), 6), "beta_alt": round(float(co[2]), 6)})
+                    "beta_btc": round(float(co[1]), 6), "beta_alt": round(float(co[2]), 6) if k == 3 else None})
     return out
 
 

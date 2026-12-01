@@ -23,6 +23,8 @@ class Ledger:
     positions: pd.DataFrame     # per bar x instrument held over (t-1, t]: time, instrument, weight, price
     fills: pd.DataFrame         # time, instrument, qty, price, fee, slippage, kind
     by_instrument: pd.DataFrame  # measured rows only: instrument, gross, cost, funding, net
+    orders: pd.DataFrame | None = None     # event engine, maker fills: limit orders posted at each close (time, instrument, qty, limit)
+    decisions: pd.DataFrame | None = None  # event engine: each sub-book as queued at its decision close (time, instrument, weight)
 
 
 def overlap(Wt: np.ndarray, H: int) -> np.ndarray:
@@ -43,6 +45,7 @@ def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, clo
     if delay:
         D = np.vstack([np.zeros((delay, N)), D[:-delay]])
     W = overlap(D, hold_bars)
+    W[np.abs(W) < 1e-12] = 0.0                                             # cumulative-sum dust on flat bars is no position
     Wp = np.vstack([np.zeros((1, N)), W[:-1]])                            # weight held over (t-1, t]
     dWp = np.abs(np.diff(Wp, axis=0, prepend=np.zeros((1, N))))          # trade made at close t-1, booked in row t
     r = np.nan_to_num(ret)

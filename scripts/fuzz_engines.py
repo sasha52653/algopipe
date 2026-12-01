@@ -13,6 +13,9 @@ Each case draws random prices (with listings, delistings and missing funding), r
   D  limits   no position after a liquidation; gross never above leverage x equity when a leverage cap is set
   E  rules    with taker fills, the same random mix of rules gives the same bars, stop count, liquidation bar and
               kill-switch trips as scripts/reference_engine.py, a separate plain-loop simulator of the documented rules
+Some cases also give opening prices with gaps (intrabar stops exit at the open when a bar gaps through the level), a
+size-dependent impact cost on taker trades (checked in A, B and E), and a rebook function that replaces banned names
+after a stop's cool-off (checked in E, both engines calling the same function).
 Exit 0 if no case fails; failures print the seed of the case so it can be replayed."""
 import argparse, json, sys
 import numpy as np, pandas as pd
@@ -50,7 +53,29 @@ def world(rng):
     start = int(rng.integers(hold + delay + 2, T // 2)); end = int(rng.integers(start + 5, T + 1))
     times = (np.arange(T) * BAR).astype(np.int64); ins = [f"x:perp:I{j}" for j in range(N)]
     fee = rng.uniform(0, 1e-3, N); slip = rng.uniform(0, 1e-3, N)
-    return dict(T=T, N=N, close=close, high=high, low=low, ret=ret, fund=fund, sigma=sigma, Wt=Wt, hold=hold, delay=delay, start=start, end=end, times=times, ins=ins, fee=fee, slip=slip)
+    open_ = None
+    if rng.uniform() < 0.5:                                    # opens near the previous close, some bars gapping well beyond the range
+        prev = np.vstack([close[:1], close[:-1]])
+        open_ = prev * (1 + rng.normal(0, 0.003, (T, N))) * np.where(rng.uniform(size=(T, N)) < 0.08, 1 + rng.normal(0, 0.08, (T, N)), 1.0)
+        open_[~np.isfinite(close)] = np.nan
+        high = np.fmax(high, open_); low = np.fmin(low, open_)
+    impact = None
+    if rng.uniform() < 0.3:                                    # cost grows with order size; t may be one bar or every bar
+        rate = rng.uniform(0, 2e-3, (T, N))
+        impact = lambda t, a, rate=rate: a * rate[t] * (1 + 5 * a)
+    rebook = None
+    if rng.uniform() < 0.4:                                    # banned names replaced by the first free instrument with a price
+        def rebook(t, banned, Wt=Wt, close=close):
+            row = Wt[t].copy()
+            for i, s_ in sorted(banned):
+                if np.sign(row[i]) == s_:
+                    free = [j for j in range(len(row)) if row[j] == 0.0 and np.isfinite(close[t, j]) and (j, np.sign(row[i])) not in banned]
+                    if free:
+                        row[free[0]] = row[i]
+                    row[i] = 0.0
+            return row
+    return dict(T=T, N=N, close=close, high=high, low=low, ret=ret, fund=fund, sigma=sigma, Wt=Wt, hold=hold, delay=delay, start=start, end=end, times=times,
+                ins=ins, fee=fee, slip=slip, open=open_, impact=impact, rebook=rebook)
 
 
 def rules_of(rng, hold):
@@ -80,11 +105,16 @@ def rules_of(rng, hold):
     return risk, ex, margin
 
 
-def run_event(w, risk, ex, margin, arrays=None):
-    a = arrays or {"close": w["close"], "high": w["high"], "low": w["low"], "ret": w["ret"], "funding": w["fund"], "sigma": w["sigma"], "Wt": w["Wt"]}
+def run_event(w, risk, ex, margin, arrays=None, use_impact=True):
+    a = arrays or {"close": w["close"], "high": w["high"], "low": w["low"], "ret": w["ret"], "funding": w["fund"], "sigma": w["sigma"], "Wt": w["Wt"], "open": w["open"]}
     mf = np.full(w["N"], 2e-4)
     return simulate_event(a["Wt"], w["hold"], w["times"], w["ins"], a["close"], a["high"], a["low"], a["ret"], a["funding"], a["sigma"], w["fee"], w["slip"],
-                          w["start"], w["end"], w["delay"], rules=parse_rules(risk, w["hold"]), execution=ex, maker_fee=mf, margin=margin)
+                          w["start"], w["end"], w["delay"], rules=parse_rules(risk, w["hold"]), execution=ex, maker_fee=mf, margin=margin,
+                          open_=a.get("open"), impact=w["impact"] if use_impact else None, rebook=w["rebook"])
+
+
+def run_event_plain(w, use_impact=True):
+    return run_event(w, [], {"type": "taker_flat"}, None, use_impact=use_impact)
 
 
 def books(w, led, x, risk, ex, margin):
@@ -104,9 +134,10 @@ def books(w, led, x, risk, ex, margin):
     np.add.at(edge, ft[mk], qty[mk] * (c[ft[mk], fj[mk]] / px[mk] - 1))
     gross = gross + edge
     ev = x["events"]; st = ev[ev["kind"] == "stop"]
-    if len(st):                                                                       # intrabar exits: the lot leaves at the stop price, not the close
+    st = st[st["held"].notna()]                                                       # intrabar exits: the held share leaves at the stop price, not the close
+    if len(st):
         et = idx(st["time"]); ej = st["instrument"].map(col).to_numpy(); prev = c[et - 1, ej]; now = c[et, ej]
-        adj = np.where(np.isfinite(prev) & np.isfinite(now) & (prev > 0), st["weight"].to_numpy() * (st["price"].to_numpy() - now) / prev, 0.0)
+        adj = np.where(np.isfinite(prev) & np.isfinite(now) & (prev > 0), st["held"].to_numpy() * (st["price"].to_numpy() - now) / prev, 0.0)
         np.add.at(gross, et, adj)
     if np.abs(gross[rows] - b["gross"].to_numpy()).max() > 1e-9:
         errs.append(f"gross differs from positions x returns + fill edges by {np.abs(gross[rows] - b['gross'].to_numpy()).max():.3g}")
@@ -146,12 +177,14 @@ def books(w, led, x, risk, ex, margin):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--cases", type=int, default=3000); ap.add_argument("--seed", type=int, default=0); a = ap.parse_args()
-    fails = []; n = {"equal": 0, "books": 0, "rules": 0, "causal": 0}; seen = {"stop": 0, "vol_target": 0, "kill_switch": 0, "maker": 0, "margin": 0, "liquidations": 0, "stops_fired": 0, "kills": 0}
+    fails = []; n = {"equal": 0, "books": 0, "rules": 0, "causal": 0}
+    seen = {"stop": 0, "vol_target": 0, "kill_switch": 0, "maker": 0, "margin": 0, "liquidations": 0, "stops_fired": 0, "kills": 0, "open_prices": 0, "impact": 0,
+            "rebook": 0, "gap_exits": 0, "rebooked_bars": 0}
     for k in range(a.cases):
         seed = a.seed * 1_000_000 + k; rng = np.random.default_rng(seed); w = world(rng)
         try:
-            v = simulate(w["Wt"], w["hold"], w["times"], w["ins"], w["close"], w["ret"], w["fund"], w["fee"], w["slip"], w["start"], w["end"], w["delay"])
-            e, _ = run_event(w, [], {"type": "taker_flat"}, None)
+            v = simulate(w["Wt"], w["hold"], w["times"], w["ins"], w["close"], w["ret"], w["fund"], w["fee"], w["slip"], w["start"], w["end"], w["delay"], impact=w["impact"])
+            e, _ = run_event_plain(w)
             d = float(np.nanmax(np.abs(v.bars[COLS].to_numpy() - e.bars[COLS].to_numpy())))
             cv, ce = v.bars["funding_cov"].to_numpy(), e.bars["funding_cov"].to_numpy()
             if d > 1e-10 or list(v.bars["time"]) != list(e.bars["time"]) or list(v.bars["phase"]) != list(e.bars["phase"]) or not np.allclose(cv, ce, equal_nan=True, atol=1e-9):
@@ -163,11 +196,19 @@ def main():
                 seen[r_["rule"]] += 1
             seen["maker"] += ex["type"] == "maker"; seen["margin"] += margin is not None; seen["liquidations"] += x["liquidated_at"] is not None
             seen["stops_fired"] += int((x["events"]["kind"] == "stop").sum()); seen["kills"] += x["kill_switch_trips"]
+            seen["open_prices"] += w["open"] is not None; seen["impact"] += w["impact"] is not None; seen["rebook"] += w["rebook"] is not None
+            stp = x["events"][(x["events"]["kind"] == "stop") & x["events"]["held"].notna()]
+            if w["open"] is not None and len(stp):
+                ti = (stp["time"].to_numpy() // BAR).astype(int); ij = stp["instrument"].map({n_: j for j, n_ in enumerate(w["ins"])}).to_numpy()
+                seen["gap_exits"] += int(np.isclose(stp["price"].to_numpy(), w["open"][ti, ij]).sum())
+            if w["rebook"] is not None and any(r_["rule"] == "stop" and r_.get("cooloff_bars") for r_ in risk):
+                seen["rebooked_bars"] += int(len(x["events"]) > 0)
             for msg in books(w, led, x, risk, ex, margin):
                 fails.append({"seed": seed, "check": "books", "detail": msg, "rules": [r_["rule"] for r_ in risk], "fill": ex["type"], "margin": margin is not None})
             n["books"] += 1
             led_t, x_t = run_event(w, risk, {"type": "taker_flat"}, margin)
-            ref, info = REF.simulate(w["Wt"], w["hold"], w["close"], w["high"], w["low"], w["ret"], w["fund"], w["sigma"], w["fee"], w["slip"], w["start"], w["end"], w["delay"], risk, margin)
+            ref, info = REF.simulate(w["Wt"], w["hold"], w["close"], w["high"], w["low"], w["ret"], w["fund"], w["sigma"], w["fee"], w["slip"], w["start"], w["end"], w["delay"], risk, margin,
+                                     open_=w["open"], impact=w["impact"], rebook=w["rebook"])
             rr = (led_t.bars["time"].to_numpy() // BAR).astype(int)
             dd = max(float(np.abs(ref[c_][rr] - led_t.bars[c_].to_numpy()).max()) for c_ in ("gross", "fees", "slippage", "funding"))
             liq_e = None if x_t["liquidated_at"] is None else int(x_t["liquidated_at"] // BAR)
@@ -177,10 +218,11 @@ def main():
             n["rules"] += 1
             if k % 3 == 0:
                 cut = int(rng.integers(w["start"], w["end"] - 1))
-                A = {"close": w["close"], "high": w["high"], "low": w["low"], "ret": w["ret"], "funding": w["fund"], "sigma": w["sigma"], "Wt": w["Wt"]}
+                A = {"close": w["close"], "high": w["high"], "low": w["low"], "ret": w["ret"], "funding": w["fund"], "sigma": w["sigma"], "Wt": w["Wt"], "open": w["open"]}
                 Z = poison(A, cut, rng); Z["close"][~np.isfinite(w["close"])] = np.nan
-                for kk in ("high", "low"):
-                    Z[kk][~np.isfinite(w["close"])] = np.nan
+                for kk in ("high", "low", "open"):
+                    if Z[kk] is not None:
+                        Z[kk][~np.isfinite(w["close"])] = np.nan
                 Z["ret"] = pd.DataFrame(Z["close"]).pct_change(fill_method=None).to_numpy()
                 led2, _ = run_event(w, risk, ex, margin, arrays=Z)
                 df = first_difference(led, led2, int(w["times"][cut]))

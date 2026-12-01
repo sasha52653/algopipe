@@ -9,8 +9,9 @@ import numpy as np
 
 def top_bottom(score: np.ndarray, n_long: int = 5, n_short: int = 5, gross: float = 1.0, weight: str = "equal",
                min_names: int = 15, **_) -> np.ndarray:
-    """Long the n_long highest scores, short the n_short lowest, equal weights summing to gross/2 per side.
-    No book on bars with fewer than min_names scored instruments. Ties broken by instrument order (stable sort)."""
+    """Long the n_long highest scores, short the n_short lowest, equal weights summing to gross/2 per side (gross on
+    the one side of a one-sided book: n_long or n_short 0). No book on bars with fewer than min_names scored
+    instruments. Ties broken by instrument order (stable sort)."""
     if weight != "equal":
         raise ValueError("top_bottom: only weight 'equal' in this version")
     T, N = score.shape; Wt = np.zeros((T, N))
@@ -19,10 +20,11 @@ def top_bottom(score: np.ndarray, n_long: int = 5, n_short: int = 5, gross: floa
         if len(ids) < max(min_names, n_long + n_short):
             continue
         o = ids[np.argsort(score[t, ids], kind="stable")]
+        side = gross / 2 if (n_long and n_short) else gross
         if n_long:
-            Wt[t, o[-n_long:]] = gross / 2 / n_long
+            Wt[t, o[-n_long:]] = side / n_long
         if n_short:
-            Wt[t, o[:n_short]] = -gross / 2 / n_short
+            Wt[t, o[:n_short]] = -side / n_short
     return Wt
 
 
@@ -34,10 +36,12 @@ def bucket_neutral(score: np.ndarray, bucket: np.ndarray, sigma: np.ndarray, exp
     if weight != "inverse_vol":
         raise ValueError("bucket_neutral: only weight 'inverse_vol' in this version")
     T, N = score.shape; Wt = np.zeros((T, N))
+    if not 0 < share_per_side <= 0.5:
+        raise ValueError("bucket_neutral: share_per_side must be in (0, 0.5]")
     nb = int(np.nanmax(bucket)) + 1 if np.isfinite(bucket).any() else 0
     E = [np.ones((T, N)) if k == "dollar" else np.nan_to_num(exposures[k]) for k in neutral_to]
     for t in range(T):
-        ok = np.isfinite(score[t]) & np.isfinite(bucket[t])
+        ok = np.isfinite(score[t]) & np.isfinite(bucket[t]) & np.isfinite(sigma[t]) & (sigma[t] > 0)
         if ok.sum() < min_names:
             continue
         w = np.zeros(N)
@@ -46,7 +50,7 @@ def bucket_neutral(score: np.ndarray, bucket: np.ndarray, sigma: np.ndarray, exp
             if len(ids) < min_per_bucket:
                 continue
             o = ids[np.argsort(score[t, ids], kind="stable")]
-            n = max(1, int(round(len(ids) * share_per_side)))
+            n = min(max(1, int(round(len(ids) * share_per_side))), len(ids) // 2)      # the two sides never share a name
             w[o[-n:]] = 1.0 / sigma[t, o[-n:]]
             w[o[:n]] = -1.0 / sigma[t, o[:n]]
         held = np.nonzero(w)[0]
@@ -55,8 +59,15 @@ def bucket_neutral(score: np.ndarray, bucket: np.ndarray, sigma: np.ndarray, exp
         lw, sw = w[held] > 0, w[held] < 0
         w0 = w[held].copy()
         w0[lw] *= 0.5 / w0[lw].sum(); w0[sw] *= -0.5 / w0[sw].sum()
-        B = np.column_stack([e[t, held] for e in E])
-        w1 = w0 - B @ np.linalg.lstsq(B, w0, rcond=None)[0]
+        if not lw.any() or not sw.any():
+            continue
+        if E:
+            B = np.column_stack([e[t, held] for e in E])
+            w1 = w0 - B @ np.linalg.lstsq(B, w0, rcond=None)[0]
+        else:
+            w1 = w0
+        if not np.abs(w1).sum() > 1e-12:
+            continue
         Wt[t, held] = gross * w1 / np.abs(w1).sum()
     return Wt
 
@@ -76,7 +87,9 @@ def basket(members: np.ndarray, close: np.ndarray, side: str = "short", gross: f
     mem = members.copy()
     if exclude_after_rise:
         n = int(exclude_after_rise["bars"]); pct = float(exclude_after_rise["pct"])
-        base = np.vstack([np.full((n, close.shape[1]), np.nan), close[:-n]])
+        if n < 1:
+            raise ValueError("basket exclude_after_rise bars must be at least 1")
+        base = np.vstack([np.full((n, close.shape[1]), np.nan), close[:-n]]) if n < len(close) else np.full(close.shape, np.nan)
         c0 = close.copy()
         for j in range(close.shape[1]):                               # each column's first price in the panel (bfill)
             f = np.flatnonzero(np.isfinite(close[:, j]))
@@ -93,8 +106,9 @@ def basket(members: np.ndarray, close: np.ndarray, side: str = "short", gross: f
             Wt[:, factor_index] += h * on
         elif hedge["instrument"] == "majors":
             import pandas as pd
-            rk = pd.DataFrame(adv).where(universe).rank(axis=1, ascending=False).to_numpy()
-            Wt = Wt + np.where(rk <= 10, h / 10, 0.0) * on[:, None]
+            rk = pd.DataFrame(adv).where(universe).rank(axis=1, ascending=False, method="first").to_numpy()
+            top = rk <= 10; nm = top.sum(axis=1)                  # ties broken by column order; fewer than 10 names share the hedge
+            Wt = Wt + np.where(top, h / np.maximum(nm, 1)[:, None], 0.0) * on[:, None]
         else:
             raise ValueError(f"basket hedge {hedge['instrument']!r}")
     return Wt
@@ -106,8 +120,11 @@ def pair(active: np.ndarray, partner_of: dict, instruments, main_side: float = -
     Where active[t, i], the main leg holds main_side x w and the partner partner_side x w, w = size / n_listed
     (n_listed = number of main instruments the strategy lists, so an asset's size does not jump when another drops out)."""
     T, N = active.shape; Wt = np.zeros((T, N)); col = {c: j for j, c in enumerate(instruments)}
-    n = n_listed or max(1, int(active.any(axis=0).sum()))
-    w = size / n
+    if n_listed:
+        w = np.full(T, size / n_listed)
+    else:                                                     # assets active so far: no count of assets that become active later
+        seen = np.maximum.accumulate(active, axis=0).sum(axis=1)
+        w = size / np.maximum(seen, 1)
     for i, ins in enumerate(instruments):
         if ins in partner_of and active[:, i].any():
             j = col[partner_of[ins]]

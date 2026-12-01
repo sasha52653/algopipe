@@ -57,7 +57,7 @@ class Session:
 
     def __init__(self, store, datas: dict, log):
         self.store, self.datas, self.log = store, datas, log
-        self.panels, self.ctx, self.preds, self.refits = {}, {}, {}, {}
+        self.panels, self.ctx, self.preds, self.refits, self.fits = {}, {}, {}, {}, {}
 
     def panel(self, key):
         if key not in self.panels:
@@ -77,24 +77,58 @@ class Session:
             self.ctx[ck] = Context(mv, ST.build.universe_mask(s, mv), self.factor(key))
         return self.ctx[ck]
 
+    @staticmethod
+    def _pk(s, key, refit):
+        return (key, hash_obj(s["signal"]["model_spec"]), hash_obj(s["universe"]), hash_obj(refit))
+
+    def _note_refit(self, pk, ms, s, sid, blocks, cached):
+        """Every walk-forward fit made in the validation, by data key, with the model spec and universe it was for
+        (a search or a universe_sample variant fits again): result.json lists them all under refits_all."""
+        row = {"scores_id": sid, "blocks": blocks, "model_spec": hash_obj(ms)[:12], "universe": hash_obj(s["universe"])[:12]}
+        if cached:
+            row["cached"] = True
+        self.fits[pk] = row
+        lst = self.refits.setdefault(pk[0], [])
+        if not any(r["scores_id"] == sid for r in lst):
+            lst.append(row)
+
+    def fit_for(self, s, key, refit):
+        """The fit whose predictions the strategy s used on data key (None for strategies without a model_spec)."""
+        if s["signal"].get("model_spec") is None or not refit:
+            return None
+        return self.fits.get(self._pk(s, key, refit))
+
     def model_signal(self, s, key, refit: dict | None):
         ms = s["signal"].get("model_spec")
         if ms is None:
             return None
         if not refit:
             raise ValueError("a model_spec signal needs a refit block in the scheme")
-        pk = (key, hash_obj(ms), hash_obj(s["universe"]), hash_obj(refit))
+        pk = self._pk(s, key, refit)
         if pk in self.preds:
             return self.preds[pk]
+        TR.check_model(ms)
+        if refit.get("embargo") is not None:
+            raise ValueError("refit.embargo has no effect: walk-forward refits train only on rows before each block (less refit.purge); remove it")
+        lab_h = LB.horizon(ms["label"])
+        if refit.get("purge", "auto") != "auto" and int(refit["purge"]) < lab_h + 1:
+            raise ValueError(f"refit.purge {refit['purge']} bars is shorter than the label horizon + 1 ({lab_h + 1} bars): training labels would see the test block")
+        if not refit.get("seeds", ms.get("seeds", [0, 1, 2])):
+            raise ValueError("refit seeds is empty: at least one seed is needed")
+        for src in ms["train"]:
+            if self.datas[src["data"]]["bar"] != self.datas[key]["bar"]:
+                raise ValueError(f"training data {src['data']!r} has {self.datas[src['data']]['bar']} bars and the test data {key!r} "
+                                 f"{self.datas[key]['bar']}: the label horizon and the purge are counted in bars, so the bars must match")
         pn = self.panel(key); mv = pn.main_view(); bar_ns = BAR_NS[pn.bar]
+        snaps = {k: snap.load(self.store, self.datas[k]["snapshot"])["content_hash"] for k in {key} | {src["data"] for src in ms["train"]}}
         cache_key = hash_obj({"ms": ms, "universe": s["universe"], "refit": refit, "test": self.datas[key],
-                              "train": {src["data"]: self.datas[src["data"]] for src in ms["train"]}, "v": 1})[:16]
+                              "train": {src["data"]: self.datas[src["data"]] for src in ms["train"]}, "snapshots": snaps, "code": TR.code_fingerprint(), "v": 2})[:16]
         cpath = os.path.join(self.store.root, "cache", "predictions", f"{cache_key}.json")
         if os.path.exists(cpath):                             # walk-forward predictions are a pure function of their inputs
             c = json.load(open(cpath)); sc = SC.get(self.store, c["scores_id"])
             self.log(f"walk-forward predictions on {key} from cache ({c['scores_id']})")
             wide = SC.wide(sc, mv.times, mv.instruments)
-            self.preds[pk] = wide; self.refits[key] = {"scores_id": c["scores_id"], "blocks": c["blocks"], "cached": True}
+            self.preds[pk] = wide; self._note_refit(pk, ms, s, c["scores_id"], c["blocks"], True)
             return wide
         cols = TR.columns(ms["features"]); lab = ms["label"]
         parts = []
@@ -107,7 +141,7 @@ class Session:
         u = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
         test = TR.rows(self.store, self.datas[key], u, cols, None, refit["from"], None, self.factor(key), panel=pn)
         every = splits.duration_ns(refit["every"], pn.bar)
-        purge = (LB.horizon(lab) + 1) * bar_ns if refit.get("purge", "auto") == "auto" else int(refit["purge"]) * bar_ns
+        purge = (lab_h + 1) * bar_ns if refit.get("purge", "auto") == "auto" else int(refit["purge"]) * bar_ns
         tw = None if refit.get("train_window", "expanding") == "expanding" else splits.duration_ns(refit["train_window"], pn.bar)
         blk = TR.blocks(to_ns(refit["from"]), int(mv.times[-1]) + bar_ns, every)
         self.log(f"walk-forward refits on {key}: {len(blk)} blocks, train rows {len(train['t'])}, test rows {len(test['t'])}")
@@ -118,7 +152,7 @@ class Session:
         ok = np.isfinite(pred)
         wide[ti[ok], ii[ok]] = pred[ok]
         sid = SC.put(self.store, pd.DataFrame({"time": test["t"][ok], "instrument": test["ins"][ok], "score": pred[ok]}))
-        self.preds[pk] = wide; self.refits[key] = {"scores_id": sid, "blocks": info}
+        self.preds[pk] = wide; self._note_refit(pk, ms, s, sid, info, False)
         os.makedirs(os.path.dirname(cpath), exist_ok=True)
         with open(cpath + ".tmp", "w") as f:
             json.dump({"scores_id": sid, "blocks": info}, f)
@@ -135,13 +169,16 @@ def evaluate(sess: Session, s: dict, ex: dict, w: dict, refit: dict | None) -> d
         out = api.backtest(s, sess.datas[key], ex, sess.store, w["from"], w["to"], sess.panel(key), signal=sig, cx=cx, _recorded=True)
         out["bars"] = out["ledger"].bars[out["ledger"].bars["phase"] == "measure"]
         return out
-    out = api.backtest(s, sess.datas[key], ex, sess.store, splits.iso(w["t0"]), splits.iso(w["t1"]), sess.panel(key), signal=sig, cx=cx, _recorded=True)
-    b = out["ledger"].bars; b = b[b["phase"] == "measure"]
-    keep = np.zeros(len(b), bool)
-    for a, z in w["segments"]:
-        keep |= (b["time"].to_numpy() >= a) & (b["time"].to_numpy() < (z if z is not None else 2**62))
-    out["bars"] = b[keep]
-    out["metrics"] = M.compute(b[keep], sess.panel(key).bar, out["factor_ret"][keep], out["alt_ret"][keep])
+    # several segments (k-fold training windows on both sides of the held-out fold): one backtest per segment, each
+    # with its own build period, so no position, stop, cool-off or kill-switch state crosses the held-out fold
+    parts = [api.backtest(s, sess.datas[key], ex, sess.store, splits.iso(a), splits.iso(z) if z is not None else None, sess.panel(key),
+                          signal=sig, cx=cx, _recorded=True) for a, z in w["segments"]]
+    out = dict(parts[0])
+    b = pd.concat([p["ledger"].bars[p["ledger"].bars["phase"] == "measure"] for p in parts], ignore_index=True)
+    out["bars"] = b
+    out["factor_ret"] = np.concatenate([p["factor_ret"] for p in parts]); out["alt_ret"] = np.concatenate([p["alt_ret"] for p in parts])
+    out["alarms"] = sorted({a for p in parts for a in p["alarms"]})
+    out["metrics"] = M.compute(b, sess.panel(key).bar, out["factor_ret"], out["alt_ret"])
     return out
 
 
@@ -162,14 +199,27 @@ def select(cands: list[dict], scored: list[dict], sel: dict):
     tree = rules.parse(goal); best, bi = None, None
     env = {"windows": {}, "groups": {}}
     for i, m in enumerate(scored):
-        if where is not None and not rules.evaluate(where, env, m):
+        try:
+            if where is not None and not rules.evaluate(where, env, m):
+                continue
+            v = rules.evaluate(tree, env, m)
+        except rules.RuleError:                                # a candidate without the metric cannot be selected
             continue
-        v = rules.evaluate(tree, env, m)
         if v is None or not np.isfinite(v):
             continue
         if best is None or sign * v > sign * best:
             best, bi = v, i
     return (cands[bi], bi) if bi is not None else (None, None)
+
+
+def trial_sharpes(reg, tr: dict, campaign: str | None, fams) -> list[float]:
+    """Daily Sharpes for the variance across trials, from the same pool that set the trial count: the whole registry
+    when it holds more trials than the campaign and the family, else the campaign, else the family."""
+    if (tr["registry_total"] or 0) > max(tr.get("campaign") or 0, tr.get("this_strategy_family") or 0):
+        return reg.campaign_sharpes(None)
+    if (tr.get("campaign") or 0) > (tr.get("this_strategy_family") or 0):
+        return reg.campaign_sharpes(campaign)
+    return reg.family_sharpes(fams)
 
 
 def load_scheme(x) -> dict:
@@ -206,35 +256,43 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     if search and on not in groups:
         raise ValueError(f"search.on {on!r} is not a window group of this split ({sorted(groups)})")
     search_names = set(groups.get(on, [])) if search else set()
+    if search and (on in ("windows", primary) or search_names & set(groups.get(primary, []))):
+        raise ValueError(f"search.on {on!r} would select on the windows the pass rule judges ({primary}); search on the development or training windows")
     pass_windows = [w for w in windows if w["name"] not in search_names]
+    if not pass_windows:
+        raise ValueError("every window is searched on: nothing is left for the pass rule")
     reg = R.Registry(runs); code = R.code_state()
     cands = candidates(search) if search else [{}]
-    # family: the base strategy with the searched paths blanked; prior results and trials also look at the family
-    # each candidate would have on its own (a plain bt run of it), so earlier peeks are not missed
-    fam = R.family_id(apply_overrides(base, {p: None for p in (search.get("grid") or {}) or {}})) if search else R.family_id(base)
-    fams = {fam} | {R.family_id(apply_overrides(base, c)) for c in cands}
+    # family: the base strategy with the searched paths left out; every recorded line also lists the family the
+    # evaluated strategy has on its own (a plain bt run of it), and prior results and trials match any of them, with
+    # the ids older registry lines used (family_ids), so earlier peeks are not missed
+    popped = apply_overrides(base, {p: None for p in (search.get("grid") or {}) or {}}) if search else base
+    fam = R.family_id(popped)
+    fams = R.family_ids(popped) | R.family_ids(base) | {f for c in cands for f in R.family_ids(apply_overrides(base, c))}
     snaps = {k: snap.load(store, d["snapshot"])["content_hash"] for k, d in datas.items()}
     hashes = {"strategy": hash_obj(base), "execution": hash_obj(ex), "scheme": hash_obj(sch), "data": {k: hash_obj(d) for k, d in datas.items()}}
     spec_id = hash_obj(hashes)[:16]
     vid = hash_obj({"spec": spec_id, "snapshots": snaps, "commit": code["commit"]})[:16]
     reasons, verdict = [], None
+    frozen = GV.FrozenSpecs(runs).register(spec_id, fam, hashes)
     lines = reg.lines()
-    frozen = GV.FrozenSpecs(runs).register(spec_id, fam, hashes, len(lines))
-    prior = [p for f in sorted(fams) for p in GV.prior_results(lines, f, frozen["registry_line"], pass_windows)]
+    xw = lambda ws: [dict(w, venue=v) for w in ws for v in api.venues(datas[w["data"]])]     # every venue a window's data reads
+    prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(pass_windows))
     try:
-        releases = GV.Vault(runs).check(windows, consume_for=vid)
+        releases = GV.Vault(runs).check(xw(windows), consume_for=vid)
     except GV.GovernanceError as e:
         reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "refused", "trial": False, "detail": str(e)})
         return {"run_id": vid, "verdict": "refused", "exit_code": 3, "reasons": [str(e)]}
     if session is not None and session.datas != datas:
         raise ValueError("a shared session must use the same data specs")
     sess = session or Session(store, datas, log); refit = sch.get("refit")
-    wres, cand_out, selected = {}, [], {}
+    wres, cand_out, selected, main_fits = {}, [], {}, {}
 
     def record(s, exs, ws, ms, trial, kind, family=None):
-        reg.append({"run_id": vid, "family": family or fam, "config": R.config_id(s, exs), "kind": kind, "status": "ok", "trial": trial, "campaign": campaign,
-                    "dev": code["dev"], "sharpe_daily": ms.get("sharpe_daily"), "net": ms.get("net"), "strategy": s.get("name"),
-                    "windows": [{"venue": w["venue"], "t0": w["t0"], "t1": w["t1"]} for w in ws]})
+        f0 = family or fam
+        reg.append({"run_id": vid, "family": f0, "families": sorted({f0, R.family_id(s)}), "config": R.config_id(s, exs), "kind": kind, "status": "ok",
+                    "trial": trial, "campaign": campaign, "dev": code["dev"], "sharpe_daily": ms.get("sharpe_daily"), "net": ms.get("net"), "strategy": s.get("name"),
+                    "windows": [{"venue": w["venue"], "t0": w["t0"], "t1": w["t1"]} for w in xw(ws)]})
 
     # ---- search (per step for walk-forward / k-fold when searching on the training windows)
     steps = sorted({g for w in windows for g in w["groups"] if g.startswith("step_")}, key=lambda x: int(x.split("_")[1]))
@@ -266,6 +324,8 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
         for w in allw:
             r = evaluate(sess, sp, ex, w, refit)
             wres[w["name"]] = {"window": w, "metrics": r["metrics"], "alarms": r["alarms"], "bars": r["bars"], "strategy": sp}
+            if sess.fit_for(sp, w["data"], refit) is not None:          # the fit behind the reported results (last step's, per step)
+                main_fits[w["data"]] = sess.fit_for(sp, w["data"], refit)
         if evw:
             record(sp, ex, evw, _mean_metrics([wres[w["name"]]["metrics"] for w in evw if w["name"] in wres]), True, "validate_eval")
     done = [w for w in windows if w["name"] in wres]
@@ -314,10 +374,7 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     pooled = np.concatenate([daily(wres[w["name"]]["bars"]).to_numpy() for w in prim]) if prim else np.array([])
     # every trial in the registry counts, whatever campaign it was filed under: a new campaign name is not a clean slate
     n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, tr["registry_total"] or 1, int(planned_trials or 1))
-    if (tr["registry_total"] or 0) > max(tr["campaign"] or 0, tr["this_strategy_family"] or 0):
-        sh = reg.campaign_sharpes(None)
-    else:
-        sh = reg.campaign_sharpes(campaign) if (tr["campaign"] or 0) > (tr["this_strategy_family"] or 0) else [x for f in sorted(fams) for x in reg.family_sharpes(f)]
+    sh = trial_sharpes(reg, tr, campaign, fams)
     dsr = stats.deflated_sharpe(pooled, n_tr, [x / np.sqrt(365) for x in sh])
     env["scalars"] = {"dsr": dsr.get("dsr"), "trials": float(n_tr)}
     pass_value = None
@@ -346,9 +403,11 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
                            "metrics": {k: v for k, v in wres[w["name"]]["metrics"].items()}} for w in done],
               "robustness": rob_out, "baseline": base_out, "deflated_sharpe": dsr, "alarms": alarms, "trials": tr, "campaign": campaign, "dev": code["dev"],
               "governance": {"spec_registered": frozen["registered"], "spec_registry_line": frozen["registry_line"], "prior_results": prior, "vault_releases": releases},
-              "refits": sess.refits}
-    reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "ok", "trial": False, "verdict": verdict, "dev": code["dev"], "spec_id": spec_id, "campaign": campaign})
-    d = reg.run_dir(vid); os.makedirs(os.path.join(d, "ledger"), exist_ok=True)
+              "refits": main_fits, "refits_all": sess.refits}
+    d = reg.run_dir(vid)
+    reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "ok", "trial": False, "verdict": verdict, "dev": code["dev"], "spec_id": spec_id,
+                "campaign": campaign, "run_dir": os.path.abspath(d)})
+    os.makedirs(os.path.join(d, "ledger"), exist_ok=True)
     manifest = {"schema": "manifest/1", "run_id": vid, "kind": "validate", "inputs": {"strategy": base, "execution": ex, "scheme": sch, "data": datas},
                 "hashes": hashes, "snapshots": snaps, "code": code, "versions": R.versions()}
     for name, obj in (("manifest.json", manifest), ("result.json", result)):

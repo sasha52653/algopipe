@@ -130,7 +130,7 @@ def render(run_dir: str) -> dict:
     bi = pq.read_table(os.path.join(run_dir, "ledger", "by_instrument.parquet")).to_pandas()
     day = pd.to_datetime((bars["time"].to_numpy() - 1) // DAY_NS * DAY_NS, unit="ns", utc=True).strftime("%Y-%m-%d")
     daily = bars.groupby(day)[["gross", "fees", "slippage", "funding", "net"]].sum()
-    eq = daily["net"].cumsum() * 100; dd = eq - eq.cummax()
+    eq = daily["net"].cumsum() * 100; dd = eq - np.maximum(eq.cummax(), 0.0)           # from starting capital, as metrics.maxdd
     monthly = M.by_month(bars) * 100
     out = os.path.join(run_dir, "report"); os.makedirs(out, exist_ok=True)
     daily.assign(cum_net=eq / 100).to_csv(os.path.join(out, "daily.csv"), float_format="%.8g")
@@ -226,22 +226,44 @@ def render_validation(run_dir: str) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ price and trades chart
+def _finite(o):
+    """NaN and infinity become null: the chart's data must be valid JSON."""
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    if isinstance(o, float) and not np.isfinite(o):
+        return None
+    return o
+
+
 def _trips(fills: pd.DataFrame) -> tuple[list, list | None]:
     """Round trips of one instrument from its fills: a trip opens when the position leaves zero and closes when it
-    returns to zero (or changes side). Rows: [t_open, price_open, t_close, price_close, price move % in the trip's
-    direction, side]. Also returns the still-open entry, if any."""
-    pos, ent, out = 0.0, None, []
+    returns to zero (or changes side). Entry and exit prices are volume-weighted over the fills that added to and took
+    from the position (a staggered or scaled position enters and leaves over several fills). Rows: [t_open, entry
+    price, t_close, exit price, price move % in the trip's direction, side]. Also returns the still-open entry
+    [t_open, entry price so far], if any."""
+    pos, out = 0.0, []
+    t0 = None; inq = inv = outq = outv = 0.0
     for t, q, px in zip(fills["time"], fills["qty"], fills["price"]):
+        t, q, px = int(t), float(q), float(px)
         new = pos + q
         if abs(new) < 1e-9:
             new = 0.0
-        if ent is not None and (new == 0.0 or new * pos < 0):
-            side = 1.0 if pos > 0 else -1.0
-            out.append([int(t), float(ent[1]), int(t), float(px), side * (px / ent[1] - 1) * 100, side]); out[-1][0] = int(ent[0]); ent = None
-        if ent is None and new != 0.0:
-            ent = (int(t), float(px))
+        if pos != 0.0 and (new == 0.0 or new * pos < 0 or abs(new) < abs(pos)):     # takes from the position
+            x = abs(pos) if (new == 0.0 or new * pos < 0) else abs(pos) - abs(new)
+            outq += x; outv += x * px
+        if pos != 0.0 and (new == 0.0 or new * pos < 0):                             # the trip ends
+            side = 1.0 if pos > 0 else -1.0; ep, xp = inv / inq, outv / outq
+            out.append([t0, ep, t, xp, side * (xp / ep - 1) * 100, side])
+            t0 = None; inq = inv = outq = outv = 0.0
+        if new != 0.0 and (pos == 0.0 or new * pos < 0 or abs(new) > abs(pos)):
+            x = abs(new) if (pos == 0.0 or new * pos < 0) else abs(new) - abs(pos)     # adds to the position (or opens it)
+            if t0 is None:
+                t0 = t
+            inq += x; inv += x * px
         pos = new
-    return out, (list(ent) if ent else None)
+    return out, ([t0, inv / inq] if t0 is not None and inq > 0 else None)
 
 
 def render_chart(run_dir: str, store, baseline_dir: str | None = None, avg_bars: list | None = None) -> dict:
@@ -287,15 +309,15 @@ def render_chart(run_dir: str, store, baseline_dir: str | None = None, avg_bars:
             f"{man['inputs']['execution'].get('name', 'execution')} costs, actual funding.", "rule": rule or None,
             "instrument": sym[:-4] if sym.endswith("USDT") else sym, "quote": "USD", "run_id": res["run_id"], "baseline_run_id": base_id, "base_label": base_label,
             "host": socket.gethostname(), "commit": man["code"]["commit"], "dev": bool(res.get("dev")), "snapshot": man["snapshot"]["id"],
-            "t": [sec(t) for t in b["time"]], "price": [float(f"{v:.6g}") for v in close[ix]], "avgs": avgs,
+            "t": [sec(t) for t in b["time"]], "price": [float(f"{v:.6g}") if np.isfinite(v) else None for v in close[ix]], "avgs": avgs,
             "pnl": np.round(np.cumsum(b["net"].to_numpy()) * 100, 2).tolist(), "hold": hold, "pos": np.round(held, 4).tolist(),
-            "fills": [[sec(t), float(f"{px:.6g}"), 1 if q > 0 else -1] for t, q, px in zip(f["time"], f["qty"], f["price"])],
+            "fills": [[sec(t), float(f"{px:.6g}"), 1 if q > 0 else -1] for t, q, px in zip(f["time"], f["qty"], f["price"]) if np.isfinite(px)],
             "trips": [[sec(r[0]), float(f"{r[1]:.6g}"), sec(r[2]), float(f"{r[3]:.6g}"), round(r[4], 2)] for r in trips],
             "open": [sec(still[0]), still[1]] if still else None,
             "metrics": {"trend": {k: round(float(res["metrics"][k]), 2) for k in keys}, "hold": hm}}
     out = os.path.join(run_dir, "report"); os.makedirs(out, exist_ok=True)
     tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "chart.html")).read()
-    page = tpl.replace("__TITLE__", html.escape(data["title"])).replace("__DATA__", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
+    page = tpl.replace("__TITLE__", html.escape(data["title"])).replace("__DATA__", json.dumps(_finite(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/"))
     with open(os.path.join(out, "chart.html"), "w") as fh:
         fh.write(page)
     ts = lambda t: pd.to_datetime(t, unit="ns").strftime("%Y-%m-%d %H:%M")

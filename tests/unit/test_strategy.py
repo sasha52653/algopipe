@@ -88,6 +88,56 @@ def test_pair_legs():
     assert np.allclose(W, [[-0.5, 0.5, 0, 0], [-0.5, 0.5, -0.5, 0.5]])
 
 
+def test_pair_size_without_a_list_counts_assets_active_so_far():
+    act = np.array([[True, False, False, False], [True, False, True, False]])     # B becomes active only at bar 1
+    W = PF.pair(act, {"hl:perp:A": "bn:spot:A", "hl:perp:B": "bn:spot:B"}, ["hl:perp:A", "bn:spot:A", "hl:perp:B", "bn:spot:B"], -1, 1, 1.0, None)
+    assert np.allclose(W[0], [-1.0, 1.0, 0, 0])                    # bar 0 does not know B will join
+
+
+def test_portfolio_edge_cases():
+    sc = np.array([[3.0, 2.0, 1.0, 0.0, -1.0, -2.0]])
+    long_only = PF.top_bottom(sc, n_long=2, n_short=0, gross=1.0, min_names=2)
+    assert np.isclose(long_only.sum(), 1.0) and (long_only >= 0).all()           # a one-sided book holds the whole gross
+    T, N = 1, 7; score = np.arange(N, dtype=float)[None, :]; bucket = np.zeros((T, N)); sigma = np.full((T, N), 0.02)
+    W = PF.bucket_neutral(score, bucket, sigma, {}, share_per_side=0.5, neutral_to=(), min_names=4, min_per_bucket=4, min_held=2)
+    assert (np.sign(W[0]) != 0).sum() == 6 and np.isclose(np.abs(W).sum(), 1.0)  # 3 + 3 names, the middle one in neither leg
+    sigma[0, 6] = np.nan
+    assert np.isfinite(PF.bucket_neutral(score, bucket, sigma, {}, share_per_side=0.5, neutral_to=("dollar",), min_names=4, min_per_bucket=4, min_held=2)).all()
+    mem = np.ones((3, 2), bool); close = np.full((3, 2), 100.0)
+    assert PF.basket(mem, close, exclude_after_rise={"pct": 0.5, "bars": 10}).shape == (3, 2)        # panel shorter than the look-back
+    adv = np.array([[3.0, 2.0, 1.0]] * 2); uni = np.ones((2, 3), bool)
+    Wh = PF.basket(np.array([[True, False, False]] * 2), np.full((2, 3), 1.0), hedge={"instrument": "majors", "ratio": 1.0}, adv=adv, universe=uni)
+    assert np.isclose(Wh[0, 1:].sum() + Wh[0, 0] - (-0.5), 0.5)      # 3 majors (fewer than 10) carry the whole hedge
+
+
+def test_conditions_and_expression_limits(gx):
+    st, pn, cx = gx
+    assert not E.truth(np.array([np.nan, 0.0, 2.0]))[0] and E.truth(np.array([np.nan, 0.0, 2.0])).tolist() == [False, False, True]
+    v = E.evaluate(E.parse("not(where(sigma > 0, field('volume') * 0 + 0 / 0, 1))", cx.bpd), cx)
+    assert not np.asarray(v).any()                                  # not(NaN) is false, never true
+    f = E.evaluate(E.parse("factor_ret + sigma * 0", cx.bpd), cx)
+    assert f.shape == pn.shape                                      # per-bar features broadcast across instruments
+    z = E.evaluate(E.parse("demean(where(rank(sigma) >= 0.5, 1 / 0, sigma))", cx.bpd), cx)      # the top-ranked member is infinite
+    t = int(np.argmax(np.isfinite(cx.get("sigma")).sum(1) * cx.universe.sum(1) > 0) + 100)
+    n = int((cx.universe[t] & np.isfinite(cx.get("sigma")[t])).sum())
+    assert n >= 3 and np.isfinite(z[t]).sum() == n - 1             # the other members keep their values
+    for bad in ("mean(sigma, 6, 0)", "mean(sigma, 6, 7)", "mean(sigma, 6, 2.5)", "funding_ann(bars=0)"):
+        with pytest.raises(E.ExprError):
+            E.parse(bad, cx.bpd)
+    with pytest.raises(InvalidSpec, match="every_bars"):
+        load(dict(json.loads(json.dumps(MG.strategies("x")["top"][0])), schedule={"every_bars": 6}))
+
+
+def test_listing_age_is_nan_before_listing(gx):
+    st, pn, cx = gx
+    a = cx.get("listing_age_days"); ft = pn.meta["first_time"]
+    for j in np.flatnonzero(ft >= 0)[:3]:
+        assert np.isnan(a[pn.times < ft[j], j]).all() and (a[pn.times >= ft[j], j] >= 0).all()
+    raw = pn.fields["taker_buy_volume_raw"]; tbi = cx.get("tbi", bars=6, flow="own")
+    none = ~np.maximum.accumulate(np.isfinite(raw), axis=0)       # taker-buy volume not reported (yet): tbi unknown, not -1
+    assert none.any() and np.isnan(tbi[none]).all()
+
+
 def test_universe_age_and_24h_volume(gx):
     _, pn, _ = gx
     ft = pn.meta["first_time"].copy(); ft[1] = pn.times[10]                                 # pretend instrument 1 listed at bar 10

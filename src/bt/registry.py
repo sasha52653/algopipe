@@ -7,8 +7,12 @@
 
 run_id    = first 16 hex of sha256 over the canonical JSON of strategy, data spec, execution spec, scheme, window,
             snapshot content hash and code commit.
-family_id = hash of the strategy with its name and every numeric value blanked: strategies that differ only in numbers
-            share a family. Trials of a family = distinct run_ids recorded for it. Phase 4 refines families with search blocks.
+family_id = hash of the strategy in a canonical form: name dropped, every numeric value dropped (an explicit number and an
+            omitted default are the same family), string defaults filled in, formulas re-spelled from their tokens with
+            every number (and a sign written on it) replaced by '#', so spacing, '.5' against '0.5' or '-0.5' against
+            '0.5' do not make a new family. Strategies that differ only in numbers share a family. Trials of a family =
+            distinct configurations recorded for it. Lines written before this form (family id v1) are matched through
+            family_ids(), which returns both ids; a line may also list further families it belongs to ("families").
 A run from a working tree with uncommitted changes is marked dev (counted as a trial; it can never pass a validation).
 """
 from __future__ import annotations
@@ -49,8 +53,95 @@ def _blank(o, key=None):
     return None
 
 
-def family_id(strategy: dict) -> str:
+def family_id_v1(strategy: dict) -> str:
+    """The family id used before canonical forms (still matched against older registry lines)."""
     return hash_obj(_blank(strategy))[:16]
+
+
+_UNARY_BEFORE = {"(", ",", "+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!=", "="}
+
+
+def canonical_formula(f: str) -> str:
+    """A formula re-spelled from its tokens with numbers (and a sign written on a number) replaced by '#'."""
+    from .strategy.expr import tokenize, ExprError
+    try:
+        toks = tokenize(f)
+    except ExprError:
+        return _NUM.sub("#", " ".join(f.split()))
+    out = []
+    for k, v in toks:
+        if k == "num":
+            if out and out[-1] == "-" and (len(out) == 1 or out[-2] in _UNARY_BEFORE):
+                out[-1] = "#"
+            else:
+                out.append("#")
+        elif k == "str":
+            out.append("'" + v + "'")
+        else:
+            out.append(v)
+    return " ".join(out)
+
+
+def _defaults(s: dict) -> dict:
+    """String values the code assumes when a key is left out, written in, so leaving them out is not a new family."""
+    import copy
+    s = copy.deepcopy(s); pf = s.get("portfolio") if isinstance(s.get("portfolio"), dict) else {}
+    w = {"top_bottom": "equal", "basket": "equal", "bucket_neutral": "inverse_vol"}.get(pf.get("type"))
+    if w:
+        pf.setdefault("weight", w)
+    if pf.get("type") == "basket":
+        pf.setdefault("side", "short")
+    if isinstance(pf.get("hedge"), dict):
+        pf["hedge"].setdefault("instrument", "factor")
+    for r in s.get("risk") or []:
+        if isinstance(r, dict) and r.get("rule") == "stop":
+            r.setdefault("side", "both"); r.setdefault("check", "close")
+    return s
+
+
+_DROP = object()
+
+
+def _blank2(o, key=None):
+    if isinstance(o, str) and key in ("expr", "when"):
+        return canonical_formula(o)
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if k == "name":
+                continue
+            b = _blank2(v, k)
+            if b is not _DROP:
+                out[k] = b
+        return out
+    if isinstance(o, list):
+        return [None if (b := _blank2(v)) is _DROP else b for v in o]
+    if isinstance(o, bool) or not isinstance(o, (int, float)):
+        return o
+    return _DROP
+
+
+def family_id(strategy: dict) -> str:
+    return hash_obj({"family": 2, "s": _blank2(_defaults(strategy))})[:16]
+
+
+def family_ids(strategy: dict) -> set:
+    """Every id this strategy's family has had (current and v1), for matching registry lines of any age."""
+    return {family_id(strategy), family_id_v1(strategy)}
+
+
+def line_families(r: dict) -> set:
+    return {r.get("family")} | set(r.get("families") or ())
+
+
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+
+
+def safe_id(x: str, what: str = "id") -> str:
+    """An identifier used in a file path: letters, digits, '_', '-', '.', no path separators, not '..'."""
+    if not isinstance(x, str) or not _ID.fullmatch(x) or ".." in x:
+        raise ValueError(f"{what} {x!r} is not a valid identifier (letters, digits, '_', '-', '.')")
+    return x
 
 
 def config_id(strategy: dict, execution: dict) -> str:
@@ -89,15 +180,25 @@ class Registry:
         self.path = os.path.join(self.gov, "registry.jsonl"); self.head = self.path + ".head"
 
     def lines(self) -> list[dict]:
-        head = json.load(open(self.head)) if os.path.exists(self.head) else None
+        """Read under a shared lock, so a line being appended (and its head) is never seen half written."""
         if not os.path.exists(self.path):
+            head = json.load(open(self.head)) if os.path.exists(self.head) else None
             if head and head["n"] > 0:
                 raise GovernanceError(f"{self.path} is missing but its head file records {head['n']} lines: the registry was removed")
             return []
-        st = os.stat(self.path); key = (self.path, st.st_mtime_ns, st.st_size, json.dumps(head, sort_keys=True))
+        with open(self.path) as f:
+            fcntl.flock(f, fcntl.LOCK_SH)
+            try:
+                return self._read_locked(f)
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+    def _read_locked(self, f) -> list[dict]:
+        head = json.load(open(self.head)) if os.path.exists(self.head) else None
+        st = os.fstat(f.fileno()); key = (self.path, st.st_mtime_ns, st.st_size, json.dumps(head, sort_keys=True))
         if key in Registry._cache:
             return Registry._cache[key]
-        raw = [x.rstrip("\n") for x in open(self.path) if x.strip()]; out = []; chained = False
+        raw = [x.rstrip("\n") for x in f if x.strip()]; out = []; chained = False
         for i, x in enumerate(raw):
             r = json.loads(x)
             if "prev" in r:
@@ -117,14 +218,17 @@ class Registry:
         that this was done and why. The record stays in the registry."""
         if not note.strip():
             raise ValueError("a reseal needs a note saying what was changed by hand and why")
-        raw = [json.loads(x) for x in open(self.path) if x.strip()] if os.path.exists(self.path) else []
-        out = []
-        for r in raw:
-            r["prev"] = _h(out[-1]) if out else ""; out.append(json.dumps(r, sort_keys=True, default=float))
-        with open(self.path, "w") as f:
-            f.write("".join(x + "\n" for x in out))
-        with open(self.head, "w") as h:
-            h.write(json.dumps({"n": len(out), "last": _h(out[-1]) if out else ""}))
+        with open(self.path, "a+") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            lk.seek(0); raw = [json.loads(x) for x in lk if x.strip()]
+            out = []
+            for r in raw:
+                r["prev"] = _h(out[-1]) if out else ""; out.append(json.dumps(r, sort_keys=True, default=float))
+            lk.seek(0); lk.truncate(); lk.write("".join(x + "\n" for x in out)); lk.flush()
+            with open(self.head + ".tmp", "w") as h:
+                h.write(json.dumps({"n": len(out), "last": _h(out[-1]) if out else ""}))
+            os.replace(self.head + ".tmp", self.head)
+            fcntl.flock(lk, fcntl.LOCK_UN)
         Registry._cache = {}
         vault = os.path.join(self.gov, "vault.json"); specs = os.path.join(self.gov, "specs.jsonl")
         row = {"run_id": None, "family": None, "kind": "reseal", "status": "event", "trial": False, "note": note, "lines": len(out)}
@@ -136,14 +240,18 @@ class Registry:
             self.append({"run_id": None, "family": None, "kind": "spec_void", "status": "event", "trial": False, "spec_id": sid})
         return {"resealed_lines": len(out), "note": note}
 
-    def trials(self, family: str | None = None) -> dict:
-        """Distinct configurations tried per family (lines with trial=true; older lines without a config count by run_id)."""
-        seen = {}
+    def trials(self, family=None) -> dict:
+        """Distinct configurations tried in a family (an id or a set of ids of the same family: family_ids()) and in
+        the whole registry (lines with trial=true; older lines without a config count by run_id)."""
+        fs = {family} if isinstance(family, str) else set(family or ())
+        mine, total = set(), set()
         for r in self.lines():
             if r.get("trial"):
-                seen.setdefault(r["family"], set()).add(r.get("config") or r["run_id"])
-        total = sum(len(v) for v in seen.values())
-        return {"this_strategy_family": len(seen.get(family, ())) if family else None, "registry_total": total}
+                c = r.get("config") or r["run_id"]
+                total.add((r["family"], c))
+                if fs and line_families(r) & fs:
+                    mine.add(c)
+        return {"this_strategy_family": len(mine) if fs else None, "registry_total": len(total)}
 
     def trials_union(self, families, campaign: str | None = None) -> dict:
         """Distinct configurations tried: across several family ids (a validation's family and its candidates' own),
@@ -153,7 +261,7 @@ class Registry:
             if r.get("trial"):
                 c = r.get("config") or r["run_id"]
                 total.add((r["family"], c))
-                if r["family"] in fs:
+                if line_families(r) & fs:
                     seen.add(c)
                 if campaign is not None and r.get("campaign", "default") == campaign:
                     camp.add((r["family"], c))
@@ -167,11 +275,12 @@ class Registry:
                 out[(r["family"], r.get("config") or r["run_id"])] = float(r["sharpe_daily"])
         return list(out.values())
 
-    def family_sharpes(self, family: str) -> list[float]:
-        """Daily Sharpe of each configuration tried in the family (last value recorded per configuration)."""
+    def family_sharpes(self, family) -> list[float]:
+        """Daily Sharpe of each configuration tried in the family (an id or a set of ids; last value per configuration)."""
+        fs = {family} if isinstance(family, str) else set(family)
         out = {}
         for r in self.lines():
-            if r.get("trial") and r.get("family") == family and r.get("sharpe_daily") is not None:
+            if r.get("trial") and line_families(r) & fs and r.get("sharpe_daily") is not None:
                 out[r.get("config") or r["run_id"]] = float(r["sharpe_daily"])
         return list(out.values())
 
@@ -190,7 +299,7 @@ class Registry:
         return n
 
     def run_dir(self, rid: str) -> str:
-        return os.path.join(self.root, rid)
+        return os.path.join(self.root, safe_id(rid, "run id"))
 
 
 def import_trials(reg: "Registry", count: int, campaign: str, family: str, note: str) -> dict:

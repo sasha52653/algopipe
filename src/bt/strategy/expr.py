@@ -186,6 +186,10 @@ def _check(node, bpd):
                 raise ExprError(f"{name}(): the window must be a whole number of bars")
             if n > lim:
                 raise ExprError(f"{name}(): window of {int(n)} bars is beyond the limit of {MAX_DAYS} days")
+            if name in ("mean", "std", "sum") and len(args) == 3:
+                mp = _const(args[2])
+                if mp is None or mp != int(mp) or not 1 <= mp <= n:
+                    raise ExprError(f"{name}(): min_periods must be a whole number of bars between 1 and the window ({int(n)})")
         if name == "field" and args[0][0] != "str":
             raise ExprError("field() takes a quoted field name")
         return
@@ -196,6 +200,19 @@ def _check(node, bpd):
     for k, v in kw.items():
         if k == "bars" and isinstance(v, (int, float)) and v > lim:
             raise ExprError(f"{name}(bars={v}) is beyond the limit of {MAX_DAYS} days")
+        if k in ("days", "lookback_days") and isinstance(v, (int, float)) and v > MAX_DAYS:
+            raise ExprError(f"{name}({k}={v}) is beyond the limit of {MAX_DAYS} days")
+        if k in ("bars", "days", "lookback_days") and isinstance(v, (int, float)) and v < 1:
+            raise ExprError(f"{name}({k}={v}) must be at least 1")
+
+
+def truth(x) -> np.ndarray:
+    """A condition as booleans: a number is true when finite and non-zero; NaN (unknown) is false."""
+    a = np.asarray(x)
+    if a.dtype == bool:
+        return a
+    a = a.astype(float)
+    return np.isfinite(a) & (a != 0)
 
 
 def evaluate(tree, cx: Context):
@@ -225,12 +242,13 @@ def _ev(node, cx: Context):
         if op == "+": return a + b
         if op == "-": return a - b
         if op == "*": return a * b
-        if op == "/": return a / b
+        if op == "/": return np.true_divide(a, b)            # x / 0 is inf or NaN, not a crash (also for two constants)
         out = {"<": np.less, "<=": np.less_equal, ">": np.greater, ">=": np.greater_equal, "==": np.equal, "!=": np.not_equal}[op](a, b)
         return out
     name, args, kw = node[1], node[2], node[3]
     if name not in CS | TS | EL:
-        return cx.get(name, **kw)
+        v = cx.get(name, **kw)
+        return np.broadcast_to(v[:, None], cx.panel.shape) if np.ndim(v) == 1 else v      # per-bar features (factor_ret, alt_ret)
     if name == "field":
         return cx.panel[args[0][1]]
     v = [_ev(a, cx) for a in args]
@@ -248,6 +266,8 @@ def _ev(node, cx: Context):
         if name == "corr": return x.rolling(n, min_periods=n).corr(pd.DataFrame(_arr(v[1], cx))).to_numpy()
     if name in CS:
         x = _cs_mask(_arr(v[0], cx), cx)
+        if name in ("demean", "zscore", "demean_within", "winsor"):
+            x = np.where(np.isfinite(x), x, np.nan)          # one infinite value would otherwise wipe out the whole bar
         if name == "rank": return pd.DataFrame(x).rank(axis=1, pct=True).to_numpy() - 0.5
         if name == "demean": return x - np.nanmean(x, axis=1, keepdims=True)
         if name == "zscore": return (x - np.nanmean(x, axis=1, keepdims=True)) / np.nanstd(x, axis=1, keepdims=True)
@@ -268,14 +288,16 @@ def _ev(node, cx: Context):
     if name == "exp": return np.exp(v[0])
     if name == "sqrt": return np.sqrt(v[0])
     if name == "clip": return np.clip(v[0], v[1], v[2])
-    if name == "where": return np.where(np.asarray(v[0], bool), v[1], v[2])
+    if name == "where": return np.where(truth(v[0]), v[1], v[2])
     if name == "notna": return np.isfinite(_arr(v[0], cx))
     if name == "min": return np.fmin(v[0], v[1])
     if name == "max": return np.fmax(v[0], v[1])
-    if name == "not": return ~np.asarray(v[0], bool)
+    if name == "not":                                        # not(NaN) stays false: unknown is not true
+        a = np.asarray(v[0])
+        return ~truth(a) if a.dtype == bool else (~truth(a) & ~np.isnan(a.astype(float)))
     if name in ("and", "or"):
-        out = np.asarray(v[0], bool)
+        out = truth(v[0])
         for w in v[1:]:
-            out = (out & np.asarray(w, bool)) if name == "and" else (out | np.asarray(w, bool))
+            out = (out & truth(w)) if name == "and" else (out | truth(w))
         return out
     raise ExprError(f"unknown function {name!r}")

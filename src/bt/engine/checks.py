@@ -3,7 +3,8 @@
 Every input row after a cut is replaced by noise: prices follow a random walk from the cut, funding and volatility
 are redrawn, later sub-books are random. A causal simulation gives the same ledger rows, positions and fills up to and
 including the cut; anything that changes there read data from after the cut. Maker fills booked in row cut + 1 may
-change: they happen during that bar."""
+change: they happen during that bar. The event engine also records the limit orders it posts and the sub-books it
+queues at each close, so a limit price or a delayed decision that reads a later bar shows at the close it was made."""
 from __future__ import annotations
 import numpy as np, pandas as pd
 
@@ -38,8 +39,12 @@ def poison(arrays: dict, cut: int, rng: np.random.Generator) -> dict:
 
 def first_difference(a, b, t_cut: int) -> str | None:
     """Ledgers a and b (bars, positions, fills) compared on rows with time <= t_cut; None if identical."""
-    for name in ("bars", "positions", "fills"):
-        x, y = getattr(a, name), getattr(b, name)
+    for name in ("bars", "positions", "fills", "orders", "decisions"):
+        x, y = getattr(a, name, None), getattr(b, name, None)
+        if x is None and y is None:
+            continue
+        if x is None or y is None:
+            return f"{name}: recorded by one run only"
         x = x[x["time"] <= t_cut].reset_index(drop=True); y = y[y["time"] <= t_cut].reset_index(drop=True)
         try:
             pd.testing.assert_frame_equal(x, y, check_exact=True)

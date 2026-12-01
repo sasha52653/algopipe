@@ -7,6 +7,7 @@ from bt.data.store import Store
 from bt.data import scores as SC
 from bt.validation import rules as RL, splits as SP, stats as STA, governance as GV, validate, apply_overrides, candidates
 from bt.util import to_ns
+from bt import registry as R
 
 
 @pytest.fixture()
@@ -29,10 +30,13 @@ def test_rules(rule, want):
     assert bool(RL.evaluate(RL.parse(rule), ENV)) is want
 
 
-@pytest.mark.parametrize("bad", ["all(confirm)", "robust(delay_bars=2).net > 0", "nosuch > 1", "all(net, net > 0)", "a.b.c +"])
+@pytest.mark.parametrize("bad", ["all(confirm)", "robust(delay_bars=2).net > 0", "nosuch > 1", "all(net, net > 0)", "a.b.c +",
+                                 "all(empty, net > 0)", "not (n.dd < 0)", "n.dd + 1 > 0", "any(confirm, x > 0)"])
 def test_rules_errors(bad):
-    with pytest.raises(RL.RuleError):
-        RL.evaluate(RL.parse(bad), ENV)
+    env = dict(ENV, windows=dict(ENV["windows"], n={"net": 1.0, "dd": float("nan")}), groups=dict(ENV["groups"], empty=[]))
+    env["windows"]["a"] = dict(env["windows"]["a"], x=None)
+    with pytest.raises(RL.RuleError):                     # an empty group, a NaN or a missing value is an error, never a silent True
+        RL.evaluate(RL.parse(bad), env)
 
 
 def test_splits():
@@ -61,6 +65,8 @@ def test_stats():
     rng = np.random.default_rng(0); x = rng.normal(0.002, 0.01, 700)
     d1, d50 = STA.deflated_sharpe(x, 1), STA.deflated_sharpe(x, 50, list(rng.normal(0, 0.05, 50)))
     assert d1["dsr"] > d50["dsr"] and d50["sharpe_expected_max_ann"] > 0
+    same = STA.deflated_sharpe(x, 450, [0.01, 0.0100001])                 # two near-equal known trials of a planned 450
+    assert same["sharpe_expected_max_ann"] == STA.deflated_sharpe(x, 450)["sharpe_expected_max_ann"] > 0     # variance floored at 1/T
     assert STA.block_bootstrap_sharpe(x, 50, 3) == STA.block_bootstrap_sharpe(x, 50, 3)
     p = STA.paired({i: 0.01 for i in range(30)}, {i: 0.0 + (i % 2) * 0.001 for i in range(30)})
     assert p["t"] > 10 and p["days"] == 30
@@ -79,8 +85,10 @@ def test_vault_and_frozen_specs(tmp_path):
     with pytest.raises(GV.GovernanceError):                                                          # a release is used once
         v.check(w, "run3")
     f = GV.FrozenSpecs(str(tmp_path))
-    a = f.register("s1", "fam", {}, 7); b = f.register("s1", "fam", {}, 99)
-    assert a == b and a["registry_line"] == 7
+    n = len(R.Registry(str(tmp_path)).lines())
+    a = f.register("s1", "fam", {}); R.Registry(str(tmp_path)).append({"run_id": "x", "family": "fam", "kind": "run", "status": "ok", "trial": True})
+    b = f.register("s1", "fam", {})
+    assert a == b and a["registry_line"] == n                                                        # counted inside the lock, at first registration
     lines = [{"family": "fam", "status": "ok", "windows": [{"venue": "hyperliquid", "t0": w[0]["t0"], "t1": w[0]["t1"]}]}]
     assert GV.prior_results(lines, "fam", 1, [dict(w[0], name="c")]) and not GV.prior_results(lines, "fam", 0, [dict(w[0], name="c")])
 
@@ -145,12 +153,20 @@ def test_model_spec_refit_on_golden(gstore, tmp_path):
     sch = {"schema": "validation/1", "split": {"type": "regimes", "data": "g", "windows": {"late": ["2026-04-25 00:00", None]}},
            "refit": {"every": "10d", "from": "2026-04-20 00:00"}, "pass": "all(regimes, net > -1000)"}
     a = validate(s, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r1"))
+    shutil.rmtree(os.path.join(gstore.root, "cache"))                                # refit again from scratch, not from the cache
     b = validate(s, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r2"))
-    assert a["refits"]["g"]["blocks"] and a["refits"]["g"]["scores_id"] == b["refits"]["g"]["scores_id"]
+    assert not a["refits"]["g"].get("cached") and not b["refits"]["g"].get("cached")
+    assert a["refits"]["g"]["blocks"] and a["refits"]["g"]["scores_id"] == b["refits"]["g"]["scores_id"]     # deterministic refits
     sc = SC.get(gstore, a["refits"]["g"]["scores_id"])
     assert sc["time"].min() >= to_ns("2026-04-20 00:00") and len(sc) > 100
     blk = a["refits"]["g"]["blocks"][0]
     assert blk["block"][0] == to_ns("2026-04-20 00:00") and blk["train_rows"] > 0
+    for bad, msg in (({"purge": 3}, "label horizon"), ({"embargo": "2d"}, "embargo")):
+        with pytest.raises(ValueError, match=msg):
+            validate(s, {"g": MG.DATA}, MG.EXEC["research"], dict(sch, refit=dict(sch["refit"], **bad)), gstore, runs=str(tmp_path / "r3"))
+    s2 = json.loads(json.dumps(s)); s2["signal"]["model_spec"]["params"]["seed"] = 7
+    with pytest.raises(ValueError, match="seeds"):
+        validate(s2, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r4"))
 
 
 def test_through_bps_variant_needs_maker_fills(gstore, tmp_path):
@@ -191,3 +207,52 @@ def test_registry_chain_vault_and_shared_governance_folder(gstore, tmp_path, mon
         GV.Vault(str(tmp_path / "runs1")).list()
     R.Registry(str(tmp_path / "runs1")).reseal("test: vault file restored by hand")
     assert GV.Vault(str(tmp_path / "runs1")).list()["reserved"] == [] and any(r.get("kind") == "reseal" for r in reg.lines())
+
+
+def test_search_family_covers_the_picked_strategy_and_search_scope(gstore, tmp_path):
+    runs = str(tmp_path / "runs"); sch = golden_scheme(robustness=[]); sch.pop("baseline")
+    res = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=runs)
+    pick = apply_overrides(golden_strategy(), res["selected"])
+    alone = validate(pick, {"g": MG.DATA}, MG.EXEC["research"], dict(sch, search=None) if False else {k: v for k, v in sch.items() if k != "search"}, gstore, runs=runs)
+    assert alone["verdict"] == "unfrozen"                          # the search already saw the confirm window with this candidate
+    for on in ("confirm", "windows"):
+        with pytest.raises(ValueError, match="search.on"):
+            validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], dict(sch, search=dict(sch["search"], on=on)), gstore, runs=runs)
+
+
+def test_family_ids_ignore_spelling_and_defaults():
+    from bt import registry as R
+    s = golden_strategy(); fid = R.family_id(s)
+    same = [dict(s, signal=dict(s["signal"], expr="-sum(lret,3)/sigma")), dict(s, signal=dict(s["signal"], expr="-sum( lret , 3.0 ) / sigma")),
+            dict(s, portfolio=dict(s["portfolio"], weight="equal")), dict(s, portfolio={k: v for k, v in s["portfolio"].items() if k != "gross"}),
+            dict(s, name="another name"), dict(s, portfolio=dict(s["portfolio"], hold_bars=42))]
+    assert all(R.family_id(x) == fid for x in same)
+    other = [dict(s, signal=dict(s["signal"], expr="-sum(lret, 3) * sigma")), dict(s, portfolio=dict(s["portfolio"], type="bucket_neutral"))]
+    assert all(R.family_id(x) != fid for x in other)
+    assert R.canonical_formula("x * -0.5") == R.canonical_formula("x*.5") == "x * #" and R.canonical_formula("x - 0.5") == "x - #"
+    assert R.family_id_v1(s) in R.family_ids(s)                     # older registry lines still match
+
+
+def test_purged_kfold_end_to_end(gstore, tmp_path):
+    sch = {"schema": "validation/1", "split": {"type": "purged_kfold", "data": "g", "from": "2026-03-20 00:00", "to": "2026-05-29 00:00", "k": 3, "embargo": "2d"},
+           "search": {"on": "trains", "grid": {"portfolio.hold_bars": [3, 6]}, "select": {"maximize": "net"}}, "pass": "all(folds, net > -1000)"}
+    res = validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r"))
+    assert set(res["selected"]) == {"step_1", "step_2", "step_3"} and res["pass"]["value"] is True
+    w, g, _ = SP.make(sch["split"], "4h"); tr2 = next(x for x in w if x["name"] == "train_2"); f2 = next(x for x in w if x["name"] == "fold_2")
+    assert len(tr2["segments"]) == 2 and tr2["segments"][0][1] <= f2["t0"] - 2 * 86400 * 10**9 and tr2["segments"][1][0] >= f2["t1"] + 2 * 86400 * 10**9
+    led = pd.read_parquet(os.path.join(res["run_dir"], "ledger", "train_2.parquet"))
+    t = led["time"].to_numpy()
+    assert not ((t >= f2["t0"]) & (t < f2["t1"] + 2 * 86400 * 10**9)).any() and (t < f2["t0"]).any() and (t > f2["t1"]).any()
+
+
+def test_campaign_summary_uses_every_trial(gstore, tmp_path, monkeypatch):
+    from bt import registry as R
+    from bt.cli import campaign_summary
+    monkeypatch.setenv("BT_GOVERNANCE", str(tmp_path / "gov"))
+    reg = R.Registry(str(tmp_path / "other"))
+    for k in range(5):                                             # trials filed under another campaign
+        reg.append({"run_id": f"x{k}", "family": "f", "kind": "run", "status": "ok", "trial": True, "config": f"c{k}", "campaign": "old", "sharpe_daily": 0.1 * k})
+    sch = golden_scheme(robustness=[]); sch.pop("baseline"); sch.pop("search")
+    validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "runs"), campaign="new")
+    out = campaign_summary(R.Registry(str(tmp_path / "elsewhere")), "new")       # another runs folder: the run dir is found through the registry
+    assert out["trials_used"] == 6 and len(out["validations"]) == 1 and out["validations"][0]["dsr_now"] is not None

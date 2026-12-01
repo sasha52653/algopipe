@@ -35,7 +35,8 @@ def put(store, booster_files: list[str], features: dict, note: str = "", trained
 
 
 def load(store, model_id: str) -> dict:
-    d = os.path.join(store.root, "models", model_id)
+    from .registry import safe_id
+    d = os.path.join(store.root, "models", safe_id(model_id, "model id"))
     if not os.path.isdir(d):
         raise FileNotFoundError(f"model {model_id!r} not found in {store.root}")
     b = json.load(open(os.path.join(d, "bundle.json")))

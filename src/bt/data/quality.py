@@ -24,7 +24,8 @@ def check_bars(df: pd.DataFrame, bar: str, source: str = "", table: str = "bars"
         gaps = d[d > step]
         if len(gaps):
             f("gaps", inst, f"{len(gaps)} gaps, {int((gaps // step - 1).sum())} missing bars, longest {int(gaps.max() // step - 1)}")
-        c = g.sort_values("time")["close"].to_numpy(); v = g.sort_values("time")["volume"].to_numpy()
+        g = g.sort_values("time", kind="stable")                      # every column below in time order
+        c = g["close"].to_numpy(); v = g["volume"].to_numpy()
         if not np.isfinite(c).all() or (c[np.isfinite(c)] <= 0).any():
             f("bad_price", inst, "non-finite or non-positive close")
         tail_zero = len(v) - 1 - np.max(np.nonzero(np.nan_to_num(v) > 0)[0]) if (np.nan_to_num(v) > 0).any() else len(v)

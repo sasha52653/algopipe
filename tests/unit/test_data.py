@@ -86,9 +86,34 @@ def test_panel_fill_policy_and_grid(tmp_path):
     assert p.truncated(7).shape == (8, 2)
 
 
-def test_long_grids_keep_every_bar():
+def test_long_grids_keep_every_bar(tmp_path):
     t0, t1 = 1723622400 * 10**9, 1795608000 * 10**9                 # np.arange(t0, t1 + 1, step) returns 4999 here
     assert (t1 - t0) // H4 + 1 == 5000
+    df = pd.DataFrame({"time": [t0, t1], "instrument": "hl:perp:AAA", "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0,
+                       "quote_volume": 1.0, "taker_buy_volume": 0.5, "trades": 1.0})
+    st = Store(str(tmp_path / "store")); st.write("hyperliquid_api", "bars", "4h", df); snap.create(st, "s1")
+    p = P.build(st, {"schema": "data/1", "snapshot": "s1", "venue": "hyperliquid", "bar": "4h", "tables": ["bars"],
+                     "from": str(pd.Timestamp(t0, tz="UTC")), "to": str(pd.Timestamp(t1, tz="UTC"))})
+    assert len(p.times) == 5000 and p.times[0] == t0 and p.times[-1] == t1 and (np.diff(p.times) == H4).all()
+
+
+def test_epochs_scores_and_ids():
+    ns = np.array([1795608000123456789], dtype=np.int64)
+    assert norm_epoch_ns(ns)[0] == 1795608000123456789 and norm_epoch_ns(np.array([1795608000123]))[0] == 1795608000123 * 10**6
+    from bt.util import to_ns
+    with pytest.raises(ValueError):
+        to_ns(None)
+    from bt.data import scores as SC
+    times = T0 + H4 * np.arange(1, 6)
+    df = pd.DataFrame({"avail_time": [T0 - 10 * H4, T0 + H4 - 1, T0 + 3 * H4, T0 + 3 * H4 - 5], "instrument": ["a", "a", "a", "a"], "score": [9.0, 1.0, 3.0, 2.0]})
+    w = SC.wide(df, times, ["a"])
+    assert w[0, 0] == 1.0 and w[2, 0] == 3.0 and np.isnan(w[1, 0])      # a score from long before the panel is dropped; the latest wins a bar
+    from bt.registry import safe_id
+    for bad in ("../x", "a/b", "", ".."):
+        with pytest.raises(ValueError):
+            safe_id(bad)
+    with pytest.raises(ValueError):
+        snap.load(Store("/tmp"), "../../etc/passwd")
 
 
 def test_funding_window(tmp_path):
@@ -131,6 +156,10 @@ def test_quality_flags_known_defects():
     assert any(x["check"] == "funding_coverage" for x in Q.check_coverage(b, fu))
     gap = pd.DataFrame({"time": T0 + 3600 * 10**9 * np.r_[np.arange(50), np.arange(300, 350)], "instrument": "x:perp:F", "rate": 1e-5})
     assert any(x["check"] == "funding_gaps" for x in Q.check_funding(gap))
+    bad = bars("x:perp:OHLC", 30); bad.loc[bad.index[10], "high"] = bad["close"].iloc[10] * 0.9          # close above the high
+    shuffled = pd.concat([bars("x:perp:OK2", 30).sample(frac=1, random_state=1), bad.sample(frac=1, random_state=2)])   # rows out of time order
+    f = Q.check_bars(shuffled, "4h"); kinds = {(x["check"], x["instrument"]) for x in f}
+    assert ("ohlc_order", "x:perp:OHLC") in kinds and not any(i == "x:perp:OK2" for _, i in kinds)
 
 
 def test_cli_check(tmp_path):

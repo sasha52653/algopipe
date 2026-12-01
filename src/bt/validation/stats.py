@@ -12,7 +12,9 @@ def deflated_sharpe(daily: np.ndarray, n_trials: int, trial_sharpes_daily: list[
     """Probability that the true Sharpe exceeds the best one expected from n_trials attempts by luck alone
     (Bailey and Lopez de Prado, 2014). daily: daily returns. trial_sharpes_daily: per-day Sharpe of each trial in the
     family, for the variance of Sharpe across trials; with fewer than two known, the null variance 1/T is used (what
-    the research used for its trial counts of 10, 100 and 450)."""
+    the research used for its trial counts of 10, 100 and 450). The variance is never taken below 1/T: a few known
+    trials with near-equal Sharpes (a grid of near-identical candidates, or only the first trials of a planned batch)
+    would otherwise make the expected maximum vanish while the trial count stays large."""
     x = np.asarray(daily, float); x = x[np.isfinite(x)]; T = len(x)
     if T < 10 or x.std() == 0:
         return {"dsr": None, "trials": n_trials}
@@ -20,7 +22,7 @@ def deflated_sharpe(daily: np.ndarray, n_trials: int, trial_sharpes_daily: list[
     m = x - x.mean(); s2 = (m ** 2).mean()
     skew = (m ** 3).mean() / s2 ** 1.5; kurt = (m ** 4).mean() / s2 ** 2
     if trial_sharpes_daily is not None and len(trial_sharpes_daily) >= 2:
-        v = float(np.var(trial_sharpes_daily, ddof=1))
+        v = max(float(np.var(trial_sharpes_daily, ddof=1)), 1.0 / T)
     else:
         v = 1.0 / T
     n = max(int(n_trials), 1)

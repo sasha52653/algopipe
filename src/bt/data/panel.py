@@ -172,10 +172,14 @@ def partner_map(symbols: pd.DataFrame, insts, venue: str, kind: str) -> dict:
     return out
 
 
-def _first_times(store: Store, man: dict, sources: list, table: str, bar: str, insts) -> tuple[np.ndarray, int]:
+def _first_times(store: Store, man: dict, sources: list, table: str, bar: str, insts, verify: bool = True) -> tuple[np.ndarray, int]:
     """First bar time of each instrument over the whole snapshot (-1 if it was present from the source's first bar:
-    its listing date is unknown), and the source's first bar."""
-    rels = [snap.frozen(store, man, r) for src in sources for r in snap.select(man, src, table, bar)]
+    its listing date is unknown), and the source's first bar. The files are checked against the snapshot like any
+    other read (once per process each)."""
+    sel = [r for src in sources for r in snap.select(man, src, table, bar)]
+    if verify:
+        snap.verify(store, man, sel)
+    rels = [snap.frozen(store, man, r) for r in sel]
     if not rels:
         return np.full(len(insts), -1, np.int64), -1
     t = store.read(rels, columns=["time", "instrument"], absolute=True)
@@ -207,7 +211,12 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     df = df[(df["time"] >= t0) & (df["time"] <= t1)]
     df = df[df["instrument"].str.startswith(f"{VENUE_CODE[spec['venue']]}:{kind}:")]
     if spec.get("instruments"):
+        missing = sorted(set(spec["instruments"]) - set(df["instrument"].unique()))
         df = df[df["instrument"].isin(spec["instruments"])]
+        if missing and not len(df):
+            raise ValueError(f"none of the listed instruments has {bar} bars in snapshot {man['id']} between {spec['from']} and {spec['to']}: {missing[:5]}")
+    if not len(df):
+        raise ValueError(f"no {spec['venue']} {kind} bars in snapshot {man['id']} between {spec['from']} and {spec['to']}")
     insts = sorted(df["instrument"].unique().tolist())
     f32 = spec.get("precision", "float64") == "float32"
     ix = _index(df, times, insts)
@@ -216,12 +225,14 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
         raw = {k: v.astype(np.float32).astype(np.float64) for k, v in raw.items()}
     fields = _fill_bars(raw)
     rnd = spec.get("funding_time_round", "1m")
+    if "premium" in spec.get("tables", []):
+        raise ValueError("the premium table is not read into panels in this version; remove it from tables")
     if "funding" in spec.get("tables", []):
         fd, _ = _read(store, man, sources, "funding", None, _months(t0 - bar_ns, t1), verify)
         if not len(fd):
             fd = pd.DataFrame({"time": np.array([], "int64"), "instrument": [], "rate": []})
         fields["funding"] = _funding(fd[fd["instrument"].isin(insts)], times, insts, bar_ns, rnd)
-    first, start = _first_times(store, man, sources, table, bar, insts)
+    first, start = _first_times(store, man, sources, table, bar, insts, verify)
     meta = {"main": np.ones(len(insts), bool), "first_time": first, "data_start": start, "joins": {}, "flow": spec.get("flow_from", "own")}
     extra_cols = {}
     for ex in spec.get("extra", []):

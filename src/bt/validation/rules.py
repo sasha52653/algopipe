@@ -148,6 +148,23 @@ def _mean(g: Group, metric: str) -> float:
     return float(np.mean(vals))
 
 
+def _num(v, node):
+    """A value used in arithmetic or a comparison: a number (bools count), never None or NaN."""
+    if isinstance(v, (Group, dict)):
+        raise RuleError(f"{_show(node)} is a window or group, not a number; take a metric of it (e.g. .sharpe)")
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        raise RuleError(f"{_show(node)} is not available (missing or NaN)")
+    return v
+
+
+def _show(node) -> str:
+    if isinstance(node, tuple) and node and node[0] == "name":
+        return node[1]
+    if isinstance(node, tuple) and node and node[0] == "attr":
+        return f"{_show(node[1])}.{node[2]}"
+    return "a value"
+
+
 def evaluate(tree, env: dict, scope: dict | None = None):
     """env: {"windows": {name: metrics}, "groups": {name: [window names]}, "primary": name, "robust": {key: Group},
     "baseline": Group, "vs_baseline": {...}}"""
@@ -163,12 +180,11 @@ def evaluate(tree, env: dict, scope: dict | None = None):
     if k == "or":
         return bool(evaluate(tree[1], env, scope)) or bool(evaluate(tree[2], env, scope))
     if k == "bin":
-        a, b = evaluate(tree[2], env, scope), evaluate(tree[3], env, scope)
+        a, b = _num(evaluate(tree[2], env, scope), tree[2]), _num(evaluate(tree[3], env, scope), tree[3])
         return {"+": a + b, "-": a - b, "*": a * b, "/": a / b if b else float("nan")}[tree[1]]
     if k == "cmp":
-        a, b = evaluate(tree[2], env, scope), evaluate(tree[3], env, scope)
-        if a is None or b is None:
-            return False
+        # a missing or NaN value is an error, not False: 'not (x < 0)' must not hold because x is missing
+        a, b = _num(evaluate(tree[2], env, scope), tree[2]), _num(evaluate(tree[3], env, scope), tree[3])
         return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b, "==": a == b, "!=": a != b}[tree[1]]
     if k == "name":
         n = tree[1]
@@ -209,6 +225,8 @@ def evaluate(tree, env: dict, scope: dict | None = None):
             g = evaluate(args[0], env, scope)
             if not isinstance(g, Group):
                 raise RuleError(f"{name}(): the first argument must be a window group")
+            if not len(g):
+                raise RuleError(f"{name}(): the window group is empty")
             vals = [evaluate(args[1], env, w) for w in g]
             if name == "all": return all(bool(v) for v in vals)
             if name == "any": return any(bool(v) for v in vals)

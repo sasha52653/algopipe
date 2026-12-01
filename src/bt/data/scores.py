@@ -27,17 +27,25 @@ def put(store, df: pd.DataFrame) -> str:
 
 
 def get(store, scores_id: str) -> pd.DataFrame:
-    p = os.path.join(store.root, "scores", f"{scores_id}.parquet")
+    from ..registry import safe_id
+    p = os.path.join(store.root, "scores", f"{safe_id(scores_id, 'scores id')}.parquet")
     if not os.path.exists(p):
         raise FileNotFoundError(f"scores {scores_id!r} not found in {store.root}")
     return pq.read_table(p).to_pandas()
 
 
 def wide(df: pd.DataFrame, times: np.ndarray, instruments) -> np.ndarray:
-    """(n_times, n_instruments) array; a score is placed at the first bar whose close is >= its avail_time."""
+    """(n_times, n_instruments) array; a score is placed at the first bar whose close is >= its avail_time. Scores
+    available before the bar ending at times[0] began are dropped (they belong to bars before the panel), and where
+    several scores land on one bar the latest available wins."""
     out = np.full((len(times), len(instruments)), np.nan)
-    ti = np.searchsorted(times, df["avail_time"].to_numpy(), side="left")
+    if not len(times) or not len(df):
+        return out
+    df = df.sort_values("avail_time", kind="stable")
+    av = df["avail_time"].to_numpy()
+    ti = np.searchsorted(times, av, side="left")
     ii = pd.Categorical(df["instrument"], categories=list(instruments)).codes
-    ok = (ti < len(times)) & (ii >= 0)
+    bar = int(times[1] - times[0]) if len(times) > 1 else 0
+    ok = (ti < len(times)) & (ii >= 0) & (av > times[0] - bar)
     out[ti[ok], ii[ok]] = df["score"].to_numpy()[ok]
     return out

@@ -48,9 +48,11 @@ def compare(res, ref_out, ref_nf):
     d = research_daily(nf)
     mine["worst_day_research_days"] = round(float(d.min() * 100), 1)
     keys = ["net", "gross", "cost", "fund", "sharpe", "maxdd", "turn_day", "fund_cov"]
-    return {"bars": [len(nf), len(ref_nf)], "max_abs_diff_per_bar_net": float(np.max(np.abs(nf[:n] - ref_nf[:n]))) if n else None,
+    diff = float(np.max(np.abs(nf[:n] - ref_nf[:n]))) if n else None
+    return {"bars": [len(nf), len(ref_nf)], "max_abs_diff_per_bar_net": diff,
             "module": mine, "research": {k: ref_out[k] for k in keys + ["worst_day"]},
-            "equal": bool(len(nf) == len(ref_nf) and all(abs(mine[k] - ref_out[k]) < 1e-9 for k in keys) and abs(mine["worst_day_research_days"] - ref_out["worst_day"]) < 1e-9),
+            "equal": bool(len(nf) == len(ref_nf) and diff is not None and diff < 1e-12 and all(abs(mine[k] - ref_out[k]) < 1e-9 for k in keys)
+                          and abs(mine["worst_day_research_days"] - ref_out["worst_day"]) < 1e-9),
             "calendar_day_metrics": {k: m.get(k) for k in ("worst_day", "beta_btc", "beta_alt")}}
 
 

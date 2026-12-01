@@ -20,6 +20,32 @@ DEFAULT_LGB = dict(n_estimators=300, learning_rate=0.03, num_leaves=15, max_dept
                    subsample=0.7, subsample_freq=1, colsample_bytree=0.7, reg_lambda=10.0, verbose=-1, n_jobs=1)
 
 
+_FP = None
+SEED_KEYS = {"random_state", "seed", "random_seed", "bagging_seed", "feature_fraction_seed", "data_random_seed", "extra_seed", "drop_seed", "objective_seed"}
+
+
+def check_model(ms: dict) -> None:
+    """Refuse model params that would fight the seeds list (every seed would fit the same model)."""
+    bad = SEED_KEYS & set(ms.get("params") or {})
+    if bad:
+        raise ValueError(f"model params {sorted(bad)}: seeds are set by the seeds list (one model per seed), not in params")
+
+
+def code_fingerprint() -> str:
+    """Hash of the source of everything training rows and predictions depend on (features, labels, panel building,
+    universe filters, training). Part of the cache keys, so a changed feature or label is never served from cache."""
+    global _FP
+    if _FP is None:
+        root = os.path.dirname(os.path.abspath(__file__)); h = hashlib.sha256()
+        files = [os.path.join("features", f) for f in sorted(os.listdir(os.path.join(root, "features"))) if f.endswith(".py")]
+        files += ["labels.py", "train.py", "models.py", os.path.join("data", "panel.py"), os.path.join("data", "universe.py"),
+                  os.path.join("strategy", "build.py"), "util.py"]
+        for f in files:
+            h.update(f.encode()); h.update(open(os.path.join(root, f), "rb").read())
+        _FP = h.hexdigest()[:16]
+    return _FP
+
+
 def columns(features: dict) -> list:
     if "set" in features:
         return SETS[features["set"]](**features.get("params", {}))
@@ -33,7 +59,9 @@ def _universe(panel, uni: dict):
 
 def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | None, rows_from: str | None, rows_to: str | None,
          factor: str, panel=None, cache: bool = True) -> dict:
-    key = hash_obj({"data": data_spec, "universe": universe, "cols": cols, "label": label_spec, "from": rows_from, "to": rows_to, "factor": factor, "v": 1})[:16]
+    from .data import snapshot as snap
+    key = hash_obj({"data": data_spec, "universe": universe, "cols": cols, "label": label_spec, "from": rows_from, "to": rows_to, "factor": factor,
+                    "snapshot": snap.load(store, data_spec["snapshot"])["content_hash"], "code": code_fingerprint(), "v": 2})[:16]
     path = os.path.join(store.root, "cache", "rows", f"{key}.npz")
     if cache and os.path.exists(path):
         z = np.load(path, allow_pickle=False)
@@ -70,6 +98,11 @@ def blocks(start_ns: int, end_ns: int, every_ns: int) -> list[tuple[int, int]]:
 
 def _fit_predict(model: dict, Xtr, ytr, Xte, seeds) -> tuple[np.ndarray, list[str]]:
     import lightgbm as lgb
+    bad = SEED_KEYS & set(model.get("params", {}))
+    if bad:
+        raise ValueError(f"model params {sorted(bad)}: seeds are set by the seeds list (one model per seed), not in params")
+    if not len(seeds):
+        raise ValueError("at least one seed is needed")
     params = dict(DEFAULT_LGB, **model.get("params", {}))
     out = np.zeros(len(Xte)); texts = []
     for s in seeds:

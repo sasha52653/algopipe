@@ -51,7 +51,7 @@ for b in blocks:
            "max_abs_diff": float((mine - theirs).abs().max()), "missing_in_run": int(theirs.isna().sum())}
     row["ok"] = row["before_block_start"] and row["max_abs_diff"] == 0.0 and row["missing_in_run"] == 0 and n_train == b["train_rows"]
     out.append(row); print(json.dumps(row), flush=True)
-summary = {"blocks": len(out), "all_ok": all(r["ok"] for r in out)}
+summary = {"blocks": len(out), "all_ok": bool(out) and all(r["ok"] for r in out)}      # no refit blocks: nothing was verified
 if a.leak_demo:
     lo, hi = blocks[-2]["block"] if len(blocks) > 1 else blocks[-1]["block"]
     honest, _, _ = fit_predict(lo - (H + 1) * BAR, lo, hi); leaky, _, _ = fit_predict(hi, lo, hi)

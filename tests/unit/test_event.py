@@ -130,9 +130,42 @@ def test_kill_switch_goes_flat_and_resumes():
     Wt = np.zeros((T, 1)); Wt[2:] = 1.0
     led, x = _run(Wt, close, 1, [{"rule": "kill_switch", "drawdown_pct": 0.15, "resume_after_bars": 6}], start=3)
     q = _held(led, T)
-    assert x["kill_switch_trips"] == 1 and (q[11:17] == 0).all() and q[18] == 1
+    assert x["kill_switch_trips"] == 1 and (q[11:17] == 0).all() and q[17] == 1          # flat for exactly resume_after_bars bars
     led, x = _run(Wt, close, 1, [{"rule": "kill_switch", "drawdown_pct": 0.15}], start=3)
     assert (_held(led, T)[11:] == 0).all()
+
+
+def test_intrabar_stop_order_expiring_lots_held_share_and_margin():
+    # a lot expiring at this close is still held during the bar: an intrabar stop applies to it
+    T = 12; close = np.full((T, 1), 100.0); low = close.copy(); low[7] = 90.0
+    Wt = np.zeros((T, 1)); Wt[3] = 4.0                              # one long lot of 1, held over bars 4..7, expires at close 7
+    led, x = _run(Wt, close, 4, [{"rule": "stop", "side": "long", "pct": 0.05, "check": "intrabar"}], low=low, start=1)
+    assert len(x["events"]) == 1 and abs(led.bars.set_index("time")["gross"].loc[7 * 14400 * 10**9] - (-0.05)) < 1e-15
+    # under a leverage cap the position is a share of the lot: only that share is re-priced to the stop level
+    Wt = np.zeros((T, 1)); Wt[3] = 8.0; low = close.copy(); low[6] = 90.0     # lot of 2, capped to 1 x equity
+    led, x = _run(Wt, close, 4, [{"rule": "stop", "side": "long", "pct": 0.05, "check": "intrabar"}], low=low, start=1, margin={"leverage": 1.0, "maintenance": 0.0})
+    held = x["events"]["held"].iloc[0]; row = led.bars.set_index("time").loc[6 * 14400 * 10**9]
+    assert 0.9 < held < 1.0001 and abs(row["gross"] - held * (-0.05)) < 1e-12
+    # an intrabar stop happens before the close's margin check: the account it saves is not liquidated
+    T = 10; close = np.full((T, 1), 100.0); close[5:] = 60.0; low = close.copy(); low[5] = 60.0
+    Wt = np.zeros((T, 1)); Wt[2] = 6.0                              # long lot of 2 (2x leverage), from close 2
+    led, x = _run(Wt, close, 3, [{"rule": "stop", "side": "long", "pct": 0.1, "check": "intrabar"}], low=low, start=1, margin={"maintenance": 0.3})
+    assert x["liquidated_at"] is None and x["stops"] >= 1           # exits at 90: equity 0.8 > 0.3 x 2; on the close (60, equity 0.2) it is liquidated
+    _, x2 = _run(Wt, close, 3, [{"rule": "stop", "side": "long", "pct": 0.1, "check": "close"}], low=low, start=1, margin={"maintenance": 0.3})
+    assert x2["liquidated_at"] == 5 * 14400 * 10**9
+
+
+def test_final_state_times_past_the_panel_and_rule_bounds():
+    T = 10; close = np.full((T, 1), 100.0); close[8:] = 90.0
+    Wt = np.zeros((T, 1)); Wt[7:] = 3.0
+    _, x = _run(Wt, close, 3, [{"rule": "stop", "side": "long", "pct": 0.05, "cooloff_bars": 5}], start=4)
+    st = x["state"]
+    assert all(l.expires is not None and l.expires > (T - 1) * 14400 * 10**9 for l in st.lots)          # expiries after the last bar are real times
+    assert all(v > (T - 1) * 14400 * 10**9 for v in st.banned.values())
+    for bad in ({"rule": "stop", "pct": 0.1, "horizon_bars": 0}, {"rule": "stop", "pct": 0.1, "cooloff_bars": -1}, {"rule": "stop", "pct": 0.1, "check": "open"},
+                {"rule": "kill_switch", "drawdown_pct": 0.1, "resume_after_bars": 1.5}, {"rule": "vol_target", "annual_vol": 0.2, "lookback_days": 0}):
+        with pytest.raises(ValueError):
+            parse_rules([bad], 4)
 
 
 def test_vol_target_scale():
@@ -192,11 +225,13 @@ def test_poison_passes_for_the_engine_and_catches_a_lookahead_fallback(gstore, s
         return simulate_event(a["Wt"], 6, pn.times, pn.instruments, a["close"], a["high"], a["low"], a["ret"], a["funding"], a["sigma"], np.full(n, 4.5e-4),
                               np.full(n, 3e-4), 200, len(pn.times), rules=parse_rules(s["risk"], 6), rebook=rebook, execution=ex,
                               maker_fee=np.full(n, 1.5e-4), fallback=fb)[0]
-    for cut in (260, 330, 400):
+    caught = 0
+    for cut in (260, 300, 330, 370, 400):
         Z = poison(A, cut, np.random.default_rng(cut)); t = int(pn.times[cut])
         assert first_difference(run(A, None), run(Z, None), t) is None
         assert first_difference(run(A, None), run(Z, None), int(pn.times[-1])) is not None
-        assert first_difference(run(A, lookahead), run(Z, lookahead), t) is not None
+        caught += first_difference(run(A, lookahead), run(Z, lookahead), t) is not None
+    assert caught >= 4                     # a cut where the poisoned bar happens to give the same fills cannot show it
 
 
 def test_maker_position_is_closed_when_the_price_ends():
