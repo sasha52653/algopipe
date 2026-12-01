@@ -1,0 +1,25 @@
+{
+ "schema": "strategy/1",
+ "name": "Carry check: short HL perp, long Binance spot, BTC and ETH, whenever both trade",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "include": [
+   "hl:perp:BTC",
+   "hl:perp:ETH"
+  ]
+ },
+ "signal": {
+  "type": "none"
+ },
+ "portfolio": {
+  "type": "pair",
+  "join": "spot",
+  "main_side": -1.0,
+  "partner_side": 1.0,
+  "size": 1.0,
+  "hold_bars": 1,
+  "when": "notna(field('spot.close'))"
+ }
+}

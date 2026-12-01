@@ -23,7 +23,7 @@ def compute(bars: pd.DataFrame, bar: str, factor_ret: np.ndarray | None = None, 
     pct = lambda x: round(float(np.sum(x) / yrs * 100), 6)
     sd = nf.std()
     down = np.sqrt(np.mean(np.minimum(nf, 0) ** 2))
-    eq = np.cumsum(nf); dd = float((np.maximum.accumulate(eq) - eq).max() * 100)
+    eq = np.cumsum(nf); dd = float((np.maximum.accumulate(np.maximum(eq, 0.0)) - eq).max() * 100)   # from starting capital: a loss in the first bar counts
     day = (bars["time"].to_numpy() - 1) // DAY_NS
     d = pd.Series(nf).groupby(day).sum()
     net = float(nf.sum() / yrs * 100)

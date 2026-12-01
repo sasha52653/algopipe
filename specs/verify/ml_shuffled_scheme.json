@@ -1,0 +1,24 @@
+{
+ "schema": "validation/1",
+ "name": "shuffled-label check",
+ "split": {
+  "type": "regimes",
+  "data": "hl",
+  "windows": {
+   "all": [
+    "2025-03-15 04:00",
+    null
+   ]
+  }
+ },
+ "refit": {
+  "every": "90d",
+  "from": "2025-03-12 04:00",
+  "train_window": "expanding",
+  "purge": "auto",
+  "seeds": [
+   0
+  ]
+ },
+ "pass": "all(regimes, net > 0 and sharpe >= 1)"
+}

@@ -1,0 +1,40 @@
+{
+ "schema": "strategy/1",
+ "name": "HL majors above their 50-day average, equal weight, BTC-hedged",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "include": [
+   "hl:perp:ETH",
+   "hl:perp:SOL",
+   "hl:perp:XRP",
+   "hl:perp:DOGE",
+   "hl:perp:AVAX",
+   "hl:perp:LINK",
+   "hl:perp:BNB",
+   "hl:perp:ADA",
+   "hl:perp:LTC",
+   "hl:perp:DOT",
+   "hl:perp:ARB",
+   "hl:perp:OP",
+   "hl:perp:SUI",
+   "hl:perp:APT"
+  ]
+ },
+ "signal": {
+  "type": "none"
+ },
+ "portfolio": {
+  "type": "basket",
+  "side": "long",
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 1,
+  "when": "field('close') > mean(field('close'), 300)",
+  "hedge": {
+   "instrument": "factor",
+   "ratio": 1.0
+  }
+ }
+}

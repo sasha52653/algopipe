@@ -88,3 +88,26 @@ def test_alarm_when_funding_is_missing_for_a_month_with_positions():
     al = M.alarms({"sharpe": 1.0}, pd.DataFrame(columns=["instrument", "net"]), bars)
     assert any("funding data missing for 2026-11 (0% covered)" in a for a in al)
     assert not any("funding data missing" in a for a in M.alarms({"sharpe": 1.0}, pd.DataFrame(columns=["instrument", "net"]), bars.assign(funding_cov=1.0)))
+
+
+def test_drawdown_counts_a_loss_in_the_first_bar():
+    import numpy as np, pandas as pd
+    from bt import metrics as M
+    t = (np.arange(1, 13) * 4 * 3600 * 10**9).astype("int64")
+    net = np.array([-0.05, 0.01, 0.01, -0.02] + [0.0] * 8)
+    bars = pd.DataFrame({"time": t, "net": net, "gross": net, "fees": 0.0, "slippage": 0.0, "funding": 0.0, "turnover": 0.0, "gross_exposure": 1.0, "funding_cov": 1.0})
+    assert abs(M.compute(bars, "4h")["maxdd"] - 5.0) < 1e-9          # 5% below starting capital after the first bar
+
+
+def test_shuffled_labels_keep_each_bar_s_values_and_break_the_link():
+    import numpy as np
+    from types import SimpleNamespace as NS
+    from bt import labels as LB
+    rng = np.random.default_rng(0); base = rng.normal(size=(50, 12)); base[:, 0] = np.nan
+    LB.LABELS["_test"] = lambda cx, **p: base
+    try:
+        y = LB.compute(NS(), {"name": "_test", "shuffle_seed": 3})
+    finally:
+        del LB.LABELS["_test"]
+    assert np.isnan(y[:, 0]).all() and np.allclose(np.sort(y[:, 1:], axis=1), np.sort(base[:, 1:], axis=1))
+    assert abs(np.corrcoef(y[:, 1:].ravel(), base[:, 1:].ravel())[0, 1]) < 0.2

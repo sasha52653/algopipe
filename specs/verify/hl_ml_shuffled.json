@@ -1,0 +1,154 @@
+{
+ "schema": "strategy/1",
+ "name": "HL top-5 on a LightGBM model trained on shuffled labels (must show no edge)",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "exclude": [
+   "hl:perp:BTC"
+  ]
+ },
+ "signal": {
+  "type": "model",
+  "model_spec": {
+   "type": "lightgbm",
+   "seeds": [
+    0
+   ],
+   "params": {
+    "n_estimators": 300,
+    "learning_rate": 0.03,
+    "num_leaves": 15,
+    "max_depth": 4,
+    "min_child_samples": 500,
+    "subsample": 0.7,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.7,
+    "reg_lambda": 10.0,
+    "verbose": -1,
+    "n_jobs": 1
+   },
+   "features": {
+    "set": "portable64"
+   },
+   "label": {
+    "name": "resid2_fwd",
+    "bars": 18,
+    "vol_scaled": true,
+    "demean_within": {
+     "feature": "vol_bucket",
+     "params": {
+      "n": 5
+     }
+    },
+    "clip": 4,
+    "shuffle_seed": 1
+   },
+   "subsample_every_bars": 3,
+   "min_train_rows": 5000,
+   "train": [
+    {
+     "data": "bn_2020",
+     "rows_from": "2020-01-01",
+     "rows_to": "2021-06-01",
+     "universe": {
+      "min_adv_usd": 1000000,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 30,
+      "top_n_by_adv": 100,
+      "exclude": [
+       "binance:perp:BTCUSDT"
+      ]
+     }
+    },
+    {
+     "data": "bn_2021",
+     "rows_from": "2021-06-01",
+     "rows_to": "2024-08-01",
+     "universe": {
+      "min_adv_usd": 1000000,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 30,
+      "top_n_by_adv": 100,
+      "exclude": [
+       "binance:perp:BTCUSDT"
+      ]
+     }
+    },
+    {
+     "data": "bn_2024",
+     "rows_from": "2024-08-01",
+     "rows_to": "2025-08-01",
+     "universe": {
+      "min_adv_usd": 1000000,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 30,
+      "top_n_by_adv": 100,
+      "exclude": [
+       "binance:perp:BTCUSDT"
+      ]
+     }
+    },
+    {
+     "data": "bn_2025",
+     "rows_from": "2025-08-01",
+     "rows_to": "2026-12-01",
+     "universe": {
+      "min_adv_usd": 1000000,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 30,
+      "top_n_by_adv": 100,
+      "exclude": [
+       "binance:perp:BTCUSDT"
+      ]
+     }
+    },
+    {
+     "data": "hl",
+     "universe": {
+      "min_adv_usd": 1000000,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 7,
+      "exclude": [
+       "hl:perp:BTC"
+      ]
+     }
+    }
+   ]
+  },
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "top_bottom",
+  "n_long": 5,
+  "n_short": 5,
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 18,
+  "min_names": 15
+ }
+}

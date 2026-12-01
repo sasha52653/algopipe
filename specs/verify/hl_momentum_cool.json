@@ -1,0 +1,47 @@
+{
+ "schema": "strategy/1",
+ "name": "HL majors momentum: long the 3 strongest, short the 3 weakest of 15 over 7 days, 10% stop, 7-day cool-off",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "include": [
+   "hl:perp:BTC",
+   "hl:perp:ETH",
+   "hl:perp:SOL",
+   "hl:perp:XRP",
+   "hl:perp:DOGE",
+   "hl:perp:AVAX",
+   "hl:perp:LINK",
+   "hl:perp:BNB",
+   "hl:perp:ADA",
+   "hl:perp:LTC",
+   "hl:perp:DOT",
+   "hl:perp:ARB",
+   "hl:perp:OP",
+   "hl:perp:SUI",
+   "hl:perp:APT"
+  ]
+ },
+ "signal": {
+  "type": "expression",
+  "expr": "sum(lret, 42)"
+ },
+ "portfolio": {
+  "type": "top_bottom",
+  "n_long": 3,
+  "n_short": 3,
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 6,
+  "min_names": 10
+ },
+ "risk": [
+  {
+   "rule": "stop",
+   "side": "both",
+   "pct": 0.1,
+   "cooloff_bars": 42
+  }
+ ]
+}

@@ -27,10 +27,20 @@ def horizon(spec: dict) -> int:
 
 
 def compute(cx: Context, spec: dict) -> np.ndarray:
-    p = {k: v for k, v in spec.items() if k != "name"}
+    """shuffle_seed (any label): the finished labels are permuted across instruments within each bar. The model then
+    trains on targets that have nothing to do with its features: a strategy built on it must show no edge. A test of
+    the pipeline, not a way to train."""
+    p = {k: v for k, v in spec.items() if k not in ("name", "shuffle_seed")}
     with warnings.catch_warnings(), np.errstate(all="ignore"):
         warnings.simplefilter("ignore", RuntimeWarning)
-        return LABELS[spec["name"]](cx, **p)
+        y = LABELS[spec["name"]](cx, **p)
+    if spec.get("shuffle_seed") is not None:
+        rng = np.random.default_rng(int(spec["shuffle_seed"])); y = y.copy()
+        for t in range(y.shape[0]):
+            j = np.flatnonzero(np.isfinite(y[t]))
+            if len(j) > 1:
+                y[t, j] = y[t, rng.permutation(j)]
+    return y
 
 
 def _finish(cx, z, demean_within, clip):

@@ -1,0 +1,23 @@
+{
+ "schema": "execution/1",
+ "name": "impact",
+ "fill": {
+  "type": "taker_impact",
+  "slippage_bps": 3.0,
+  "curve": {
+   "type": "sqrt",
+   "spread_bps": 1.0,
+   "coef": 0.5
+  }
+ },
+ "fees": {
+  "default": {
+   "taker_bps": 4.5,
+   "maker_bps": 1.5
+  }
+ },
+ "funding": {
+  "enabled": true
+ },
+ "capital_usd": 20000000
+}
