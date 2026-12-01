@@ -70,14 +70,7 @@ def _post_steps(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
     for st in steps:
         op = st["op"]
         if op == "demean_within":
-            by = cx.get(st["by"], **st.get("params", {}))
-            out = np.full(x.shape, np.nan)
-            for k in np.unique(by[np.isfinite(by)]):
-                m = (by == k) & np.isfinite(x)
-                with np.errstate(invalid="ignore"):
-                    mu = np.nanmean(np.where(m, x, np.nan), axis=1, keepdims=True)
-                out = np.where(m, x - mu, out)
-            x = out
+            x = E.demean_groups(x, cx.get(st["by"], **st.get("params", {})))
         elif op == "demean":
             with np.errstate(invalid="ignore"):
                 x = x - np.nanmean(x, axis=1, keepdims=True)

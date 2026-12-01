@@ -133,3 +133,12 @@ def test_audit_runs_model_strategies_with_their_walk_forward_signal(cfg):
     a = pl.audit()
     assert "net" in a[0]["windows"]["c1"], a
     assert pl.audit() == []                                                 # done
+
+
+def test_demean_within_a_continuous_feature_is_an_error_not_a_hang(cfg):
+    pl = LP.Pilot(cfg, None, log=lambda m: None)
+    err = pl.check(strat("demean_within(-mom(bars=6), sigma())"))
+    assert err and "at most 64 distinct values" in err
+    s = strat("-mom(bars=6)"); s["signal"]["post"] = [{"op": "demean_within", "by": "sigma", "params": {}}]
+    assert "at most 64 distinct values" in pl.check(s)
+    assert pl.check(strat("demean_within(-mom(bars=6), vol_bucket(n=3))")) is None

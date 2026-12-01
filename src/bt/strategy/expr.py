@@ -225,6 +225,25 @@ def _arr(x, cx):
     return np.broadcast_to(np.asarray(x, float), cx.panel.shape) if np.ndim(x) == 0 else x
 
 
+MAX_GROUPS = 64
+
+
+def demean_groups(x: np.ndarray, by: np.ndarray) -> np.ndarray:
+    """x minus its mean within each group of `by` at each bar. `by` must be a grouping (a bucket feature): a continuous
+    feature has a group per value, which would take days to compute, so more than MAX_GROUPS distinct values is an error."""
+    ks = np.unique(by[np.isfinite(by)])
+    if len(ks) > MAX_GROUPS:
+        raise ValueError(f"demean_within groups by a feature with at most {MAX_GROUPS} distinct values (a bucket feature such as "
+                         f"vol_bucket); this one has {len(ks)}: it is continuous")
+    out = np.full(x.shape, np.nan)
+    for k in ks:
+        m = (by == k) & np.isfinite(x)
+        with np.errstate(invalid="ignore"):
+            mu = np.nanmean(np.where(m, x, np.nan), axis=1, keepdims=True)
+        out = np.where(m, x - mu, out)
+    return out
+
+
 def _cs_mask(x, cx):
     return np.where(cx.universe, x, np.nan)
 
@@ -272,11 +291,7 @@ def _ev(node, cx: Context):
         if name == "demean": return x - np.nanmean(x, axis=1, keepdims=True)
         if name == "zscore": return (x - np.nanmean(x, axis=1, keepdims=True)) / np.nanstd(x, axis=1, keepdims=True)
         if name == "demean_within":
-            by = _arr(v[1], cx); out = np.full(x.shape, np.nan)
-            for k in np.unique(by[np.isfinite(by)]):
-                m = (by == k) & np.isfinite(x)
-                out = np.where(m, x - np.nanmean(np.where(m, x, np.nan), axis=1, keepdims=True), out)
-            return out
+            return demean_groups(x, _arr(v[1], cx))
         if name == "winsor":
             p = float(v[1]); lo = np.nanquantile(x, p, axis=1, keepdims=True); hi = np.nanquantile(x, 1 - p, axis=1, keepdims=True)
             return np.clip(x, lo, hi)

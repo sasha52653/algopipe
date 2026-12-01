@@ -100,7 +100,8 @@ Formula language: numbers, + - * /, comparisons (< <= > >= == !=), parentheses, 
   (e.g. mom(bars=42)), field('close'|'open'|'high'|'low'|'volume'|'quote_volume'|'trades'|'taker_buy_volume'|'funding').
   Cross-sectional (across the universe at each bar): {fn(CS)}
      rank(x) is the percentile rank minus 0.5; top(x, n)/bottom(x, n) are 1 for the n largest/smallest, else 0;
-     winsor(x, q) clips at the q and 1-q quantiles; demean_within(x, group) demeans within groups of a feature.
+     winsor(x, q) clips at the q and 1-q quantiles; demean_within(x, group) demeans within groups of a bucket feature
+     (at most 64 distinct values, e.g. vol_bucket; a continuous feature is an error).
   Time-series (per instrument, windows in bars; 6 bars = 1 day): {fn(TS)}; mean/std/sum take an optional third
      argument min_periods; corr(x, y, n).
   Element-wise: {fn(EL)}; where(cond, a, b); conditions treat NaN as false.
