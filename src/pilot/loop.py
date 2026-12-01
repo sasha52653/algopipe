@@ -115,14 +115,45 @@ class Pilot:
         self.idea_corr = float(cfg.get("same_idea_corr", 0.7))           # development daily returns this correlated = the same idea
         self.p_daily = os.path.join(self.out, "dev_daily.parquet")
         self.daily = pd.read_parquet(self.p_daily) if os.path.exists(self.p_daily) else pd.DataFrame()
+        self.prior_daily, self.prior_meta = pd.DataFrame(), pd.DataFrame()   # earlier campaigns' strategies on the same window (knowledge base)
+        self.kb = None
 
     def related(self, d: pd.Series) -> dict:
-        """Earlier valid proposals by correlation of development daily returns with d (at least 30 common days)."""
-        if self.daily.empty or d.std() == 0:
+        """Earlier strategies by correlation of development daily returns with d (at least 30 common days): this
+        campaign's proposals as int numbers, earlier campaigns' strategies (from the knowledge base) as 'c:<config>'."""
+        if d.std() == 0:
             return {}
+        out = {}
         with np.errstate(invalid="ignore", divide="ignore"):              # a flat earlier strategy has no correlation
-            c = pd.Series({k: d.corr(self.daily[k], min_periods=30) for k in self.daily.columns})
-        return {int(k): round(float(v), 3) for k, v in c.dropna().items()}
+            for key, D in ((int, self.daily), (lambda c: "c:" + c, self.prior_daily)):
+                for k in D.columns:
+                    v = d.corr(D[k], min_periods=30)
+                    if np.isfinite(v):
+                        out[key(k)] = round(float(v), 3)
+        return out
+
+    def label(self, k) -> str:
+        return f"#{k}" if isinstance(k, int) else str(self.prior_meta.loc[k[2:], "label"])
+
+    def judged(self, k) -> bool:
+        return k in self.confirmed_n if isinstance(k, int) else bool(self.prior_meta.loc[k[2:], "judged"])
+
+    def family_of(self, k):
+        return self.rows[k - 1].get("family") if isinstance(k, int) else self.prior_meta.loc[k[2:], "family"]
+
+    def knowledge(self):
+        """Sync the knowledge base, give the proposer the digest of earlier campaigns (only the visible windows), and load
+        their strategies' development returns for the same-idea rule."""
+        from kb import KB, View, windows_for
+        k = self.cfg["kb"]; self.kb = KB(k["path"])
+        r = self.kb.sync(k.get("sources", []), k.get("pilots", []))
+        vis, judge = windows_for(self.cfg)
+        view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign])
+        if hasattr(self.proposer, "knowledge"):
+            self.proposer.knowledge = view.digest(int(k.get("digest_chars", 12000)), self.idea_corr)
+        dev = [{"venue": v, "from": self.cfg["dev"]["from"], "to": self.cfg["dev"]["to"]} for v in api.venues(self.datas[self.dk])]
+        self.prior_daily, self.prior_meta = view.prior(dev)
+        self.log(f"knowledge base: {json.dumps(r)}; {len(self.prior_meta)} earlier strategies on the development window")
 
     # ---- one proposal
     def check(self, s):
@@ -179,20 +210,20 @@ class Pilot:
             self.configs[cid] = n
             dd = daily(mb); rel = self.related(dd)
             if rel:
-                k = max(rel, key=rel.get); row["nearest"] = [k, rel[k]]
+                k = max(rel, key=rel.get); row["nearest"] = [self.label(k), rel[k]]
             same = {k: c for k, c in rel.items() if c >= self.idea_corr}
-            row["same_idea"] = sorted(same)
-            seen = sorted((k for k in same if k in self.confirmed_n), key=lambda k: -same[k])
+            row["same_idea"] = sorted(self.label(k) for k in same)
+            seen = sorted((k for k in same if self.judged(k)), key=lambda k: -same[k])
             if not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
             elif fam in self.confirmed:
                 row["stage"] = "development only (an earlier strategy of this family already went to confirmation)"
             elif seen:
-                row["stage"] = (f"development only (same idea as #{seen[0]}: daily returns correlated {same[seen[0]]:.2f} on development; "
+                row["stage"] = (f"development only (same idea as {self.label(seen[0])}: daily returns correlated {same[seen[0]]:.2f} on development; "
                                 f"it already went to confirmation)")
             else:
                 row["stage"] = "sent to confirmation (result not shown)"
-                also = {self.rows[k - 1]["family"] for k in same if self.rows[k - 1].get("family")}
+                also = {self.family_of(k) for k in same if self.family_of(k)}
                 try:
                     res = validate(s, self.datas, self.ex, self.scheme, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
                                    campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=also)
@@ -215,6 +246,8 @@ class Pilot:
 
     def run(self, max_invalid_in_a_row: int = 5) -> dict:
         check_holdout(self.cfg)
+        if self.cfg.get("kb"):
+            self.knowledge()
         with open(os.path.join(self.out, "config.json"), "w") as f:
             json.dump({**self.cfg, "scheme": self.scheme, "proposer": getattr(self.proposer, "kind", None)}, f, indent=1, default=str)
         stop = None
@@ -228,6 +261,8 @@ class Pilot:
             if len(tail) == max_invalid_in_a_row and all(r["status"] == "invalid" for r in tail):
                 stop = f"{max_invalid_in_a_row} invalid proposals in a row"
         self.log(f"stopped: {stop}")
+        if self.kb is not None:                                              # this campaign joins the knowledge base
+            self.kb.sync(self.cfg["kb"].get("sources", []), self.cfg["kb"].get("pilots", []))
         return {"stop": stop, "proposals": len(self.rows), "spent": round(self.spent, 4)}
 
     # ---- after the loop: every valid proposal on the confirmation windows (recorded; never shown to the proposer)

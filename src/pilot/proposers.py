@@ -58,7 +58,7 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
             near = r.get("nearest")
             out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}, maxDD {d['maxdd']:.1f}, "
                        f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
-                       f"by year {yrs}" + (f"\n   closest earlier strategy: #{near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
+                       f"by year {yrs}" + (f"\n   closest earlier strategy: {near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
                        + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
         else:
             out.append(f"{head}\n   {r.get('status')}: {str(r.get('error', ''))[:300]}" + (f"\n   signal: {sig[:200]}" if sig else ""))
@@ -100,8 +100,11 @@ class LLMProposer:
         self.client = Client(model); self.brief = brief; self.n_max = n_max
         self.system = system_prompt()
 
+    knowledge = ""                                                        # the knowledge base digest (earlier campaigns), set by the loop
+
     def user_prompt(self, history: list[dict], note: str = "") -> str:
-        return (f"RESEARCH BRIEF\n{self.brief}\n\nYOUR EARLIER STRATEGIES (development period only)\n{history_table(history)}\n\n"
+        return (f"RESEARCH BRIEF\n{self.brief}\n\n" + (f"{self.knowledge}\n\n" if self.knowledge else "")
+                + f"YOUR STRATEGIES IN THIS CAMPAIGN (development period only)\n{history_table(history)}\n\n"
                 + (note + "\n\n" if note else "") + f"Propose strategy {len(history) + 1} of {self.n_max}.")
 
     def propose(self, history: list[dict], check) -> dict:

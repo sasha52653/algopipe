@@ -134,8 +134,8 @@ def test_same_idea_by_returns_goes_to_confirmation_once(cfg):
     pl = LP.Pilot(dict(cfg, budget={"proposals": 3, "usd": 1.0}), p, log=lambda m: None)
     pl.run()
     r1, r2, r3 = pl.rows
-    assert r1.get("confirm") and "confirm" not in r2 and "same idea as #1" in r2["stage"] and r2["nearest"][0] == 1 and r2["nearest"][1] > 0.99
-    assert r2["same_idea"] == [1] and r3["nearest"][1] < 0.7
+    assert r1.get("confirm") and "confirm" not in r2 and "same idea as #1" in r2["stage"] and r2["nearest"][0] == "#1" and r2["nearest"][1] > 0.99
+    assert r2["same_idea"] == ["#1"] and r3["nearest"][1] < 0.7
     assert any(h.get("nearest") for h in p.seen[-1])                            # the proposer sees the closest earlier strategy
     s = RP.summarize(cfg["out"])
     assert s["diversity"]["ideas"] == 2 and s["diversity"]["families"] == 3

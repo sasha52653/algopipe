@@ -142,6 +142,36 @@ PYTHONPATH=src python3 -m pilot report ~/algopipe-runs/pilots/pilot-1 ~/algopipe
 - The key: `OPENROUTER_API_KEY`, or a file only its owner can read (`~/.config/algopipe/openrouter.key`, chmod 600). It
   is never logged.
 
+## Knowledge base (`src/kb`)
+
+Every recorded result, growing across campaigns, for models to analyze and refine new strategies on. One SQLite file
+(`~/algopipe-kb/kb.sqlite` on the VPS) holding strategies (spec, family, features, book), results per window (every
+metric, alarms, daily returns), validations (verdict, deflated Sharpe, trials), the proposals behind them (proposer,
+model, hypothesis, cost) and analyst notes. It is derived: `python -m kb sync --config ...` rebuilds it from the
+governance registries, the run folders and the pilot logs (incremental; deleting the file and syncing again gives the
+same content), and the pilot syncs it before and after every run.
+
+The store holds everything; models read it only through a View. A View shows a result only when every venue it read
+lies inside one of the reader's visible windows for its whole measured span, a validation only when all its windows
+do, an analyst note only when its scope does. It refuses visible windows that overlap the windows that will judge the
+reader (its confirmation windows and the holdout), so a search never sees results from the data that judges it. When
+a later holdout is opened and the next generation is judged on newer data, today's confirmation windows can become
+visible to it. Test runs (`bt registry mark-test`) and the random baselines are stored but not shown.
+
+```bash
+PYTHONPATH=src python3 -m kb sync    --config pilots/hl_pilot_1.json
+PYTHONPATH=src python3 -m kb digest  --config pilots/hl_pilot_1.json    # what the next proposer reads
+PYTHONPATH=src python3 -m kb analyze --config pilots/hl_pilot_1.json    # an analyst model writes notes into the base
+```
+
+- The digest (about 12,000 characters, in every proposal prompt as "KNOWLEDGE BASE"): totals; the best ideas (an idea =
+  strategies whose development daily returns correlate 0.7 or more with its best one) with formula, book, results by
+  year, concentration and the proposer's hypothesis; the worst ideas; results by feature, book, holding period and
+  turnover; features rarely or never used; the latest analyst notes.
+- Same idea across campaigns: a new strategy whose development returns correlate 0.7 or more with an earlier
+  campaign's strategy that was already judged on the confirmation windows is not sent again, and earlier families of
+  the same idea count toward its trials.
+
 ## Phase 1 acceptance
 
 `scripts/accept_phase1.py` builds panels from the `research-2026-11-30` snapshot and compares them with the research
