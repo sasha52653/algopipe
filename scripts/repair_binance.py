@@ -36,9 +36,9 @@ if "1" in steps:
   exchange_first = {f"binance:perp:{s}": t for s, t in first.items() if t}
   say(f"first bars at the exchange: {len(exchange_first)} of {len(perps)} instruments")
 _day = {}
-def traded(sym, day):
+def traded(sym, day):                                            # minutes with volume: a file of zero-volume minutes is no trading
     if (sym, day) not in _day:
-        _day[(sym, day)] = len(BA.minutes(sym, day)) > 0
+        m = BA.minutes(sym, day); _day[(sym, day)] = bool(len(m) and (m["volume"] > 0).any())
     return _day[(sym, day)]
 if "1" in steps:
   rows = RP.find_relistings(st, exchange_first, min_gap_days=7, traded=traded)

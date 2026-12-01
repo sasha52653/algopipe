@@ -1,0 +1,8 @@
+{
+ "schema": "strategy/1",
+ "name": "Binance new listings: short the 5 youngest perps listed 1-30 days ago",
+ "bar": "4h",
+ "universe": {"venue": "binance", "kind": "perp", "min_age_days": 1, "max_age_days": 30, "min_adv_usd": 1000000, "adv_days": 3},
+ "signal": {"type": "expression", "expr": "listing_age_days"},
+ "portfolio": {"type": "top_bottom", "n_long": 0, "n_short": 5, "gross": 1.0, "weight": "equal", "hold_bars": 6, "min_names": 5}
+}
