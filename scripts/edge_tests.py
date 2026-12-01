@@ -14,9 +14,14 @@ from bt import api, registry as R
 from bt.validation import validate, Session
 
 ap = argparse.ArgumentParser(); ap.add_argument("what", choices=["noise", "planted"]); ap.add_argument("--store", required=True); ap.add_argument("--runs", required=True)
-ap.add_argument("--n", type=int, default=200); ap.add_argument("--data", default=None); a = ap.parse_args()
+ap.add_argument("--n", type=int, default=200); ap.add_argument("--data", default=None)
+ap.add_argument("--free", action="store_true", help="noise: no fees and no funding, so chance alone decides and the trial-count correction is what must stop them")
+a = ap.parse_args()
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."); spec = lambda p: json.load(open(os.path.join(ROOT, "specs", p)))
 store = Store(a.store); ex = spec("exec/research.json")
+if a.free:
+    ex = {"schema": "execution/1", "name": "free", "fill": {"type": "taker_flat", "slippage_bps": 0.0}, "fees": {"default": {"taker_bps": 0.0}}, "funding": {"enabled": False}}
+camp = "noise-free" if a.free else "noise"
 
 if a.what == "noise":
     ds = spec("data/hl_4h_research.json"); pn = P.build(store, ds)
@@ -27,22 +32,23 @@ if a.what == "noise":
               "pass": "all(test, net > 0 and sharpe >= 1) and dsr >= 0.9"}
     sess = Session(store, {"hl": ds}, lambda m: None); rows = []; t_start = time.time()
     for k in range(a.n):
-        sid = SC.put(store, pd.DataFrame({"time": tt, "instrument": ins, "score": np.random.default_rng(10_000 + k).normal(size=len(tt))}))
+        sid = SC.put(store, pd.DataFrame({"time": tt, "instrument": ins, "score": np.random.default_rng((50_000 if a.free else 10_000) + k).normal(size=len(tt))}))
         s = {"schema": "strategy/1", "name": f"noise {k}", "bar": "4h", "universe": uni, "signal": {"type": "external", "scores_id": sid},
              "portfolio": {"type": "top_bottom", "n_long": 5, "n_short": 5, "gross": 1.0, "weight": "equal", "hold_bars": 18, "min_names": 15}}
-        r = validate(s, {"hl": ds}, ex, scheme, store, runs=a.runs, log=lambda m: None, campaign="noise", session=sess)
+        r = validate(s, {"hl": ds}, ex, scheme, store, runs=a.runs, log=lambda m: None, campaign=camp, session=sess)
         w = {x["name"]: x["metrics"] for x in r["windows"]}
         rows.append({"k": k, "verdict": r["verdict"], "run_id": r["run_id"], "dsr": r["deflated_sharpe"]["dsr"], **{f"{n}_{m}": w[n][m] for n in w for m in ("net", "gross", "cost", "funding", "sharpe")}})
     d = pd.DataFrame(rows)
     from bt.cli import campaign_summary
-    now = pd.DataFrame(campaign_summary(R.Registry(a.runs), "noise")["validations"]).set_index("run_id")["dsr_now"]
+    now = pd.DataFrame(campaign_summary(R.Registry(a.runs), camp)["validations"]).set_index("run_id")["dsr_now"]
     d["dsr_now"] = d["run_id"].map(now)
     both = pd.concat([d["train_gross"], d["test_gross"]])
     out = {"strategies": a.n, "seconds": round(time.time() - t_start, 1),
            "gross_pct_yr": {"train_mean": round(d["train_gross"].mean(), 2), "test_mean": round(d["test_gross"].mean(), 2), "sd_across_strategies": round(d["test_gross"].std(), 1),
                             "t_stat_of_mean_all_windows": round(float(both.mean() / (both.std() / np.sqrt(len(both)))), 2)},
            "net_pct_yr_mean": round(d["test_net"].mean(), 2), "cost_plus_funding_pct_yr_mean": round((d["test_cost"] + d["test_funding"]).mean(), 2),
-           "sharpe_test": {"mean": round(d["test_sharpe"].mean(), 2), "sd": round(d["test_sharpe"].std(), 2), "max": round(d["test_sharpe"].max(), 2)},
+           "sharpe_test": {"mean": round(d["test_sharpe"].mean(), 2), "sd": round(d["test_sharpe"].std(), 2), "max": round(d["test_sharpe"].max(), 2),
+                           "sd_expected_from_window_length": round(float(1 / np.sqrt((pn.times[-1] - pd.Timestamp("2026-03-01", tz="UTC").value) / (365 * 86400e9))), 2)},
            "would_pass_on_return_and_sharpe_alone": int(((d["test_net"] > 0) & (d["test_sharpe"] >= 1)).sum()),
            "passed_validation": int((d["verdict"] == "pass").sum()), "dsr_at_final_trial_count_above_0.9": int((d["dsr_now"] >= 0.9).sum()),
            "verdicts": d["verdict"].value_counts().to_dict()}
