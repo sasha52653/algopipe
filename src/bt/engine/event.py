@@ -321,6 +321,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
         parts.append(pd.DataFrame({"time": times[ti], "instrument": ins[ii], "qty": M[ti, ii], "price": close[ti, ii] if tk else PXM[ti, ii],
                                    "fee": CF[ti, ii] if tk else mfee[ii] * np.abs(M[ti, ii]), "slippage": CS[ti, ii] if tk else 0.0, "kind": kind}))
     fills = pd.concat(parts, ignore_index=True).sort_values(["time", "kind", "instrument"], kind="stable").reset_index(drop=True)
+    fills = fills.astype({"instrument": "str", "kind": "str"}); positions = positions.astype({"instrument": "str"})   # same column types with or without rows
     bi = pd.DataFrame({"instrument": ins, "gross": g_i, "cost": -c_i, "funding": f_i}); bi["net"] = bi["gross"] + bi["cost"] + bi["funding"]
     bi = bi[(bi[["gross", "cost", "funding"]] != 0).any(axis=1)].reset_index(drop=True)
     ev = pd.DataFrame(events, columns=["time", "i", "weight", "kind", "entry_price", "price"])
