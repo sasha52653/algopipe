@@ -33,8 +33,9 @@ def ns(s):
 
 
 # ------------------------------------------------------------------------------------------------ data, two sources
-def from_store(store, snapshot, venue, instruments, t0, t1, table="bars"):
-    """close/high/low/volume per bar and funding per bar, straight from the snapshot's Parquet files."""
+def from_store(store, snapshot, venue, instruments, t0, t1, table="bars", f32=False, rnd="1m"):
+    """close/high/low/volume per bar and funding per bar, straight from the snapshot's Parquet files. f32: prices
+    stored at single precision first (data spec "precision": "float32"); rnd: settlement-time rounding ("1m" or "none")."""
     snap_dir = os.path.join(store, "snapshots", snapshot)
     rel_path = os.path.join(snap_dir, "meta", "relistings.csv")       # earlier listings of a relisted symbol: <symbol>@<date>
     rel = pd.read_csv(rel_path) if os.path.exists(rel_path) else pd.DataFrame(columns=["instrument", "until", "old_id"])
@@ -53,22 +54,24 @@ def from_store(store, snapshot, venue, instruments, t0, t1, table="bars"):
         return d[d["instrument"].isin(instruments)]
     bars = read(table, "4h", ["time", "instrument", "high", "low", "close", "volume"])
     fund = read("funding", "-", ["time", "instrument", "rate"]) if table == "bars" else pd.DataFrame({"time": pd.Series(dtype="int64"), "instrument": pd.Series(dtype="str"), "rate": pd.Series(dtype="float64")})
-    return grid(bars, fund, instruments, t0, t1)
+    return grid(bars, fund, instruments, t0, t1, f32, rnd)
 
 
-def grid(bars, fund, instruments, t0, t1):
+def grid(bars, fund, instruments, t0, t1, f32=False, rnd="1m"):
     times = t0 + BAR * np.arange((t1 - t0) // BAR + 1, dtype=np.int64)
     out = {}
     for name in ("close", "high", "low") + (("volume",) if "volume" in bars else ()):
         w = bars.pivot(index="time", columns="instrument", values=name).reindex(index=times, columns=instruments)
-        out[name] = w
+        out[name] = w.astype(np.float32).astype(np.float64) if f32 else w
     c = out["close"]; has = c.notna()
     live = has.cumsum().gt(0) & has[::-1].cumsum()[::-1].gt(0)                 # between an instrument's first and last bar
     filled = c.ffill().where(live)
     out["high"] = out["high"].fillna(filled).where(live); out["low"] = out["low"].fillna(filled).where(live); out["close"] = filled
     if "volume" in out:
         out["volume"] = out["volume"].fillna(0.0).where(live)                    # a bar the venue did not report traded nothing
-    f = fund.copy(); f["time"] = (f["time"] + MIN // 2) // MIN * MIN            # settlement time to the nearest minute
+    f = fund.copy()
+    if rnd != "none":
+        f["time"] = (f["time"] + MIN // 2) // MIN * MIN                         # settlement time to the nearest minute
     f["bar"] = -(-f["time"] // BAR) * BAR                                       # the bar whose (T - bar, T] holds it
     out["funding"] = f.groupby(["bar", "instrument"])["rate"].sum().unstack("instrument").reindex(index=times, columns=instruments)
     return times, out
@@ -282,7 +285,7 @@ def check(name, kind, run_dir, store, api):
         ins_all = ds.get("instruments") or s["universe"]["include"]; ins = s["universe"]["include"][0]
     out = {"run": res["run_id"], "strategy": s["name"], "engine": res.get("engine", {}).get("engine"), "bars": len(led)}
     def stored_files():
-        times, D = from_store(store, ds["snapshot"], ds["venue"], ins_all, t0, t1)
+        times, D = from_store(store, ds["snapshot"], ds["venue"], ins_all, t0, t1, f32=ds.get("precision") == "float32", rnd=ds.get("funding_time_round", "1m"))
         if kind == "hl_scores":                                 # scores file named in the strategy: the value at a bar's time, universe members only
             sc = pd.read_parquet(os.path.join(store, "scores", s["signal"]["scores_id"] + ".parquet"))
             D["scores"] = sc.pivot(index="time", columns="instrument", values="score").reindex(index=times, columns=ins_all).where(D["close"].notna()).to_numpy()
