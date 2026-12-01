@@ -102,3 +102,33 @@ def test_pilot_uses_jobs_for_model_strategies(cfg):
     pl.run()
     assert pl.rows[0]["status"] == "ok" and pl.rows[0].get("confirm")
     assert {h["key"] for h in pl.jobs.history} == {"g"} and all(h["backend"] == "vps" for h in pl.jobs.history)
+
+
+def test_runpod_pod_lifecycle_with_a_fake_api(cfg, tmp_path, monkeypatch):
+    key = tmp_path / "k"; key.write_text("private"); (tmp_path / "k.pub").write_text("ssh-ed25519 AAA test")
+    st = Store(cfg["store"])
+    b = PJ.RunPod(st, {"api_key_file": str(tmp_path / "none"), "ssh_key": str(key)}, runner=lambda cmd, timeout=None, input_=None: "")
+    b.api_key = "x"
+    calls = []
+    state = {"created": 0}
+    def api(method, path, body=None):
+        calls.append((method, path, (body or {}).get("cpu", {}).get("vcpuCount") if body else None, (body or {}).get("action")))
+        if method == "GET" and path == "/pods":
+            return {"pods": [{"id": "old", "name": "algopipe-worker", "status": "EXITED"}]}
+        if path == "/pods/old/action" and body["action"] == "start":
+            raise RuntimeError("HTTP 409 host busy")
+        if method == "POST" and path == "/pods":
+            state["created"] += 1
+            if body["cpu"]["vcpuCount"] == 8:
+                raise RuntimeError("HTTP 400 no instances")
+            return {"id": "new", "cost": 0.12}
+        if method == "GET" and path == "/pods/new":
+            return {"status": "RUNNING", "ssh": {"direct": {"host": "1.2.3.4", "port": 4022, "username": "root"}}}
+        return {}
+    monkeypatch.setattr(b, "api", api); monkeypatch.setattr(PJ.time, "sleep", lambda s: None)
+    b.ensure_pod(lambda m: None)
+    assert (b.host, b.port, b.pod_id) == ("1.2.3.4", 4022, "new")
+    assert ("POST", "/pods/old/action", None, "terminate") in calls                 # could not start the old pod: replaced
+    assert [c[2] for c in calls if c[:2] == ("POST", "/pods")] == [8, 8, 4]        # 8 vCPU twice (two flavors), then 4
+    b.close(lambda m: None)
+    assert calls[-1] == ("POST", "/pods/new/action", None, "terminate") and b.host is None   # no volume: terminated

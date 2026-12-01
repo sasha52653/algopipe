@@ -139,8 +139,9 @@ class RunPod(SSH):
     API = "https://api.runpod.io/v2"
 
     def __init__(self, store: Store, cfg: dict, **kw):
-        super().__init__(store, key_file=cfg.get("ssh_key", "~/.ssh/algopipe_runpod"), remote_store=cfg.get("remote_store", "/workspace/btstore"),
-                         remote_repo=cfg.get("remote_repo", "/workspace/algopipe"), workers=cfg.get("workers", 1), **kw)
+        base = "/workspace" if cfg.get("network_volume") else "/root"            # without a volume the container disk holds the store
+        super().__init__(store, key_file=cfg.get("ssh_key", "~/.ssh/algopipe_runpod"), remote_store=cfg.get("remote_store", f"{base}/btstore"),
+                         remote_repo=cfg.get("remote_repo", f"{base}/algopipe"), workers=cfg.get("workers", 1), **kw)
         self.cfg = cfg; self.pod_id = None; self.started_here = False
         kf = os.path.expanduser(cfg.get("api_key_file", "~/.config/algopipe/runpod.key"))
         self.api_key = os.environ.get("RUNPOD_API_KEY") or (open(kf).read().strip() if os.path.exists(kf) else None)
@@ -164,18 +165,15 @@ class RunPod(SSH):
             name = self.cfg.get("pod_name", "algopipe-worker")
             pods = self.api("GET", "/pods").get("pods", [])
             pod = next((p for p in pods if p.get("name") == name and p.get("status") != "TERMINATED"), None)
+            if pod is not None and pod.get("status") != "RUNNING":
+                try:
+                    log(f"  runpod: starting pod {name}")
+                    pod = self.api("POST", f"/pods/{pod['id']}/action", {"action": "start"}) or pod; self.started_here = True
+                except RuntimeError as e:                                     # its host is busy: a new pod instead
+                    log(f"  runpod: could not start pod {pod['id']} ({str(e)[:120]}); creating a new one")
+                    self.api("POST", f"/pods/{pod['id']}/action", {"action": "terminate"}); pod = None
             if pod is None:
-                body = {"name": name, "image": self.cfg.get("image", "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"), "cloud": "SECURE",
-                        "cpu": {"id": self.cfg.get("cpu_id", "cpu3g"), "vcpuCount": int(self.cfg.get("vcpus", 8))}, "disk": int(self.cfg.get("disk", 20)),
-                        "ports": ["22/tcp"], "env": {"PUBLIC_KEY": open(self.key + ".pub").read().strip()},
-                        "mounts": {"network": [{"volumeId": self.cfg["network_volume"], "path": "/workspace"}]}}
-                if self.cfg.get("data_center"):
-                    body["dataCenterIds"] = [self.cfg["data_center"]]
-                log(f"  runpod: creating pod {name}")
-                pod = self.api("POST", "/pods", body); self.started_here = True
-            elif pod.get("status") != "RUNNING":
-                log(f"  runpod: starting pod {name}")
-                self.api("POST", f"/pods/{pod['id']}/action", {"action": "start"}); self.started_here = True
+                pod = self.create(name, log); self.started_here = True
             self.pod_id = pod["id"]
             for _ in range(90):                                               # up to 15 minutes for RUNNING and a direct SSH mapping
                 p = self.api("GET", f"/pods/{self.pod_id}")
@@ -194,14 +192,36 @@ class RunPod(SSH):
                     time.sleep(10)
             log(f"  runpod: pod {self.pod_id} ready at {self.host}:{self.port}")
 
+    def create(self, name: str, log) -> dict:
+        """A CPU pod with direct SSH, trying each (CPU flavor, vCPUs) in turn: machines with a public port are often
+        short of the larger sizes."""
+        err = None
+        for cpu_id, vcpus in self.cfg.get("candidates", [["cpu3g", 8], ["cpu3c", 8], ["cpu3g", 4], ["cpu3c", 4]]):
+            body = {"name": name, "image": self.cfg.get("image", "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"), "cloud": "SECURE",
+                    "cpu": {"id": cpu_id, "vcpuCount": int(vcpus)}, "disk": int(self.cfg.get("disk", 10)), "ports": ["22/tcp"],
+                    "env": {"PUBLIC_KEY": open(self.key + ".pub").read().strip()}}
+            if self.cfg.get("network_volume"):
+                body["mounts"] = {"network": [{"volumeId": self.cfg["network_volume"], "path": "/workspace"}]}
+            if self.cfg.get("data_center"):
+                body["dataCenterIds"] = [self.cfg["data_center"]]
+            try:
+                pod = self.api("POST", "/pods", body)
+                log(f"  runpod: created pod {pod['id']} ({cpu_id}, {vcpus} vCPU, ${pod.get('cost')}/h)")
+                return pod
+            except RuntimeError as e:
+                err = e
+        raise RuntimeError(f"no RunPod CPU pod could be created: {err}")
+
     def run(self, sp: dict, log) -> dict:
         self.ensure_pod(log)
         return super().run(sp, log)
 
     def close(self, log):
         if self.pod_id and self.started_here and self.cfg.get("stop_when_done", True):
+            # without a network volume nothing on the pod outlives a stop, so it is terminated (recreated next time)
+            act = self.cfg.get("on_close") or ("stop" if self.cfg.get("network_volume") else "terminate")
             try:
-                self.api("POST", f"/pods/{self.pod_id}/action", {"action": "stop"}); log(f"  runpod: pod {self.pod_id} stopped")
+                self.api("POST", f"/pods/{self.pod_id}/action", {"action": act}); log(f"  runpod: pod {self.pod_id} {act}d" if act == "terminate" else f"  runpod: pod {self.pod_id} stopped")
             except Exception as e:                                            # noqa: BLE001
                 log(f"  runpod: could not stop pod {self.pod_id}: {e}")
         self.host = None; self.ready = None; self.synced.clear()
