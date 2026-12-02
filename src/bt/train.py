@@ -100,9 +100,14 @@ def _universe(panel, uni: dict):
 
 
 def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | None, rows_from: str | None, rows_to: str | None,
-         factor: str, panel=None, cache: bool = True) -> dict:
+         factor: str, panel=None, cache: bool = True, labels_to: str | None = None) -> dict:
+    """labels_to: no label may read a price at or after this time (the end of the data the model may learn from,
+    e.g. the end of the development period when the panel runs on into a confirmation window). rows_to alone only
+    selects rows: consecutive chunks of one history (rows_to = the next chunk's rows_from) keep labels that look across
+    the boundary, as the research did."""
     from .data import snapshot as snap
     key = hash_obj({"data": data_spec, "universe": universe, "cols": cols, "label": label_spec, "from": rows_from, "to": rows_to, "factor": factor,
+                    **({"labels_to": labels_to} if labels_to else {}),
                     "snapshot": snap.load(store, data_spec["snapshot"])["content_hash"], "code": code_fingerprint(),
                     "libs": {k: v for k, v in lib_versions().items() if k in ("numpy", "pandas", "pyarrow")}, "v": 3})[:16]
     path = os.path.join(store.root, "cache", "rows", f"{key}.npz")
@@ -125,9 +130,9 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
     X[~np.isfinite(X)] = np.nan
     out = {"X": X, "t": t[ti], "ins": np.array(mv.instruments)[ii].astype(str)}
     out["y"] = LB.compute(cx, label_spec)[ti, ii].astype(np.float32) if label_spec else np.full(len(ti), np.nan, np.float32)
-    if rows_to and label_spec:                                     # a label must not read prices from rows_to on, whatever the panel holds
+    if labels_to and label_spec:                                   # no label reads a price from labels_to on, whatever the panel holds
         h = int(label_spec.get("bars", 1)) * BAR_NS[mv.bar]
-        out["y"][out["t"] + h >= to_ns(rows_to)] = np.nan
+        out["y"][out["t"] + h >= to_ns(labels_to)] = np.nan
     del cx; gc.collect()
     if cache:
         os.makedirs(os.path.dirname(path), exist_ok=True)

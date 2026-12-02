@@ -145,7 +145,7 @@ class Session:
             ds = self.datas[src["data"]]
             self.log(f"training rows from {src['data']}")
             parts.append(TR.rows(self.store, ds, src["universe"], cols, lab, src.get("rows_from"), src.get("rows_to"),
-                                 ds.get("factor") or api.DEFAULT_FACTOR[ds["venue"]]))
+                                 ds.get("factor") or api.DEFAULT_FACTOR[ds["venue"]], labels_to=src.get("labels_to")))
         train = {k: np.concatenate([p[k] for p in parts]) for k in ("X", "y", "t")}
         u = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
         test = TR.rows(self.store, self.datas[key], u, cols, None, refit["from"], None, self.factor(key), panel=pn)

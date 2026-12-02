@@ -59,7 +59,13 @@ b["eligible_equal_2024_2026"] = bool((el[:, ix2] == BP.elig.values).all()); b["e
 b["eligible_mismatch_cells"] = int((el[:, ix2] != BP.elig.values).sum())
 Fd = B.binance_funding(BP)
 # bar 0 differs by design: research counted a payment settled exactly one bar before the first close; (T - bar, T] excludes it
-b["funding_2024_2026_from_bar_1"] = cmp(pb2["funding"][1:, ix2], Fd[1:], tol=1e-15)
+# the module marks a gap of more than a day between settlements as missing (NaN, so funding coverage sees it) where the
+# research filled 0.0: those cells must be exactly 0 in the research and are compared as missing on both sides
+mf, rf = pb2["funding"][1:, ix2], np.asarray(Fd[1:], float)
+gap = ~np.isfinite(mf) & np.isfinite(rf)
+b["funding_gap_cells_research_zero"] = {"cells": int(gap.sum()), "all_zero_in_research": bool((rf[gap] == 0).all())}
+b["funding_2024_2026_from_bar_1"] = cmp(mf, np.where(gap, np.nan, rf), tol=1e-15)
+b["funding_2024_2026_from_bar_1"]["ok"] = b["funding_2024_2026_from_bar_1"]["ok"] and b["funding_gap_cells_research_zero"]["all_zero_in_research"]
 b["funding_bar_0_cells_differing"] = int((np.abs(np.nan_to_num(pb2["funding"][0, ix2]) - np.nan_to_num(Fd[0])) > 1e-15).sum())
 out["binance"] = b
 checks = [h["times_equal"], not h["missing_in_store"], h["close"]["ok"], h["high"]["ok"], h["low"]["ok"], h["volume"]["ok"], h["eligible_equal"], h["funding_from_bar_1"]["ok"],

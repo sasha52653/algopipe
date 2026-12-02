@@ -332,7 +332,7 @@ class Pilot:
         s = copy.deepcopy(s); ms = s["signal"]["model_spec"]; ml = self.ml
         uni = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
         s["signal"]["model_spec"] = {"type": ms.get("type", "lightgbm"), "params": ms.get("params") or {}, "features": {"columns": ms["features"]["columns"]},
-                                     "label": ms["label"], "train": [{"data": self.dk, "universe": uni, "rows_to": self.cfg["dev"]["to"]}],
+                                     "label": ms["label"], "train": [{"data": self.dk, "universe": uni, "rows_to": self.cfg["dev"]["to"], "labels_to": self.cfg["dev"]["to"]}],
                                      "seeds": list(ml.get("seeds", [0, 1])), "subsample_every_bars": ml.get("subsample_every_bars"),
                                      "min_train_rows": int(ml.get("min_train_rows", 2000))}
         return ST.load(s)

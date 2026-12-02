@@ -187,11 +187,12 @@ Hyperliquid, and the orchestrator cost half the money. Changes since (`pilots/co
   whose data differs from the development data. If the book (n_long + n_short, and at least min_names) has enough
   coins on fewer than half of the window's bars, the strategy goes back to its author (`tradable_check`, on by default).
   This reads only how many coins pass the universe filters (dollar volume, history, activity), never a return, and the
-  author is told only "fewer than half" and the count on the day before the window. Checked on the earlier campaigns: of
-  the 25 strategies that made exactly nothing on Hyperliquid (16 of council-1's 90, 9 of council-ml-1's 40) it flags 24
-  (the one it misses is a basket whose condition never fired there), and it flags 69 more that traded on a minority of
-  Hyperliquid's bars, mostly books of 40-60 coins on universes (top 50-60 with at least $5M a day) that held 26-33 coins
-  there.
+  author is told only "fewer than half" and the count on the day before the window. Checked on the earlier campaigns
+  (2 Dec, after the audit fix that ranks top_n_by_adv among Hyperliquid's own columns): of the 25 strategies that made
+  exactly nothing on Hyperliquid (16 of council-1's 90, 9 of council-ml-1's 40) it flags 22; of the other three, one is
+  a basket whose condition never fired there and two used winsor(x, q) with q above 0.5, which collapsed the signal to
+  a constant and is now refused as a formula. It also flags 65 that traded on a minority of Hyperliquid's bars, mostly
+  books of 40-60 coins on universes (top 50-60 with at least $5M a day) that held 26-33 coins there.
 - The lead reads a shorter context: a 5,000-character digest instead of 12,000, the 24 most relevant earlier
   strategies instead of 60 (`lead_rows`, `lead_digest_chars`), and condensed critiques. In council-1 its prompts
   averaged 20,600 tokens.
@@ -359,6 +360,32 @@ variant and for the top-5 book (HL 92.7, Binance 57.8 %/yr). With no path rules 
 ledger. The poison test passes for the engine and fails for the lookahead version of the maker fallback, which
 reproduces the discarded research run exactly (279.7 %/yr, Sharpe 8.52). Five years x 100 instruments with stops,
 cool-off and maker fills run in under 2 seconds.
+
+## External audits
+
+An outside model reads the whole repository in focused passes (`google/gemini-4-neon` through OpenRouter, the
+repository with line numbers, one pass per area), and every finding is checked against the code before anything
+changes.
+- 1 Dec 2026, 8 passes over `bt`: 70 findings; the fixes are in commit 997d9c7.
+- 2 Dec 2026, 11 passes, including three new ones for the search pipeline (pilot and council, knowledge base,
+  training jobs): 73 findings, $17.70. Fixed with tests (`tests/unit/test_audit_fixes.py`), in three commits:
+  - Pipeline: the tradability check let joined Binance columns take top_n_by_adv ranks, so it undercounted
+    Hyperliquid coins; the knowledge base dropped model strategies (they start later) from the digest and from the
+    cross-campaign same-idea check; audited strategies now count as judged; RunPod pods are closed on every exit;
+    a '#n' in the lead's answer crashed the council.
+  - Statistics and governance: the deflated Sharpe counted a day twice when the Binance and Hyperliquid confirmation
+    windows overlap (now averaged per calendar day); model_spec validations check the whole span of the data their
+    walk-forward reads against the vault, and runs check from their first traded bar; a release is consumed once a
+    result exists; group aggregates in pass rules no longer skip a missing window; baseline files are hashed by
+    content.
+  - Data and engine: funding gaps longer than a day are missing, not zero (funding coverage now sees the 25
+    Hyperliquid coins without July 2025 funding); labels never read past rows_to; parallel training jobs no longer
+    share temporary files; the tightest intrabar stop wins; one-sided books keep their gross during stop cool-offs.
+  Not changed: family ids drop every "name" key, so models that differ only in their label share a family (stricter,
+  not looser; changing it would split existing families); trial Sharpes are not matched for validations without a
+  search on non-dev_confirm schemes (the deflated Sharpe then uses the null variance); the poison test does not
+  rebuild impact or rebook callbacks, the engine fuzz does not check maker fills against the reference, and joined
+  panels have no unit test (test gaps, listed for later).
 
 ## Agreed decisions for version 1
 
