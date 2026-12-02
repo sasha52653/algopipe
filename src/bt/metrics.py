@@ -65,9 +65,22 @@ def concentration(by_instrument: pd.DataFrame, bars: pd.DataFrame) -> dict:
     did not make money). Pass rules can bound them, e.g. net > 0 and top_instrument_share <= 0.3."""
     total = float(bars["net"].sum()) if len(bars) else 0.0
     if total <= 0:
-        return {"top_instrument_share": None, "top_month_share": None}
+        return {"top_instrument_share": None, "top_month_share": None, "top_tenth_share": None}
     ti = float(by_instrument["net"].max()) / total if len(by_instrument) else None
-    return {"top_instrument_share": None if ti is None else round(ti, 6), "top_month_share": round(float(by_month(bars).max()) / total, 6)}
+    return {"top_instrument_share": None if ti is None else round(ti, 6), "top_month_share": round(float(by_month(bars).max()) / total, 6),
+            "top_tenth_share": round(top_span_share(bars, 0.1, total), 6)}
+
+
+def top_span_share(bars: pd.DataFrame, frac: float, total: float) -> float:
+    """The largest share of the window's net P&L made in any run of consecutive days that is `frac` of the window's
+    length (at least one day): a bound that scales with the window, unlike a calendar month (a 6-month holdout has six
+    months, a 2-month one two). From UTC days, every calendar day counted, days without bars as zero."""
+    day = 86400 * 10**9
+    d = (bars["time"].to_numpy() - 1) // day
+    s = pd.Series(bars["net"].to_numpy(), index=d).groupby(level=0).sum()
+    s = s.reindex(np.arange(d.min(), d.max() + 1), fill_value=0.0)
+    k = max(1, int(round(frac * len(s))))
+    return float(s.rolling(k, min_periods=1).sum().max()) / total
 
 
 def alarms(metrics: dict, by_instrument: pd.DataFrame, bars: pd.DataFrame, th: dict = ALARMS) -> list[str]:

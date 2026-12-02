@@ -19,7 +19,7 @@ ideas are more useful than small variations: only the first strategy of each ide
 validated. A later
 strategy is the same idea when it has the same formula and structure with other numbers, or when its development
 daily returns closely track an earlier strategy's (the closest earlier strategy is shown for each). Results that
-come mostly from one coin or one month do not count.
+come mostly from one coin or one short stretch of time do not count.
 
 {reference}
 

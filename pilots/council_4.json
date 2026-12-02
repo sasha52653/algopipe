@@ -5,7 +5,7 @@
  "store": "~/algopipe-research/btstore",
  "runs": "~/algopipe-runs",
  "out": "~/algopipe-runs/pilots/council-4",
- "bt_fingerprint": "ad03917ccdb4480e",
+ "bt_fingerprint": "28081c40c061ba02",
  "model": {
   "id": "anthropic/claude-sonnet-5.5",
   "key_file": "~/.config/algopipe/openrouter.key",
@@ -167,7 +167,7 @@
    "cost_multiplier": 2
   }
  ],
- "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3 and top_month_share <= 0.3) and robust(delay_bars=1).net > 0 and robust(cost_multiplier=2).net > 0 and dsr >= 0.95",
+ "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3 and top_tenth_share <= 0.3) and robust(delay_bars=1).net > 0 and robust(cost_multiplier=2).net > 0 and dsr >= 0.95",
  "same_idea_corr": 0.7,
  "kb": {
   "path": "~/algopipe-kb/kb.sqlite",
@@ -262,5 +262,5 @@
   "lead_rows": 24,
   "lead_digest_chars": 5000
  },
- "brief": "Find strategies on crypto USDT-margined perpetual futures, 4-hour bars, that keep earning after costs on later data and on another exchange. You see full results on the development period, Binance June 2021 to July 2024 (a bull market, the 2022 crash, the bear market and the recovery). Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding is paid or received on every position. A strategy whose development net return is positive with a Sharpe ratio of at least 1 is run on the validation periods, Binance August 2024 to May 2026 and Hyperliquid March 2025 to May 2026, where it must be positive with a Sharpe of at least 0.5 on each; you see only whether it passed. One that passes validation is judged on the most recent data, June to November 2026 on both exchanges, which nobody sees: net positive with a Sharpe of at least 1 on each, also with costs doubled and with trades one bar late, after a correction for the number of strategies tried, and no single coin or month may make more than 30% of the profit. Passing that is success. Each idea is validated once. Hyperliquid lists fewer and less liquid coins: a strategy whose universe holds too few coins there for its book is sent back before it is run, so use universes that exist there too (for example the 30 to 60 most liquid coins, or a minimum average daily volume of 1 to 5 million dollars). The council has {n_max} strategies in all; a strategy can be one formula or a learned model (LightGBM or ridge) over features and formulas, retrained walk-forward; a model's development results start in June 2022, when its first training period ends. The knowledge base below shows what earlier campaigns tried on the development period."
+ "brief": "Find strategies on crypto USDT-margined perpetual futures, 4-hour bars, that keep earning after costs on later data and on another exchange. You see full results on the development period, Binance June 2021 to July 2024 (a bull market, the 2022 crash, the bear market and the recovery). Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding is paid or received on every position. A strategy whose development net return is positive with a Sharpe ratio of at least 1 is run on the validation periods, Binance August 2024 to May 2026 and Hyperliquid March 2025 to May 2026, where it must be positive with a Sharpe of at least 0.5 on each; you see only whether it passed. One that passes validation is judged on the most recent data, June to November 2026 on both exchanges, which nobody sees: net positive with a Sharpe of at least 1 on each, also with costs doubled and with trades one bar late, after a correction for the number of strategies tried, and no single coin, and no stretch of a tenth of the period, may make more than 30% of the profit. Passing that is success. Each idea is validated once. Hyperliquid lists fewer and less liquid coins: a strategy whose universe holds too few coins there for its book is sent back before it is run, so use universes that exist there too (for example the 30 to 60 most liquid coins, or a minimum average daily volume of 1 to 5 million dollars). The council has {n_max} strategies in all; a strategy can be one formula or a learned model (LightGBM or ridge) over features and formulas, retrained walk-forward; a model's development results start in June 2022, when its first training period ends. The knowledge base below shows what earlier campaigns tried on the development period."
 }

@@ -118,7 +118,9 @@ PYTHONPATH=src python3 -m pilot run      --config pilots/council_4.json --propos
    An idea is validated once.
 3. Holdout (never shown): a strategy that passes validation is judged on the most recent data by a frozen validation
    (development as the search window, the holdout windows as pass windows): positive net and Sharpe >= 1 on every
-   holdout window, no coin or month above 30% of the profit, positive net one bar late and with doubled costs, DSR >=
+   holdout window, no coin above 30% of the profit and no run of consecutive days a tenth of the window long above 30%
+   (`top_tenth_share`: it scales with the window, where a calendar month cannot: a 6-month holdout has six months, a
+   2-month one two; on a 6-month synthetic holdout a real Sharpe-3.9 strategy failed only on "best month 31.5%"), positive net one bar late and with doubled costs, DSR >=
    0.95 at the campaign's number of trials. The holdout is reserved in the vault; the pilot records a single-use
    release for each judgement, noting the strategy that passed validation. Passing is success, logged as SUCCESS.
 

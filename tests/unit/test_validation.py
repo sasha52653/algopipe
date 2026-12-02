@@ -290,8 +290,12 @@ def test_concentration_metrics():
     bars = pd.DataFrame({"time": [T, T + H, to_ns("2024-02-15 04:00")], "net": [0.02, 0.01, 0.01]})
     bi = pd.DataFrame({"instrument": ["x", "y"], "net": [0.03, 0.01]})
     c = M.concentration(bi, bars)
-    assert c == {"top_instrument_share": 0.75, "top_month_share": 0.75}
-    assert M.concentration(bi, bars.assign(net=-bars["net"])) == {"top_instrument_share": None, "top_month_share": None}
+    assert c == {"top_instrument_share": 0.75, "top_month_share": 0.75, "top_tenth_share": 0.75}
+    assert M.concentration(bi, bars.assign(net=-bars["net"])) == {"top_instrument_share": None, "top_month_share": None, "top_tenth_share": None}
+    even = pd.DataFrame({"time": [to_ns("2024-01-01 04:00") + k * 86400 * 10**9 for k in range(100)], "net": [0.01] * 100})
+    assert abs(M.top_span_share(even, 0.1, 1.0) - 0.1) < 1e-9                  # 10 days of 100 make 10% of an even profit
+    spike = even.assign(net=[0.01] * 95 + [0.2] * 5)
+    assert M.top_span_share(spike, 0.1, spike["net"].sum()) > 0.5              # a burst inside one tenth of the window
     env = {"windows": {"w": dict(net=1.0, **c)}, "groups": {"confirm": ["w"]}, "primary": "confirm"}
     assert RL.evaluate(RL.parse("all(confirm, net > 0 and top_instrument_share <= 0.8)"), env)
     lost = {"windows": {"w": {"net": -1.0, "top_instrument_share": None}}, "groups": {"confirm": ["w"]}, "primary": "confirm"}

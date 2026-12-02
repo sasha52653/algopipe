@@ -5,7 +5,7 @@
  "store": "~/algopipe-research/btstore",
  "runs": "~/algopipe-runs",
  "out": "~/algopipe-runs/pilots/council-1m-1",
- "bt_fingerprint": "ad03917ccdb4480e",
+ "bt_fingerprint": "28081c40c061ba02",
  "model": {
   "id": "anthropic/claude-sonnet-5.5",
   "key_file": "~/.config/algopipe/openrouter.key",
@@ -259,7 +259,7 @@
    "cost_multiplier": 2
   }
  ],
- "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3) and robust(delay_bars=1).net > 0 and robust(cost_multiplier=2).net > 0 and dsr >= 0.95",
+ "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3 and top_tenth_share <= 0.3) and robust(delay_bars=1).net > 0 and robust(cost_multiplier=2).net > 0 and dsr >= 0.95",
  "same_idea_corr": 0.7,
  "tradable_check": false,
  "kb": {
@@ -335,5 +335,5 @@
   "lead_rows": 24,
   "lead_digest_chars": 5000
  },
- "brief": "Find strategies on Binance USDT-margined perpetual futures, 1-minute bars, on the 50 most traded coins, that keep earning after costs on later data. You see full results on the development period, January 2023 to December 2024. Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding on every position, so a strategy that trades often must earn more than about 10 bps per round trip: hold positions for minutes to hours, not single bars. A strategy whose development net return is positive with a Sharpe ratio of at least 1 is run on the validation period, January to May 2026, where it must be positive with a Sharpe of at least 0.5; you see only whether it passed. One that passes validation is judged on the most recent data, October and November 2026, which nobody sees: net positive with a Sharpe of at least 1, also with costs doubled and with trades one bar late, after a correction for the number of strategies tried, and no single coin may make more than 30% of the profit. Passing that is success. Each idea is validated once. The council has {n_max} strategies in all. Lookbacks are in bars (1 bar = 1 minute) or days."
+ "brief": "Find strategies on Binance USDT-margined perpetual futures, 1-minute bars, on the 50 most traded coins, that keep earning after costs on later data. You see full results on the development period, January 2023 to December 2024. Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding on every position, so a strategy that trades often must earn more than about 10 bps per round trip: hold positions for minutes to hours, not single bars. A strategy whose development net return is positive with a Sharpe ratio of at least 1 is run on the validation period, January to May 2026, where it must be positive with a Sharpe of at least 0.5; you see only whether it passed. One that passes validation is judged on the most recent data, October and November 2026, which nobody sees: net positive with a Sharpe of at least 1, also with costs doubled and with trades one bar late, after a correction for the number of strategies tried, and no single coin, and no stretch of a tenth of the period, may make more than 30% of the profit. Passing that is success. Each idea is validated once. The council has {n_max} strategies in all. Lookbacks are in bars (1 bar = 1 minute) or days."
 }
