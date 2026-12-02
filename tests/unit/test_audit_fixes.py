@@ -113,3 +113,14 @@ def test_council_send_accepts_hash_numbers(cfg):
 
 
 from test_pilot import cfg  # noqa: E402,F401
+
+
+def test_labels_to_cuts_labels_and_rows_to_alone_does_not(gstore):
+    from bt import train as TR
+    cols = [("m", "mom", {"bars": 6})]; uni = {k: v for k, v in MG.UNI.items() if k not in ("venue", "kind")}
+    lab = {"name": "fwd_ret", "bars": 6}; fac = "hl:perp:BTC"
+    a = TR.rows(gstore, MG.DATA, uni, cols, lab, None, "2026-04-20 00:00", fac, cache=False)
+    b = TR.rows(gstore, MG.DATA, uni, cols, lab, None, "2026-04-20 00:00", fac, cache=False, labels_to="2026-04-20 00:00")
+    last = a["t"] >= api.to_ns("2026-04-20 00:00") - 6 * 4 * 3600 * 10**9
+    assert np.isfinite(a["y"][last]).any() and not np.isfinite(b["y"][last]).any()
+    assert np.array_equal(np.isfinite(a["y"][~last]), np.isfinite(b["y"][~last]))

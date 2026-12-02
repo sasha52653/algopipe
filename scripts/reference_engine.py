@@ -8,7 +8,8 @@ Rules, in the order they apply at the close of bar t (from the design document):
   2. intrabar stops on lots opened before t (also those expiring at t): the bar's low (longs) or high (shorts) against
      the entry; exit at the stop level (or the previous close if that is already through it), on the stopped lot's
      share of the held position (positions / lot totals: below 1 under a leverage cap); then the equity peak
-  3. margin: equity (1 + cumulative net) <= maintenance x gross -> everything is closed now at the liquidation cost and
+  3. margin: equity (1 + cumulative net) <= maintenance x gross still held after the intrabar stops (or equity <= 0 when
+     flat) -> everything is closed now at the liquidation cost and
      nothing trades afterwards
   4. lots whose holding period ends at t leave; then stops on the close for lots opened before t: adverse move from the
      entry price >= sigma x volatility at entry x sqrt(horizon), or >= pct. A stop with a cool-off bans that instrument
@@ -101,6 +102,7 @@ def simulate(Wt, hold, close, high, low, ret, fund, sigma, fee, slip, start, end
                                 gap = open_[t, j] if open_ is not None and np.isfinite(open_[t, j]) else prev
                                 exit_px = level if not np.isfinite(gap) else (min(level, gap) if l["w"] > 0 else max(level, gap))
                                 held = l["w"] * pos[j] / total[j] if abs(total[j]) > 1e-9 else 0.0
+                                cut[j] += held
                                 if np.isfinite(prev) and prev > 0 and np.isfinite(close[t, j]):
                                     adj = held * (exit_px - close[t, j]) / prev
                                     out["gross"][t] += adj; cum += adj
@@ -112,14 +114,16 @@ def simulate(Wt, hold, close, high, low, ret, fund, sigma, fee, slip, start, end
             return lots
 
         # 2 intrabar stops, then the peak
+        cut = [0.0] * len(pos)                                     # the part of the position the stops exited during the bar
         lots = run_stops("intrabar", lots)
         peak = max(peak, cum)
         # 3 margin
         if margin is not None and not dead:
-            gross_now = sum(abs(p) for p in pos)
-            if gross_now > 0 and 1.0 + cum <= margin.get("maintenance", 0.05) * gross_now:
+            left = [p - c for p, c in zip(pos, cut)]                # still held at the close
+            gross_now = sum(abs(p) for p in left)
+            if (gross_now > 0 and 1.0 + cum <= margin.get("maintenance", 0.05) * gross_now) or (gross_now == 0 and 1.0 + cum <= 0):
                 dead = True; liquidated = t; lots = []; flatten = True
-                extra = [margin.get("liquidation_cost_bps", 50.0) * 1e-4 * abs(p) for p in pos]
+                extra = [margin.get("liquidation_cost_bps", 50.0) * 1e-4 * abs(p) for p in left]
         # 4 expiry, stops on the close
         lots = [l for l in lots if l["until"] > t]
         lots = run_stops("close", lots)
