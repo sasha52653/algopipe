@@ -14,7 +14,7 @@ The backtester (src/bt) is frozen for the search: a config's bt_fingerprint must
 campaign starts and before every proposal.
 """
 from __future__ import annotations
-import copy, json, os, time
+import copy, gc, json, os, time
 import numpy as np, pandas as pd
 from bt.data.store import Store
 from bt import api, registry as R, strategy as ST, execution as EX
@@ -423,6 +423,7 @@ class Pilot:
         row["validation"] ("passed" / "not passed"); the metrics stay in the row for the report."""
         s = row["strategy"]; ws = self.cfg["validation"]["windows"]
         self.validated.add(row["family"]); self.validated_n.add(row["n"])
+        self.keep_panels({w["data"] for w in ws})
         try:
             if s["signal"]["type"] == "model" and getattr(self, "jobs", None) is not None:
                 self.jobs.ensure([(s, w["data"], self.refit) for w in ws])
@@ -448,11 +449,22 @@ class Pilot:
                        "passed the development gate; validation not passed"
         return row
 
+    def keep_panels(self, need: set):
+        """Drop the session's panels (and their feature caches) that the next stage does not read: the development panel
+        and `need` stay. A 1-minute development, validation and holdout panel together do not fit in memory."""
+        keep = {self.dk} | set(need)
+        for k in [k for k in self.sess.panels if k not in keep]:
+            del self.sess.panels[k]
+        for ck in [ck for ck in self.sess.ctx if ck[0] not in keep]:
+            del self.sess.ctx[ck]
+        gc.collect()
+
     def holdout(self, row: dict) -> dict:
         """The holdout judgement of a strategy that passed validation: a frozen validation with the pass rule on the
         holdout windows. The pilot records a single-use vault release for each reservation the judgement touches (the
         governance record of why the holdout was opened); success = verdict pass. Never shown to the proposers."""
         from bt.validation import model_data_windows
+        self.keep_panels({w["data"] for w in self.cfg["holdout"]["windows"]})
         try:
             model = row["strategy"]["signal"]["type"] == "model"
             sch = self.scheme_ml if model else self.scheme

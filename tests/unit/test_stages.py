@@ -136,3 +136,12 @@ def test_knowledge_base_shows_one_timeframe(cfg):
     LP.Pilot(c, PR.ScriptedProposer([A]), log=lambda m: None).run()
     k = KB(c["kb"]["path"]); vis, judge = windows_for(c)
     assert len(View(k, vis, judge, bar="4h").results()) > 0 and View(k, vis, judge, bar="1m").results().empty
+
+
+def test_stages_keep_only_the_panels_they_read(cfg):
+    from pilot import loop as LP
+    pl = LP.Pilot(cfg, None, log=lambda m: None)
+    for k in list(pl.datas):
+        pl.sess.panel(k)
+    pl.keep_panels({"gh"})
+    assert set(pl.sess.panels) == {pl.dk, "gh"} - {None}
