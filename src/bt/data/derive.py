@@ -29,16 +29,18 @@ def aggregate(m: pd.DataFrame, bar: str) -> pd.DataFrame:
 def derive(store: Store, bars=("5m", "15m", "1h"), months=None, log=lambda m: None) -> dict:
     """Builds `bars` from the stored 1-minute archive, month by month (all of it, or `months` 'YYYY-MM'). Idempotent:
     rows already stored are kept (a differing value is counted as a conflict, not overwritten)."""
-    files = store.files(FROM, "bars", "1m"); by = {}
-    for f in files:
-        mo = f.split("/")[-1][:7]
-        if months is None or mo in months:
-            by.setdefault(mo, []).append(f)
+    files = store.files(FROM, "bars", "1m"); day = {f.split("/")[-1][:10]: f for f in files}; by = {}
+    for d in day:
+        if months is None or d[:7] in months:
+            by.setdefault(d[:7], []).append(d)
     out = {b: {"added": 0, "conflicts": 0} for b in bars}
     for mo in sorted(by):
-        m = store.read(by[mo])
+        t0 = pd.Timestamp(mo + "-01", tz="UTC"); t1 = t0 + pd.offsets.MonthBegin(1)
+        near = [f"{t0 - pd.Timedelta(days=1):%Y-%m-%d}", f"{t1:%Y-%m-%d}"]      # a bar crossing midnight takes minutes from both days
+        m = store.read([day[d] for d in sorted(set(by[mo]) | {d for d in near if d in day})])
         for b in bars:
-            r = store.write(SOURCE, "bars", b, aggregate(m, b).assign(avail_time=lambda d: d["time"]))
+            a = aggregate(m, b); a = a[(a["time"] > t0.value) & (a["time"] <= t1.value)]   # bars closing in the month
+            r = store.write(SOURCE, "bars", b, a.assign(avail_time=lambda d: d["time"]))
             out[b]["added"] += r["added"]; out[b]["conflicts"] += r["conflicts"]
         log(f"{mo}: {len(m)} minutes -> " + ", ".join(f"{b} +{out[b]['added']}" for b in bars))
     return out
