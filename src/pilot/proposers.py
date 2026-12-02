@@ -95,8 +95,13 @@ def _json(text: str) -> dict:
     return max(found, key=lambda x: x[0])[1]
 
 
-def system_prompt(ml: dict | None = None) -> str:
-    return SYSTEM.format(reference=catalog.reference(ml), examples="\n".join(json.dumps(e) for e in catalog.EXAMPLES))
+def system_prompt(ml: dict | None = None, bar: str = "4h") -> str:
+    """The proposers' instructions for strategies on `bar` (the language reference and examples name that bar)."""
+    ex = [dict(e, bar=bar) for e in catalog.EXAMPLES]
+    ref = catalog.reference(ml)
+    if bar != "4h":
+        ref = ref.replace('"bar": "4h"', f'"bar": "{bar}"').replace("windows `bars` are 4h bars", f"windows `bars` are {bar} bars")
+    return SYSTEM.format(reference=ref, examples="\n".join(json.dumps(e) for e in ex))
 
 
 class LLMProposer:

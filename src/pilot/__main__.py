@@ -32,8 +32,7 @@ def _proposer(cfg, a):
     if a.proposer == "random":
         return PR.RandomProposer(a.seed)
     p = PR.LLMProposer(cfg["model"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), cfg["budget"]["proposals"])
-    if cfg.get("ml"):
-        p.system = PR.system_prompt(cfg["ml"])
+    p.system = PR.system_prompt(cfg.get("ml"), cfg["data"][cfg["dev"]["data"]]["bar"])
     return p
 
 
@@ -77,7 +76,7 @@ def main(argv=None):
         from . import proposers as PR
         p = PR.LLMProposer.__new__(PR.LLMProposer)
         p.brief = cfg["brief"].format(n_max=cfg["budget"]["proposals"]); p.n_max = cfg["budget"]["proposals"]
-        p.system = PR.system_prompt(cfg.get("ml"))
+        p.system = PR.system_prompt(cfg.get("ml"), cfg["data"][cfg["dev"]["data"]]["bar"])
         print(p.system, "\n\n=====\n\n", p.user_prompt([]))
         return 0
     from .loop import Pilot

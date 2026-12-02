@@ -71,7 +71,7 @@ class Council:
         self.lead, self.lead_id = mk(spec["orchestrator"]), spec["orchestrator"]["id"]
         self.members = {m["role"]: {"client": mk(m), "id": m["id"], "blocking": m.get("blocking", True)} for m in spec["members"]}
         self.repairer = mk(spec["repairer"]) if spec.get("repairer") else None
-        self.system = PR.system_prompt(pilot.ml); self.knowledge = ""
+        self.system = PR.system_prompt(pilot.ml, pilot.datas[pilot.dk]["bar"]); self.knowledge = ""
         # the lead reads a shorter context than the members: a shorter digest, fewer earlier strategies
         self.lead_rows, self.lead_chars, self.lead_knowledge = int(spec.get("lead_rows", 24)), int(spec.get("lead_digest_chars", 5000)), ""
         self.pool = cf.ThreadPoolExecutor(max_workers=8); self.pending: dict = {}

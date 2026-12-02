@@ -8,7 +8,7 @@ from pilot.proposers import _json
 from .view import View
 
 SYSTEM = """You are a quantitative research analyst. You review a knowledge base of systematic strategies on crypto
-perpetual futures (4-hour bars) that earlier researchers tried on a development period, with their development results.
+perpetual futures that earlier researchers tried on a development period, with their development results.
 Your notes go to the researchers who will propose the next strategies; they are judged later on periods and an exchange
 nobody sees, so what matters is what is likely to persist, not what fitted the development period best.
 
