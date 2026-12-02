@@ -7,7 +7,8 @@ Settlement times are rounded first (funding_time_round, default 1m): venues stam
 milliseconds later, which would otherwise push it into the next bar. 'none' reproduces the research convention.
 Several sources for one venue: a (time, instrument) row comes from the first source in spec['sources'] that has it.
 Binance reads binance_repair (bars rebuilt from 1-minute data where the archive's bar was missing or wrong), then
-binance_archive, then binance_api (rows fetched from the REST API before the archive publishes them).
+binance_archive, then binance_api (rows fetched from the REST API before the archive publishes them), then binance_from_1m
+(5m, 15m and 1h bars built from the 1-minute archive, bt.data.derive).
 Relisted symbols: a snapshot may carry meta/relistings.csv (instrument, until, old_id). Rows of the instrument before
 `until` (bars, funding, any table) belong to an earlier listing and are read as old_id, so a delisting gap is the end of
 one instrument and the start of another, never a gap the close is carried across.
@@ -20,7 +21,7 @@ from ..util import BAR_NS, to_ns, month_of, hash_obj
 from . import snapshot as snap
 from .store import Store
 
-SOURCE_OF = {"hyperliquid": ("hyperliquid_api",), "binance": ("binance_repair", "binance_archive", "binance_api")}     # first wins
+SOURCE_OF = {"hyperliquid": ("hyperliquid_api",), "binance": ("binance_repair", "binance_archive", "binance_api", "binance_from_1m")}     # first wins
 VENUE_CODE = {"hyperliquid": "hl", "binance": "binance"}
 PRICE = ("open", "high", "low", "close")
 FLOW = ("volume", "quote_volume", "taker_buy_volume", "trades")

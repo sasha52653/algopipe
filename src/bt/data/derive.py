@@ -1,0 +1,44 @@
+"""Bars of a longer timeframe built from 1-minute bars (source binance_from_1m, read after the native sources).
+
+A bar closing at T is the minutes closing in (T - bar, T]: open of the first, high max, low min, close of the last,
+volume, quote volume, taker buy volume and trades summed. Minutes the archive does not have are missing in the bar too
+(as in an exchange's own klines, which are built from the trades there were); a bar with no minute is not written.
+"""
+from __future__ import annotations
+import numpy as np, pandas as pd
+from .store import Store
+from ..util import BAR_NS
+
+SOURCE, FROM = "binance_from_1m", "binance_archive"
+SUMS = ("volume", "quote_volume", "taker_buy_volume", "trades")
+
+
+def aggregate(m: pd.DataFrame, bar: str) -> pd.DataFrame:
+    """1-minute rows (time = minute close) -> rows of `bar`, keyed by bar close."""
+    if not len(m):
+        return pd.DataFrame(columns=["time", "instrument", "open", "high", "low", "close", *SUMS])
+    b = BAR_NS[bar]
+    m = m.sort_values(["instrument", "time"], kind="stable")
+    k = -(-m["time"].to_numpy() // b) * b
+    g = m.assign(_t=k).groupby(["instrument", "_t"], sort=True, observed=True)
+    out = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(), "close": g["close"].last(),
+                        **{c: g[c].sum(min_count=1) for c in SUMS}}).reset_index().rename(columns={"_t": "time"})
+    return out[["time", "instrument", "open", "high", "low", "close", *SUMS]]
+
+
+def derive(store: Store, bars=("5m", "15m", "1h"), months=None, log=lambda m: None) -> dict:
+    """Builds `bars` from the stored 1-minute archive, month by month (all of it, or `months` 'YYYY-MM'). Idempotent:
+    rows already stored are kept (a differing value is counted as a conflict, not overwritten)."""
+    files = store.files(FROM, "bars", "1m"); by = {}
+    for f in files:
+        mo = f.split("/")[-1][:7]
+        if months is None or mo in months:
+            by.setdefault(mo, []).append(f)
+    out = {b: {"added": 0, "conflicts": 0} for b in bars}
+    for mo in sorted(by):
+        m = store.read(by[mo])
+        for b in bars:
+            r = store.write(SOURCE, "bars", b, aggregate(m, b).assign(avail_time=lambda d: d["time"]))
+            out[b]["added"] += r["added"]; out[b]["conflicts"] += r["conflicts"]
+        log(f"{mo}: {len(m)} minutes -> " + ", ".join(f"{b} +{out[b]['added']}" for b in bars))
+    return out

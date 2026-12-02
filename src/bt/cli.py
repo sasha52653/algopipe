@@ -77,6 +77,11 @@ def cmd_data(a) -> dict:
                 raise ValueError(f"--max-age takes series=hours (e.g. instruments=30), got {x!r}")
             per[k] = float(v)
         return status(st, int(time.time()) * 10**9, a.max_age_hours, per)        # exit 1 when any series is stale
+    if a.action == "derive":                                   # 5m / 15m / 1h bars from the 1-minute archive
+        from .data import derive as DV
+        import pandas as pd
+        months = set(pd.period_range(a.month_from, a.month_to or a.month_from, freq="M").strftime("%Y-%m")) if a.month_from else None
+        return DV.derive(st, tuple(a.bars.split(",")), months, log=_log)
     if a.action == "snapshot":
         m = snap.create(st, a.id, a.note or "")
         return {"id": m["id"], "content_hash": m["content_hash"], "n_files": m["n_files"], "n_rows": m["n_rows"]}
@@ -261,7 +266,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="bt")
     p.add_argument("--store", default=None, help="store directory (default: $BT_STORE or ./store)")
     sub = p.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("data"); d.add_argument("action", choices=["import-research", "sync", "status", "snapshot", "check"])
+    d = sub.add_parser("data"); d.add_argument("action", choices=["import-research", "sync", "status", "snapshot", "check", "derive"])
+    d.add_argument("--bars", default="5m,15m,1h", help="derive: bars to build from 1-minute data")
     d.add_argument("id", nargs="?"); d.add_argument("--note")
     d.add_argument("--hl-dir"); d.add_argument("--binance-dir"); d.add_argument("--map")
     d.add_argument("--source"); d.add_argument("--tables", default="bars,funding"); d.add_argument("--bar", default="4h")
