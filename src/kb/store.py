@@ -164,7 +164,7 @@ class KB:
             camp = cfg.get("campaign") or os.path.basename(o)
             for x in open(os.path.join(o, "proposals.jsonl")):
                 r = json.loads(x)
-                model = (cfg.get("model") or {}).get("id") if r.get("proposer") == "llm" else None
+                model = r.get("model") or ((cfg.get("model") or {}).get("id") if r.get("proposer") == "llm" else None)   # a council row names its member's model
                 self.db.execute("INSERT OR REPLACE INTO proposals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                 (camp, r["n"], r.get("config"), r.get("proposer"), model, r.get("hypothesis"), r.get("differs"), r.get("status"),
                                  str(r.get("error"))[:1000] if r.get("error") else None, r.get("stage"), None if r.get("gate") is None else int(bool(r["gate"])),

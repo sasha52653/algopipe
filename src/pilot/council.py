@@ -236,8 +236,10 @@ class Council:
         if "error" in d:                                                     # the lead failed: the mechanical rule decides
             send, hold = set(elig), {}
         else:
-            send = {int(x) for x in d.get("send") or [] if str(x).strip("#").isdigit() and int(str(x).strip("#")) in elig}
-            hold = {str(k).strip("#"): str(v) for k, v in (d.get("hold") or {}).items()}
+            raw_send = d.get("send") if isinstance(d.get("send"), list) else ([d["send"]] if isinstance(d.get("send"), (str, int)) else [])
+            num = lambda x: int(str(x).strip().lstrip("#")) if str(x).strip().lstrip("#").isdigit() else None
+            send = {num(x) for x in raw_send if num(x) in elig}
+            hold = {str(num(k)): str(v) for k, v in (d.get("hold") or {}).items() if num(k) is not None} if isinstance(d.get("hold"), dict) else {}
         sent = []
         for r in rows:
             if not r.get("eligible"):
@@ -252,7 +254,7 @@ class Council:
                 r["held"] = why; r["stage"] = f"development only (passed the gate; the research lead held it back: {why[:200]})"
         for r in rows:
             P.save(r, t0)
-        self.plan = d.get("next") or plan
+        self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
         rec = {"round": self.round, "tasks": plan, "proposals": [r["n"] for r in rows], "by": {r["n"]: r["member"] for r in rows},
                "eligible": elig, "sent": sent, "held": {r["n"]: r["held"] for r in rows if r.get("held")}, "notes": d.get("notes"),
                "lead_error": d.get("error"), "next": self.plan, "pending": sorted(self.pending), "spent": round(P.spent, 4),
@@ -277,18 +279,22 @@ class Council:
             with open(self.p_rounds, "a") as f:
                 f.write(json.dumps({"round": 0, "next": self.plan, "notes": d.get("notes"), "lead_error": d.get("error"), "spent": round(P.spent, 4)}) + "\n")
         stop, empty, done = None, 0, 0
-        while stop is None:
-            if len(P.rows) >= P.n_max:
-                stop = f"proposal budget reached ({P.n_max})"
-            elif P.spent >= P.usd_max:
-                stop = f"dollar budget reached (${P.spent:.2f} of ${P.usd_max:.2f})"
-            elif max_rounds is not None and done >= max_rounds:
-                stop = f"{max_rounds} rounds done"
-            else:
-                rec = self.one_round(); done += 1
-                empty = empty + 1 if not any(P.rows[n - 1]["status"] == "ok" for n in rec["proposals"]) else 0
-                if empty >= max_empty:
-                    stop = f"{max_empty} rounds without a valid proposal"
+        try:
+            while stop is None:
+                if len(P.rows) >= P.n_max:
+                    stop = f"proposal budget reached ({P.n_max})"
+                elif P.spent >= P.usd_max:
+                    stop = f"dollar budget reached (${P.spent:.2f} of ${P.usd_max:.2f})"
+                elif max_rounds is not None and done >= max_rounds:
+                    stop = f"{max_rounds} rounds done"
+                else:
+                    rec = self.one_round(); done += 1
+                    empty = empty + 1 if not any(P.rows[n - 1]["status"] == "ok" for n in rec["proposals"]) else 0
+                    if empty >= max_empty:
+                        stop = f"{max_empty} rounds without a valid proposal"
+        finally:                                                              # a pod is never left running, also on an error
+            if P.jobs is not None:
+                P.jobs.close()
         for role, f in list(self.pending.items()):                           # paid for but not run: logged, not a trial
             try:
                 a = f.result(timeout=900); self.log_calls([dict(a["call"], purpose="discarded")])
@@ -296,8 +302,6 @@ class Council:
                 pass
         self.pending.clear(); self.pool.shutdown(wait=False)
         P.log(f"stopped: {stop}")
-        if P.jobs is not None:
-            P.jobs.close()
         if P.kb is not None:
             P.kb.sync(P.cfg["kb"].get("sources", []), P.cfg["kb"].get("pilots", []))
         return {"stop": stop, "rounds": self.round, "proposals": len(P.rows), "spent": round(P.spent, 4)}

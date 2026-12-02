@@ -9,12 +9,20 @@ def _columns(s: dict) -> list:
     return list((ms.get("features") or {}).get("columns") or [])
 
 
+def _names(txt: str) -> set:
+    """Registered feature names in a formula, written with or without parentheses (sigma, sigma(days=14)); keyword
+    names (bars=) and quoted field names are not features."""
+    txt = re.sub(r"'[^']*'|\"[^\"]*\"", " ", txt)
+    return {m for m in re.findall(r"(?<![A-Za-z_0-9.])([A-Za-z_][A-Za-z_0-9]*)(?!\s*=)", txt) if m in FEATURES}
+
+
 def features_of(s: dict) -> set:
-    txt = str(((s or {}).get("signal") or {}).get("expr") or "") + " " + str(((s or {}).get("portfolio") or {}).get("when") or "")
-    out = {m for m in re.findall(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(", txt) if m in FEATURES}
+    sig = (s or {}).get("signal") or {}
+    out = _names(str(sig.get("expr") or "") + " " + str(((s or {}).get("portfolio") or {}).get("when") or ""))
+    out |= {st["by"] for st in sig.get("post") or [] if isinstance(st, dict) and st.get("by") in FEATURES}
     for c in _columns(s):
         if len(c) >= 2 and c[1] == "expr":
-            out |= {m for m in re.findall(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(", str((c[2] if len(c) > 2 else {}).get("expr", ""))) if m in FEATURES}
+            out |= _names(str((c[2] if len(c) > 2 else {}).get("expr", "")))
         elif len(c) >= 2 and c[1] in FEATURES:
             out.add(c[1])
     return out

@@ -195,7 +195,11 @@ class Pilot:
             self.proposer.knowledge = view.digest(int(k.get("digest_chars", 12000)), self.idea_corr)
         p0 = self.parts[0]
         dev = [{"venue": v, "from": p0["from"], "to": p0["to"]} for v in api.venues(self.datas[self.dk])]
-        self.prior_daily, self.prior_meta = view.prior(dev)
+        more = []
+        if self.refit is not None:                                            # model strategies' development starts at the first refit
+            pm = dev_parts(self.cfg, self.refit["from"])[0]
+            more.append([{"venue": v, "from": pm["from"], "to": pm["to"]} for v in api.venues(self.datas[self.dk])])
+        self.prior_daily, self.prior_meta = view.prior(dev, *more)
         self.log(f"knowledge base: {json.dumps(r)}; {len(self.prior_meta)} earlier strategies on the development window")
 
     # ---- one proposal
@@ -263,7 +267,7 @@ class Pilot:
         for w in self.cfg["confirm"]:
             if w["data"] == self.dk:
                 continue
-            pn = self.sess.panel(w["data"]); t1, t2 = to_ns(w["from"]), to_ns(w["to"])
+            pn = self.sess.panel(w["data"]).main_view(); t1, t2 = to_ns(w["from"]), to_ns(w["to"])   # joined partner columns are never in the universe
             m = universe_mask(s, pn); n = m.sum(axis=1)
             inside = (pn.times >= t1) & (pn.times < t2)
             if not inside.any() or float(np.mean(n[inside] >= need)) >= 0.5:
@@ -430,18 +434,20 @@ class Pilot:
         with open(os.path.join(self.out, "config.json"), "w") as f:
             json.dump({**self.cfg, "scheme": self.scheme, "proposer": getattr(self.proposer, "kind", None)}, f, indent=1, default=str)
         stop = None
-        while stop is None:
-            if len(self.rows) >= self.n_max:
-                stop = f"proposal budget reached ({self.n_max})"; break
-            if self.spent >= self.usd_max:
-                stop = f"dollar budget reached (${self.spent:.2f} of ${self.usd_max:.2f})"; break
-            self.step()
-            tail = self.rows[-max_invalid_in_a_row:]
-            if len(tail) == max_invalid_in_a_row and all(r["status"] == "invalid" for r in tail):
-                stop = f"{max_invalid_in_a_row} invalid proposals in a row"
+        try:
+            while stop is None:
+                if len(self.rows) >= self.n_max:
+                    stop = f"proposal budget reached ({self.n_max})"; break
+                if self.spent >= self.usd_max:
+                    stop = f"dollar budget reached (${self.spent:.2f} of ${self.usd_max:.2f})"; break
+                self.step()
+                tail = self.rows[-max_invalid_in_a_row:]
+                if len(tail) == max_invalid_in_a_row and all(r["status"] == "invalid" for r in tail):
+                    stop = f"{max_invalid_in_a_row} invalid proposals in a row"
+        finally:                                                              # a pod is never left running, also on an error
+            if self.jobs is not None:
+                self.jobs.close()
         self.log(f"stopped: {stop}")
-        if self.jobs is not None:
-            self.jobs.close()
         if self.kb is not None:                                              # this campaign joins the knowledge base
             self.kb.sync(self.cfg["kb"].get("sources", []), self.cfg["kb"].get("pilots", []))
         return {"stop": stop, "proposals": len(self.rows), "spent": round(self.spent, 4)}
@@ -451,6 +457,13 @@ class Pilot:
         """Development-to-confirmation decay needs confirmation results for strategies the gate stopped too. Each run is
         recorded, so these families count as seen on the confirmation windows from now on (a later validation of one
         of them is 'unfrozen', as it should be)."""
+        try:
+            return self._audit()
+        finally:                                                              # a pod started for the audit's predictions is closed
+            if getattr(self, "jobs", None) is not None:
+                self.jobs.close()
+
+    def _audit(self) -> list[dict]:
         path = os.path.join(self.out, "audit.jsonl")
         done = set()                                                          # strategies audited without an error (an error is tried again)
         for x in (open(path) if os.path.exists(path) else []):
@@ -498,8 +511,9 @@ class Pilot:
         srcs = k.get("read_sources", ["research"])
         res = kb.q(f"SELECT * FROM results WHERE kind='run' AND is_test=0 AND source IN ({','.join('?' * len(srcs))}) ORDER BY id", srcs)
         venues = api.venues(self.datas[self.dk]); d = self.cfg["dev"]; at = to_ns(d["split"]["at"])
-        whole = lambda vs, a, b: str(vs).split(",") == venues and a < at < b and b <= to_ns(d["to"]) + 10 * 86400 * 10**9
-        first = {c for c, vs, a, b in zip(res["config"], res["venues"], res["t0"], res["t1"]) if str(vs).split(",") == venues and b <= at}
+        same_v = lambda vs: sorted(str(vs).split(",")) == sorted(venues)
+        whole = lambda vs, a, b: same_v(vs) and a < at < b and b <= to_ns(d["to"]) + 10 * 86400 * 10**9
+        first = {c for c, vs, a, b in zip(res["config"], res["venues"], res["t0"], res["t1"]) if same_v(vs) and b <= at}
         todo = res[[whole(vs, a, b) and c not in first for c, vs, a, b in zip(res["config"], res["venues"], res["t0"], res["t1"])]]
         todo = todo.drop_duplicates("config", keep="last")
         reg = R.Registry(self.runs); dirs = {x["run_id"]: x.get("run_dir") for x in reg.lines() if x.get("kind") == "run"}
@@ -509,11 +523,13 @@ class Pilot:
                 man = json.load(open(os.path.join(dirs[x["run_id"]], "manifest.json")))
                 inp = man["inputs"]; s, ds, ex = inp["strategy"], inp["data"], inp["execution"]
                 si = inp.get("signal_inputs") or {}
-                datas = {**(si.get("train") or {}), "d": ds}                  # a model's training data keys, as it was trained
+                tr = si.get("train") or {}
+                dk = next((k for k, v in tr.items() if v == ds), "d")        # the data key the model was run on: the prediction cache key holds it
+                datas = {**tr, dk: ds}
                 key = json.dumps(datas, sort_keys=True)
                 if key not in sessions:
                     sessions[key] = Session(self.store, datas, lambda m: self.log("  " + m))
-                    for o in sessions.values():                               # one panel per data spec
+                    for o in list(sessions.values()):                         # one panel per data spec
                         for a, sa in datas.items():
                             for b, sb in o.datas.items():
                                 if sa == sb and b in o.panels and a not in sessions[key].panels:
@@ -521,8 +537,8 @@ class Pilot:
                 se = sessions[key]; kw = {}
                 frm = inp["window"]["from"]
                 if s["signal"]["type"] == "model":
-                    kw = dict(signal=se.model_signal(s, "d", si["refit"]), signal_inputs=si)
-                api.run(s, ds, ex, self.store, frm, d["split"]["at"], runs=self.runs, panel=se.panel("d"), campaign=x["campaign"], **kw)
+                    kw = dict(signal=se.model_signal(s, dk, si["refit"]), signal_inputs=si)
+                api.run(s, ds, ex, self.store, frm, d["split"]["at"], runs=self.runs, panel=se.panel(dk), campaign=x["campaign"], **kw)
                 done += 1
             except GovernanceError:
                 raise

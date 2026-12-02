@@ -139,7 +139,7 @@ class Session:
             wide = SC.wide(sc, mv.times, mv.instruments)
             self.preds[pk] = wide; self._note_refit(pk, ms, s, c["scores_id"], c["blocks"], True)
             return wide
-        cols = TR.columns(ms["features"]); lab = ms["label"]
+        cols = TR.columns(ms["features"], 86400 * 10**9 // bar_ns); lab = ms["label"]
         parts = []
         for src in ms["train"]:
             ds = self.datas[src["data"]]

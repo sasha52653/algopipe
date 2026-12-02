@@ -7,7 +7,7 @@ walk_forward(): for each test block [s, e): train on pooled rows with time <= s 
   Fitted boosters are saved as text under <store>/models/fits/<hash>/ and listed in the result.
 """
 from __future__ import annotations
-import gc, hashlib, json, os
+import gc, hashlib, json, os, shutil, threading
 import numpy as np, pandas as pd
 from .util import canonical_json, hash_obj, to_ns, BAR_NS
 from .data import panel as P
@@ -43,7 +43,8 @@ def code_fingerprint() -> str:
         root = os.path.dirname(os.path.abspath(__file__)); h = hashlib.sha256()
         files = [os.path.join("features", f) for f in sorted(os.listdir(os.path.join(root, "features"))) if f.endswith(".py")]
         files += ["labels.py", "train.py", "models.py", os.path.join("data", "panel.py"), os.path.join("data", "universe.py"),
-                  os.path.join("strategy", "build.py"), os.path.join("strategy", "expr.py"), "util.py"]
+                  os.path.join("strategy", "build.py"), os.path.join("strategy", "expr.py"), "util.py",
+                  os.path.join("validation", "__init__.py"), os.path.join("validation", "splits.py")]   # walk-forward blocks, purge
         for f in files:
             h.update(f.encode()); h.update(open(os.path.join(root, f), "rb").read())
         _FP = h.hexdigest()[:16]
@@ -69,16 +70,17 @@ def lib_versions() -> dict:
     return dict(_LIBS)
 
 
-def columns(features: dict) -> list:
+def columns(features: dict, bpd: int = 6) -> list:
     """[(name, feature, params)]. A column whose feature is "expr" is a formula in the strategy language
-    (params {"expr": "..."}), evaluated causally like a strategy's signal."""
+    (params {"expr": "..."}), evaluated causally like a strategy's signal. bpd: bars per day of the strategy's bar
+    (the formula's lookback limits are in days)."""
     if "set" in features:
         return SETS[features["set"]](**features.get("params", {}))
     out = [tuple(c) for c in features["columns"]]
     for name, f, p in out:
         if f == "expr":
             from .strategy import expr as E
-            E.parse(p["expr"])                                     # refuse a bad formula before any training
+            E.parse(p["expr"], bpd)                                # refuse a bad formula before any training
     return out
 
 
@@ -88,7 +90,8 @@ def values(cx: Context, f: str, p: dict) -> np.ndarray:
         from .strategy import expr as E
         x = np.asarray(E.evaluate(E.parse(p["expr"], cx.bpd), cx), float)
         return np.broadcast_to(x, cx.panel.shape) if x.ndim == 0 else x
-    return cx.get(f, **p)
+    v = cx.get(f, **p)
+    return np.broadcast_to(np.asarray(v)[:, None], cx.panel.shape) if np.ndim(v) == 1 else v     # per-bar features (factor_ret, alt_ret)
 
 
 def _universe(panel, uni: dict):
@@ -122,14 +125,20 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
     X[~np.isfinite(X)] = np.nan
     out = {"X": X, "t": t[ti], "ins": np.array(mv.instruments)[ii].astype(str)}
     out["y"] = LB.compute(cx, label_spec)[ti, ii].astype(np.float32) if label_spec else np.full(len(ti), np.nan, np.float32)
+    if rows_to and label_spec:                                     # a label must not read prices from rows_to on, whatever the panel holds
+        h = int(label_spec.get("bars", 1)) * BAR_NS[mv.bar]
+        out["y"][out["t"] + h >= to_ns(rows_to)] = np.nan
     del cx; gc.collect()
     if cache:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        np.savez(path + ".tmp.npz", **out); os.replace(path + ".tmp.npz", path)
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp.npz"      # workers computing the same rows never share a temporary file
+        np.savez(tmp, **out); os.replace(tmp, path)
     return out
 
 
 def blocks(start_ns: int, end_ns: int, every_ns: int) -> list[tuple[int, int]]:
+    if every_ns <= 0:
+        raise ValueError("refit.every must be a positive duration")
     out, s = [], start_ns
     while s < end_ns:
         out.append((s, min(s + every_ns, end_ns))); s += every_ns
@@ -206,11 +215,17 @@ def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_n
         if save_fits:
             fit_id = hashlib.sha256("".join(texts).encode()).hexdigest()[:16]
             d = os.path.join(store.root, "models", "fits", fit_id)
-            if not os.path.exists(d):
-                os.makedirs(d + ".tmp", exist_ok=True)
+            if not os.path.exists(d):                             # the same fit from two workers: one rename wins, both are identical
+                tmp = f"{d}.{os.getpid()}.{threading.get_ident()}.tmp"
+                os.makedirs(tmp, exist_ok=True)
                 for i, txt in enumerate(texts):
-                    open(os.path.join(d + ".tmp", f"seed{seeds[i]}.txt"), "w").write(txt)
-                os.replace(d + ".tmp", d)
+                    open(os.path.join(tmp, f"seed{seeds[i]}.txt"), "w").write(txt)
+                try:
+                    os.replace(tmp, d)
+                except OSError:
+                    if not os.path.isdir(d):
+                        raise
+                    shutil.rmtree(tmp, ignore_errors=True)
         info.append({"block": [int(s), int(e)], "train_rows": int(tr.sum()), "test_rows": int(te.sum()), "fit": fit_id})
         last = (key, ms, texts, fit_id)
         if log:

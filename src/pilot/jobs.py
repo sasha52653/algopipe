@@ -77,7 +77,9 @@ class SSH:
 
     def rsync(self, src: str, dst: str, extra=(), timeout: int = 3600) -> str:
         e = f"ssh {' '.join(shlex.quote(x) for x in self.opts())} -p {self.port}"
-        return self.sh(["rsync", "-a", "--partial", *extra, "-e", e, src, dst], timeout=timeout)
+        # no --partial: rsync writes each file under a temporary name and renames it when complete, so an interrupted
+        # copy never leaves a truncated file under its final name (which the store would then trust as written)
+        return self.sh(["rsync", "-a", *extra, "-e", e, src, dst], timeout=timeout)
 
     def remote(self, path: str) -> str:
         return f"{self.user}@{self.host}:{path}"
@@ -190,6 +192,9 @@ class RunPod(SSH):
                     self.ssh("true", timeout=30); break
                 except Exception:                                             # noqa: BLE001
                     time.sleep(10)
+            else:
+                self.host = None
+                raise RuntimeError(f"pod {self.pod_id} is running but its sshd did not answer in 3 minutes")
             log(f"  runpod: pod {self.pod_id} ready at {self.host}:{self.port}")
 
     def create(self, name: str, log) -> dict:
@@ -222,6 +227,9 @@ class RunPod(SSH):
             act = self.cfg.get("on_close") or ("stop" if self.cfg.get("network_volume") else "terminate")
             try:
                 self.api("POST", f"/pods/{self.pod_id}/action", {"action": act}); log(f"  runpod: pod {self.pod_id} {act}d" if act == "terminate" else f"  runpod: pod {self.pod_id} stopped")
+                if act == "terminate":
+                    self.pod_id = None
+                self.started_here = False
             except Exception as e:                                            # noqa: BLE001
                 log(f"  runpod: could not stop pod {self.pod_id}: {e}")
         self.host = None; self.ready = None; self.synced.clear()
@@ -265,10 +273,16 @@ class Runner:
                 r = b.run(sp, self.log)
             except Exception as e:                                            # noqa: BLE001
                 if b is self.backends[0]:
+                    with lock:
+                        free.append(b)
                     raise
-                self.log(f"  {b.name} failed ({str(e)[:200]}); running the job on the VPS")
+                b.failures = getattr(b, "failures", 0) + 1
+                self.log(f"  {b.name} failed ({str(e)[:200]}); running the job on the VPS" + ("; not using it again in this campaign" if b.failures >= 2 else ""))
+                with lock:
+                    if b.failures < 2:                                        # a backend that failed twice is dropped
+                        free.append(b)
                 r = self.backends[0].run(sp, self.log)
-            finally:
+            else:
                 with lock:
                     free.append(b)
             r = dict(r, key=sp["key"], seconds=round(time.time() - t, 1)); self.history.append(r)

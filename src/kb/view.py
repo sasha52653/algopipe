@@ -39,6 +39,7 @@ class View:
     def __init__(self, kb: KB, visible: list[dict], judge: list[dict] = (), sources=("research",), include_tests: bool = False, exclude_campaigns=()):
         self.kb, self.sources, self.include_tests, self.exclude = kb, tuple(sources), include_tests, set(exclude_campaigns)
         self.visible = [_win(w) for w in visible]
+        self.judge = [_win(x) for x in judge]
         if any(v["t1"] is None for v in self.visible):
             raise ValueError("a visible window needs an end: an open one would include the holdout")
         for v in self.visible:
@@ -66,12 +67,14 @@ class View:
     def validations(self) -> pd.DataFrame:
         df = self.kb.q(f"SELECT * FROM validations WHERE source IN ({','.join('?' * len(self.sources))})" + ("" if self.include_tests else " AND is_test=0"),
                        self.sources)
-        keep = [all(self.ok(",".join(w["venues"]), w["t0"], w["t1"]) for w in json.loads(x)) for x in df["windows"]] if len(df) else []
+        if len(df) and self.exclude:
+            df = df[~df["campaign"].isin(self.exclude)]
+        keep = [bool(ws) and all(self.ok(",".join(w["venues"]), w["t0"], w["t1"]) for w in ws) for ws in (json.loads(x) for x in df["windows"])] if len(df) else []
         return df[keep] if len(df) else df
 
     def insights(self) -> pd.DataFrame:
         df = self.kb.q("SELECT * FROM insights ORDER BY id DESC")
-        keep = [all(self.ok(w["venue"], w["t0"], w["t1"]) for w in json.loads(x)) for x in df["scope"]] if len(df) else []
+        keep = [bool(sc) and all(self.ok(w["venue"], w["t0"], w["t1"]) for w in sc) for sc in (json.loads(x) for x in df["scope"])] if len(df) else []
         return df[keep] if len(df) else df
 
     def daily(self, ids) -> pd.DataFrame:
@@ -82,12 +85,28 @@ class View:
         return d.pivot(index="day", columns="result_id", values="net").sort_index() if len(d) else pd.DataFrame()
 
     def main_window(self, res: pd.DataFrame) -> pd.DataFrame:
-        """Results on the most common measured window (the development window), one per configuration (the latest)."""
+        """Results on the most common measured window (the development window), one per configuration (the latest).
+        Windows that end on the same day on the same venues count as one: model strategies start later (when their
+        first training period ends) but belong to the same period."""
         if res.empty:
             return res
-        key = res["venues"] + "|" + (res["t0"] // DAY).astype(str) + "|" + (res["t1"] // DAY).astype(str)
+        key = res["venues"] + "|" + (res["t1"] // DAY).astype(str)
         m = res[key == key.mode()[0]]
         return m.sort_values("id").drop_duplicates("config", keep="last")
+
+    def judged_configs(self) -> set:
+        """Configurations already judged: validated, or run on a window that judges this reader (an audit). Governance
+        information: it marks ideas that cannot be sent again; how they did is never shown."""
+        v = self.kb.q(f"SELECT config FROM validations WHERE source IN ({','.join('?' * len(self.sources))}) AND is_test=0", self.sources)
+        out = set(v["config"].dropna())
+        r = self.kb.q(f"SELECT config, venues, t0, t1 FROM results WHERE source IN ({','.join('?' * len(self.sources))}) AND is_test=0", self.sources)
+        for c, vs, a, b in zip(r["config"], r["venues"], r["t0"], r["t1"]):
+            if c is None or a is None:
+                continue
+            b = b if b is not None and np.isfinite(b) else BIG
+            if any(j["venue"] in str(vs).split(",") and a < (j["t1"] or BIG) and j["t0"] < b for j in self.judge):
+                out.add(c)
+        return out
 
     def table(self, corr: float = 0.7) -> tuple[pd.DataFrame, list[list[str]]]:
         """Every configuration on the main visible window with its description, proposer and idea; ideas as lists of
@@ -111,8 +130,7 @@ class View:
                 else:
                     ideas.append([c])
         t["idea"] = t["config"].map({c: i + 1 for i, g in enumerate(ideas) for c in g})
-        judged = set(self.kb.q("SELECT config FROM validations WHERE source='research' AND is_test=0")["config"])
-        t["judged"] = t["config"].isin(judged)          # that it was judged, never how: an idea is judged once
+        t["judged"] = t["config"].isin(self.judged_configs())          # that it was judged, never how: an idea is judged once
         t.attrs["daily"] = D
         return t, ideas
 
@@ -190,21 +208,23 @@ class View:
         return out[:chars]
 
     # ---------------------------------------------------------------- governance side (never shown as results)
-    def prior(self, window: list[dict]) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Development daily returns of visible strategies from earlier campaigns measured on `window`, with each one's
-        family, label and whether any validation already judged it (the last is governance information: it decides
-        whether a new strategy of the same idea is sent to confirmation, and is never shown as a result)."""
-        res = self.results(kinds=("run",))
+    def prior(self, window: list[dict], *more: list[dict]) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Development daily returns of visible strategies from earlier campaigns measured on `window` (or on any of
+        `more`: model strategies start their development later), with each one's family, label and whether it was
+        already judged (governance information: it decides whether a new strategy of the same idea is sent to
+        confirmation, and is never shown as a result)."""
+        res = self.results(kinds=("run", "validate_window"))
         if res.empty:
             return pd.DataFrame(), pd.DataFrame()
-        w = [_win(x) for x in window]
-        res = res[[R.same_windows([{"venue": v, "t0": a, "t1": b} for v in str(vs).split(",")], w) for vs, a, b in zip(res["venues"], res["t0"], res["t1"])]]
+        ws = [[_win(x) for x in w] for w in (window, *more)]
+        res = res[[any(R.same_windows([{"venue": v, "t0": a, "t1": b} for v in str(vs).split(",")], w) for w in ws)
+                   for vs, a, b in zip(res["venues"], res["t0"], res["t1"])]]
         res = res.sort_values("id").drop_duplicates("config", keep="last")
         if res.empty:
             return pd.DataFrame(), pd.DataFrame()
         D = self.daily(res["id"]); ix = res.set_index("id")
         D.columns = [ix.loc[c, "config"] for c in D.columns]
-        judged = set(self.kb.q("SELECT config FROM validations WHERE source='research' AND is_test=0")["config"])
+        judged = self.judged_configs()
         pr = self.kb.q("SELECT config, campaign, n FROM proposals").dropna(subset=["config"]).drop_duplicates("config").set_index("config")
         st = self.kb.q("SELECT config, name FROM strategies").set_index("config")
         meta = pd.DataFrame({"config": res["config"], "family": res["family"], "campaign": res["campaign"],

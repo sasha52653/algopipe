@@ -11,9 +11,18 @@ def _jl(path):
     return [json.loads(x) for x in open(path)] if os.path.exists(path) else []
 
 
-def features_of(s: dict) -> set:
-    txt = str(((s or {}).get("signal") or {}).get("expr") or "") + " " + str(((s or {}).get("portfolio") or {}).get("when") or "")
-    return {m for m in re.findall(r"([A-Za-z_][A-Za-z_0-9]*)\s*\(", txt) if m in FEATURES}
+from kb.describe import features_of                                         # one definition for reports and the knowledge base
+
+
+def _seconds(rows) -> float:
+    """Wall-clock time: a council round's rows each carry the whole round's time, so a round counts once."""
+    per, alone = {}, 0.0
+    for r in rows:
+        if r.get("round") is not None:
+            per[r["round"]] = max(per.get(r["round"], 0.0), r.get("seconds") or 0.0)
+        else:
+            alone += r.get("seconds") or 0.0
+    return alone + sum(per.values())
 
 
 def _q(x):
@@ -73,7 +82,7 @@ def summarize(out: str, first: int | None = None) -> dict:
     cost = sum(c.get("cost") or 0 for c in calls)
     s["cost"] = {"usd": _q(cost), "per_proposal": _q(cost / n), "per_valid": _q(cost / len(ok)) if ok else None,
                  "calls": len(calls), "tokens_in": sum(c.get("prompt_tokens") or 0 for c in calls), "tokens_out": sum(c.get("completion_tokens") or 0 for c in calls),
-                 "minutes": _q(sum(r.get("seconds") or 0 for r in rows) / 60)}
+                 "minutes": _q(_seconds(rows) / 60)}
     if not ok:
         return s
     dv = pd.DataFrame([r["dev"] for r in ok]); gate = [r for r in ok if r.get("gate")]
