@@ -233,6 +233,8 @@ class Pilot:
         """None when the strategy is usable (and then its recorded development run is in self.last), else the reason,
         which the proposer gets back for one repair."""
         self.last = None
+        if self.cfg.get("memory") == "lean" and self.sess.ctx:           # 1m: cached features of earlier strategies are not kept
+            self.sess.ctx.clear(); gc.collect()
         if not isinstance(s, dict):
             return "the strategy must be a JSON object"
         try:
@@ -455,7 +457,7 @@ class Pilot:
         keep = {self.dk} | set(need)
         for k in [k for k in self.sess.panels if k not in keep]:
             del self.sess.panels[k]
-        for ck in [ck for ck in self.sess.ctx if ck[0] not in keep]:
+        for ck in [ck for ck in self.sess.ctx if ck[0] not in keep or self.cfg.get("memory") == "lean"]:
             del self.sess.ctx[ck]
         gc.collect()
 
