@@ -90,3 +90,12 @@ def test_a_development_window_may_not_overlap_any_timeframes_judging_windows(cfg
     except ValueError as e:
         assert "1h development window" in str(e) and "4h validation window v1" in str(e)
     LP.check_periods(LP.load_config("pilots/council_tf_1.json"))
+
+
+def test_judging_windows_need_the_longest_lookback_of_data_before_them(cfg):
+    c = two_timeframes(cfg)
+    c["data"]["g1"] = dict(c["data"]["g1"], **{"from": "2026-04-01 00:00"}); c["min_lead_days"] = 30   # 14 days before the 1h validation window
+    try:
+        LP.check_periods(c); assert False
+    except ValueError as e:
+        assert "v1h starts 14 days after its data" in str(e)

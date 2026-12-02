@@ -186,6 +186,15 @@ def check_periods(cfg: dict) -> None:
                     if va & set(api.venues(cfg["data"][w["data"]])) and to_ns(d["from"]) < end(w) and to_ns(w["from"]) < end(d):
                         raise ValueError(f"the {a} development window ({d['from']} .. {d['to']}) overlaps the {b} {kind} window {w['name']} "
                                          f"({w['from']} .. {w.get('to')}): the models would see results on a period that judges strategies")
+    from bt.strategy.expr import MAX_DAYS
+    for b, sb in tfs.items():                                    # a judging window needs the longest lookback of data before it
+        for kind in ("validation", "holdout"):
+            for w in sb[kind]["windows"]:
+                lead = (to_ns(w["from"]) - to_ns(cfg["data"][w["data"]]["from"])) / (86400 * 10**9)
+                if lead < float(cfg.get("min_lead_days", MAX_DAYS)):
+                    raise ValueError(f"the {b} {kind} window {w['name']} starts {lead:.0f} days after its data ({w['data']} from "
+                                     f"{cfg['data'][w['data']]['from']}): a strategy with a {MAX_DAYS}-day lookback would not trade at its start; "
+                                     f"start the data at least {cfg.get('min_lead_days', MAX_DAYS)} days earlier")
 
 
 def by_year(bars: pd.DataFrame, bar: str) -> dict:
@@ -516,7 +525,7 @@ class Pilot:
         self.use(row["strategy"]["bar"])
         s = row["strategy"]; ws = self.tcfg["validation"]["windows"]
         self.validated.add(row["family"]); self.validated_n.add(row["n"])
-        self.keep_panels({w["data"] for w in ws})
+        self.keep_panels({w["data"] for w in ws}, dev=self.datas[self.dk]["bar"] not in HEAVY_BARS)   # validation does not read the development data
         try:
             if s["signal"]["type"] == "model" and getattr(self, "jobs", None) is not None:
                 self.jobs.ensure([(s, w["data"], self.refit) for w in ws])
@@ -542,11 +551,11 @@ class Pilot:
                        "passed the development gate; validation not passed"
         return row
 
-    def keep_panels(self, need: set):
+    def keep_panels(self, need: set, dev: bool = True):
         """Drop the session's panels (and their feature caches) that the next stage does not read: the development panel
         and `need` stay. 1-minute panels are dropped when not needed, and while a 1-minute strategy is worked on every other
         panel is dropped too: a 1-minute development, validation and holdout panel together do not fit in memory."""
-        keep = {self.dk} | set(need); heavy = lambda k: self.datas[k]["bar"] in HEAVY_BARS
+        keep = ({self.dk} if dev else set()) | set(need); heavy = lambda k: self.datas[k]["bar"] in HEAVY_BARS
         drop = [k for k in self.sess.panels if k not in keep and (heavy(k) or heavy(self.dk) or self.tcfg.get("memory") == "lean")]
         for k in drop:
             del self.sess.panels[k]

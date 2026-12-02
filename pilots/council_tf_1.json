@@ -72,7 +72,7 @@
     "bars",
     "funding"
    ],
-   "from": "2024-11-01 00:00",
+   "from": "2024-02-01 00:00",
    "to": "2026-06-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -175,7 +175,7 @@
     "bars",
     "funding"
    ],
-   "from": "2025-11-01 00:00",
+   "from": "2025-06-15 00:00",
    "to": "2026-06-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -222,7 +222,7 @@
     "bars",
     "funding"
    ],
-   "from": "2026-08-01 00:00",
+   "from": "2026-03-15 00:00",
    "to": "2026-12-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -316,7 +316,7 @@
     "bars",
     "funding"
    ],
-   "from": "2025-11-01 00:00",
+   "from": "2025-06-15 00:00",
    "to": "2026-06-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -363,7 +363,7 @@
     "bars",
     "funding"
    ],
-   "from": "2026-08-01 00:00",
+   "from": "2026-03-15 00:00",
    "to": "2026-12-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -457,7 +457,7 @@
     "bars",
     "funding"
    ],
-   "from": "2025-11-01 00:00",
+   "from": "2025-06-15 00:00",
    "to": "2026-06-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -504,7 +504,7 @@
     "bars",
     "funding"
    ],
-   "from": "2026-06-01 00:00",
+   "from": "2026-01-15 00:00",
    "to": "2026-12-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -598,7 +598,7 @@
     "bars",
     "funding"
    ],
-   "from": "2025-11-01 00:00",
+   "from": "2025-06-15 00:00",
    "to": "2026-06-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
@@ -645,7 +645,7 @@
     "bars",
     "funding"
    ],
-   "from": "2026-06-01 00:00",
+   "from": "2026-01-15 00:00",
    "to": "2026-12-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",

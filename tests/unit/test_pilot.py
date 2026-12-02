@@ -31,7 +31,8 @@ def cfg(tmp_path, monkeypatch):
          "gate": "net > -1000",
          "validation": {"gate": "all(validation, net > -1000)", "windows": [{"name": "v1", "data": "g", "from": "2026-04-15 00:00", "to": "2026-05-05 00:00"}]},
          "holdout": {"windows": [{"name": "h1", "data": "gh", "from": "2026-05-05 00:00", "to": "2026-05-30 00:00"}]},
-         "robustness": [{"delay_bars": 1}], "pass": "all(confirm, net > -1000) and robust(delay_bars=1).net > -1000 and dsr >= 0"}
+         "robustness": [{"delay_bars": 1}], "pass": "all(confirm, net > -1000) and robust(delay_bars=1).net > -1000 and dsr >= 0",
+         "min_lead_days": 0}                                         # the golden data spans three months
     GV.Vault(runs).reserve("hyperliquid", "2026-05-05 00:00", None, "holdout")
     return LP.load_config(c)
 
