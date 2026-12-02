@@ -100,11 +100,15 @@ class View:
         first training period ends) but belong to the same period."""
         if res.empty:
             return res
-        key = res["venues"].map(lambda v: ",".join(sorted(str(v).split(",")))) + "|" + (res["t1"] // DAY).astype(str)
-        vend = max((w["t1"] or 0) for w in self.visible)                       # the window that ends where the visible window ends
-        ends = {",".join(sorted({w["venue"] for w in self.visible})) + f"|{vend // DAY}"}
-        hit = [k for k in key.unique() if k in ends]
-        m = res[key == (max(hit, key=lambda k: (key == k).sum()) if hit else key.mode()[0])]
+        ven = res["venues"].map(lambda v: ",".join(sorted(str(v).split(","))))
+        vend = max((w["t1"] or 0) for w in self.visible) // DAY               # windows that end where the visible window ends (within a day)
+        vv = ",".join(sorted({w["venue"] for w in self.visible}))
+        near = (ven == vv) & ((res["t1"] // DAY - vend).abs() <= 1)
+        if near.any():
+            m = res[near]
+        else:
+            key = ven + "|" + (res["t1"] // DAY).astype(str)
+            m = res[key == key.mode()[0]]
         return m.sort_values("id").drop_duplicates("config", keep="last")
 
     def judged_configs(self) -> set:
