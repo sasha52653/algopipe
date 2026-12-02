@@ -141,7 +141,7 @@ def gate_ok(tree, m: dict) -> bool:
 
 def summarize(res: dict) -> dict:
     """The parts of a validation result the report uses (kept out of every prompt)."""
-    pick = lambda m: {k: m.get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day", "beta_btc", "top_instrument_share", "top_month_share")}
+    pick = lambda m: {k: m.get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day", "beta_btc", "top_instrument_share", "top_month_share", "top_tenth_share")}
     return {"run_id": res.get("run_id"), "verdict": res.get("verdict"), "reasons": res.get("reasons"), "pass_value": (res.get("pass") or {}).get("value"),
             "windows": {w["name"]: pick(w["metrics"]) for w in res.get("windows", [])},
             "robustness": {k: [{"window": r["window"], **pick(r["metrics"])} for r in v] for k, v in (res.get("robustness") or {}).items() if "bootstrap" not in k},
@@ -432,7 +432,7 @@ class Pilot:
                 o = api.run(sw, self.datas[w["data"]], self.ex, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
                             campaign=self.campaign, **self._signal_kw(sw, w["data"]))
                 res[w["name"]] = {k: o["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day",
-                                                                   "top_instrument_share", "top_month_share")} | {"run_id": o["run_id"]}
+                                                                   "top_instrument_share", "top_month_share", "top_tenth_share")} | {"run_id": o["run_id"]}
             env = {"windows": res, "groups": {"validation": [w["name"] for w in ws]}, "primary": "validation"}
             try:
                 ok = bool(rules.evaluate(self.vgate, env))
