@@ -177,7 +177,7 @@ def test_model_strategies_train_walk_forward_and_validate(cfg):
     r1, r2 = pl.rows
     assert r1["status"] == "ok" and r1["confirm"]["windows"].keys() == {"dev", "c1"}, r1.get("error")
     ms = r1["strategy"]["signal"]["model_spec"]
-    assert ms["train"] == [{"data": "g", "universe": {k: v for k, v in UNI.items() if k not in ("venue", "kind")}, "rows_to": c["dev"]["to"]}] and ms["seeds"] == [0]
+    assert ms["train"] == [{"data": "g", "universe": {k: v for k, v in UNI.items() if k not in ("venue", "kind")}, "rows_to": c["dev"]["to"], "labels_to": c["dev"]["to"]}] and ms["seeds"] == [0]
     man = json.load(open(os.path.join(c["runs"], r1["dev_run"], "manifest.json")))
     assert man["inputs"]["signal_inputs"]["refit"]["from"] == ML["refit"]["from"] and man["inputs"]["window"]["from"] == ML["refit"]["from"]
     assert r1["family"] == r2["family"] and r1["config"] != r2["config"] and "family already went to confirmation" in r2["stage"]
