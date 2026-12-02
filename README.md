@@ -133,7 +133,7 @@ reservation; the knowledge base hides any result that falls in a reader's valida
 | | development | validation | holdout |
 |---|---|---|---|
 | 4h (`council_4.json`) | Binance Jun 2021 - Jul 2024 | Binance Aug 2024 - May 2026, Hyperliquid Mar 2025 - May 2026 | both, Jun - Nov 2026 |
-| 1m (`council_1m_1.json`) | Binance 2024 (50 coins; a 2-year window needs ~20 GB, more than the VPS) | Binance Jan - May 2026 | Binance, Oct - Nov 2026 |
+| 1m (`council_1m_1.json`) | Binance 2024 (30 coins listed throughout; 2 years × 50 coins needs ~20 GB, more than the VPS) | Binance Jan - May 2026 | Binance, Oct - Nov 2026 |
 
 - The backtester is frozen during a search: a config pins `bt_fingerprint` (a hash of every file in `src/bt`); the
   loop refuses to start when the code differs and stops when it changes during the campaign. Changing bt is a new
