@@ -523,9 +523,10 @@ class Pilot:
 
     def keep_panels(self, need: set):
         """Drop the session's panels (and their feature caches) that the next stage does not read: the development panel
-        and `need` stay. A 1-minute development, validation and holdout panel together do not fit in memory."""
+        and `need` stay. 1-minute panels are dropped when not needed, and while a 1-minute strategy is worked on every other
+        panel is dropped too: a 1-minute development, validation and holdout panel together do not fit in memory."""
         keep = {self.dk} | set(need); heavy = lambda k: self.datas[k]["bar"] in HEAVY_BARS
-        drop = [k for k in self.sess.panels if k not in keep and (heavy(k) or self.tcfg.get("memory") == "lean")]
+        drop = [k for k in self.sess.panels if k not in keep and (heavy(k) or heavy(self.dk) or self.tcfg.get("memory") == "lean")]
         for k in drop:
             del self.sess.panels[k]
         for ck in [ck for ck in self.sess.ctx if ck[0] in drop or heavy(ck[0])]:   # features of a 1-minute panel are never kept
