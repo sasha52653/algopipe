@@ -145,3 +145,21 @@ def test_stages_keep_only_the_panels_they_read(cfg):
         pl.sess.panel(k)
     pl.keep_panels({"gh"})
     assert set(pl.sess.panels) == {pl.dk, "gh"} - {None}
+
+
+def test_a_failed_holdout_judgement_leaves_at_most_one_unused_release(cfg, monkeypatch):
+    from pilot import loop as LP, proposers as PR
+    from bt.validation import governance as GV
+    import test_pilot as TP
+    calls = {"n": 0}
+
+    def boom(*a, **k):
+        calls["n"] += 1
+        raise RuntimeError("panel build failed")
+    monkeypatch.setattr(LP, "validate", boom)
+    c = dict(cfg, budget={"proposals": 2, "usd": 1.0})
+    pl = LP.Pilot(c, PR.ScriptedProposer([TP.A, TP.C]), log=lambda m: None)
+    pl.run()
+    rel = GV.Vault(c["runs"]).list()["releases"]
+    assert calls["n"] == 2 and [r["holdout"]["verdict"] for r in pl.rows] == ["error", "error"]
+    assert len(rel) == 1 and rel[0]["used_by"] is None                     # reused, not piled up

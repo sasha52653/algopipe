@@ -580,8 +580,10 @@ class Pilot:
                   for w in self.tcfg["holdout"]["windows"] for v in api.venues(self.datas[w["data"]])]
             hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in self.tcfg["holdout"]["windows"]] + [self.dk])
             vault = GV.Vault(self.runs)
+            unused = {x["vault_id"] for x in vault.list()["releases"] if x["used_by"] is None}   # left by a judgement that failed before its result
             for r in vault.touches(hw):
-                vault.release(r["id"], f"{self.campaign} #{row['n']} passed development and validation: holdout judgement")
+                if r["id"] not in unused:
+                    vault.release(r["id"], f"{self.campaign} #{row['n']} passed development and validation: holdout judgement")
             res = validate(row["strategy"], self.datas, self.ex, sch, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
                            campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=set(row.get("_also") or []))
             row["holdout"] = summarize(res)
@@ -613,6 +615,9 @@ class Pilot:
 
     def check_holdouts(self) -> list:
         check_periods(self.cfg)
+        unused = [x for x in GV.Vault(self.runs).list()["releases"] if x["used_by"] is None]
+        if unused:                                                            # the next holdout judgement uses them; nothing else may
+            self.log(f"vault: {len(unused)} release(s) recorded but not used: " + "; ".join(f"{x['vault_id']} ({x['note'][:60]})" for x in unused))
         return [r for t in self.T.values() for r in check_holdout(t["cfg"])]
 
     def write_config(self, proposer):
