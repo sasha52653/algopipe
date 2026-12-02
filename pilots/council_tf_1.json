@@ -1,0 +1,950 @@
+{
+ "schema": "pilot/2",
+ "name": "council-tf-1",
+ "campaign": "council-tf-1",
+ "store": "~/algopipe-research/btstore",
+ "runs": "~/algopipe-runs",
+ "out": "~/algopipe-runs/pilots/council-tf-1",
+ "bt_fingerprint": "345601f15c55a53d",
+ "model": {
+  "id": "anthropic/claude-sonnet-5.5",
+  "key_file": "~/.config/algopipe/openrouter.key",
+  "max_tokens": 32000,
+  "reasoning": {
+   "enabled": true,
+   "effort": "medium"
+  },
+  "timeout": 900
+ },
+ "budget": {
+  "proposals": 120,
+  "usd": 35
+ },
+ "execution": "../specs/exec/hl_measured.json",
+ "data": {
+  "bn_dev": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-01",
+   "venue": "binance",
+   "bar": "4h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2020-12-01 00:00",
+   "to": "2024-08-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none"
+  },
+  "hl": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-01",
+   "venue": "hyperliquid",
+   "bar": "4h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2024-08-14 08:00",
+   "to": "2026-06-01 00:00",
+   "factor": "hl:perp:BTC",
+   "flow_from": "bn",
+   "funding_time_round": "none",
+   "extra": [
+    {
+     "venue": "binance",
+     "kind": "perp",
+     "tables": [
+      "bars"
+     ],
+     "join": "asset",
+     "as": "bn"
+    }
+   ]
+  },
+  "bn_val": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-01",
+   "venue": "binance",
+   "bar": "4h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2024-02-01 00:00",
+   "to": "2026-06-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none"
+  },
+  "bn_hold": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-01",
+   "venue": "binance",
+   "bar": "4h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2025-12-01 00:00",
+   "to": "2026-12-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none"
+  },
+  "hl_hold": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-01",
+   "venue": "hyperliquid",
+   "bar": "4h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2025-12-01 00:00",
+   "to": "2026-12-01 00:00",
+   "factor": "hl:perp:BTC",
+   "flow_from": "bn",
+   "funding_time_round": "none",
+   "extra": [
+    {
+     "venue": "binance",
+     "kind": "perp",
+     "tables": [
+      "bars"
+     ],
+     "join": "asset",
+     "as": "bn"
+    }
+   ]
+  },
+  "bn1m_dev": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02",
+   "venue": "binance",
+   "bar": "1m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2023-12-15 00:00",
+   "to": "2025-01-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn1m_val": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02",
+   "venue": "binance",
+   "bar": "1m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2025-11-01 00:00",
+   "to": "2026-06-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn1m_hold": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02",
+   "venue": "binance",
+   "bar": "1m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2026-08-01 00:00",
+   "to": "2026-12-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn5m_dev": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "5m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2023-12-15 00:00",
+   "to": "2025-01-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn5m_val": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "5m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2025-11-01 00:00",
+   "to": "2026-06-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn5m_hold": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "5m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2026-08-01 00:00",
+   "to": "2026-12-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn15m_dev": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "15m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2023-01-01 00:00",
+   "to": "2025-01-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn15m_val": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "15m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2025-11-01 00:00",
+   "to": "2026-06-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn15m_hold": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "15m",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2026-06-01 00:00",
+   "to": "2026-12-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn1h_dev": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "1h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2023-01-01 00:00",
+   "to": "2025-01-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn1h_val": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "1h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2025-11-01 00:00",
+   "to": "2026-06-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  },
+  "bn1h_hold": {
+   "schema": "data/1",
+   "snapshot": "research-2026-12-02-tf",
+   "venue": "binance",
+   "bar": "1h",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "from": "2026-06-01 00:00",
+   "to": "2026-12-01 00:00",
+   "factor": "binance:perp:BTCUSDT",
+   "precision": "float32",
+   "funding_time_round": "none",
+   "instruments": [
+    "binance:perp:BTCUSDT",
+    "binance:perp:ETHUSDT",
+    "binance:perp:SOLUSDT",
+    "binance:perp:XRPUSDT",
+    "binance:perp:DOGEUSDT",
+    "binance:perp:1000PEPEUSDT",
+    "binance:perp:BNBUSDT",
+    "binance:perp:SUIUSDT",
+    "binance:perp:ZECUSDT",
+    "binance:perp:ADAUSDT",
+    "binance:perp:LINKUSDT",
+    "binance:perp:AVAXUSDT",
+    "binance:perp:LTCUSDT",
+    "binance:perp:WLDUSDT",
+    "binance:perp:BCHUSDT",
+    "binance:perp:1000SHIBUSDT",
+    "binance:perp:NEARUSDT",
+    "binance:perp:ARBUSDT",
+    "binance:perp:APTUSDT",
+    "binance:perp:FILUSDT",
+    "binance:perp:ORDIUSDT",
+    "binance:perp:OPUSDT",
+    "binance:perp:DOTUSDT",
+    "binance:perp:UNIUSDT",
+    "binance:perp:1000BONKUSDT",
+    "binance:perp:AAVEUSDT",
+    "binance:perp:TRBUSDT",
+    "binance:perp:ETCUSDT",
+    "binance:perp:TIAUSDT",
+    "binance:perp:INJUSDT"
+   ]
+  }
+ },
+ "gate": "net > 0 and sharpe >= 1",
+ "robustness": [
+  {
+   "delay_bars": 1
+  },
+  {
+   "cost_multiplier": 2
+  }
+ ],
+ "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3 and top_tenth_share < 1) and robust(delay_bars=1).net > 0 and robust(cost_multiplier=2).net > 0 and dsr >= 0.95",
+ "same_idea_corr": 0.7,
+ "timeframes": {
+  "4h": {
+   "dev": {
+    "data": "bn_dev",
+    "from": "2021-06-01 04:00",
+    "to": "2024-08-01 00:00"
+   },
+   "validation": {
+    "gate": "all(validation, net > 0 and sharpe >= 0.5)",
+    "windows": [
+     {
+      "name": "binance_2024_2026",
+      "data": "bn_val",
+      "from": "2024-08-01 04:00",
+      "to": "2026-06-01 00:00"
+     },
+     {
+      "name": "hyperliquid_2025_2026",
+      "data": "hl",
+      "from": "2025-03-12 08:00",
+      "to": "2026-06-01 00:00"
+     }
+    ]
+   },
+   "holdout": {
+    "windows": [
+     {
+      "name": "binance_holdout",
+      "data": "bn_hold",
+      "from": "2026-06-01 04:00",
+      "to": "2026-12-01 00:00"
+     },
+     {
+      "name": "hyperliquid_holdout",
+      "data": "hl_hold",
+      "from": "2026-06-01 04:00",
+      "to": "2026-12-01 00:00"
+     }
+    ]
+   },
+   "ml": {
+    "refit": {
+     "every": "90d",
+     "from": "2022-06-01 04:00"
+    },
+    "seeds": [
+     0,
+     1
+    ],
+    "subsample_every_bars": 3,
+    "min_train_rows": 2000,
+    "compute": {
+     "vps_workers": 2,
+     "runpod": {
+      "api_key_file": "~/.config/algopipe/runpod.key",
+      "ssh_key": "~/.ssh/algopipe_runpod",
+      "workers": 2
+     }
+    }
+   }
+  },
+  "1h": {
+   "dev": {
+    "data": "bn1h_dev",
+    "from": "2023-01-15 00:00",
+    "to": "2025-01-01 00:00"
+   },
+   "validation": {
+    "gate": "all(validation, net > 0 and sharpe >= 0.5)",
+    "windows": [
+     {
+      "name": "binance_2026h1_1h",
+      "data": "bn1h_val",
+      "from": "2026-01-01 00:00",
+      "to": "2026-06-01 00:00"
+     }
+    ]
+   },
+   "holdout": {
+    "windows": [
+     {
+      "name": "binance_holdout_1h",
+      "data": "bn1h_hold",
+      "from": "2026-08-01 00:00",
+      "to": "2026-12-01 00:00"
+     }
+    ]
+   },
+   "tradable_check": false
+  },
+  "15m": {
+   "dev": {
+    "data": "bn15m_dev",
+    "from": "2023-01-15 00:00",
+    "to": "2025-01-01 00:00"
+   },
+   "validation": {
+    "gate": "all(validation, net > 0 and sharpe >= 0.5)",
+    "windows": [
+     {
+      "name": "binance_2026h1_15m",
+      "data": "bn15m_val",
+      "from": "2026-01-01 00:00",
+      "to": "2026-06-01 00:00"
+     }
+    ]
+   },
+   "holdout": {
+    "windows": [
+     {
+      "name": "binance_holdout_15m",
+      "data": "bn15m_hold",
+      "from": "2026-08-01 00:00",
+      "to": "2026-12-01 00:00"
+     }
+    ]
+   },
+   "tradable_check": false
+  },
+  "5m": {
+   "dev": {
+    "data": "bn5m_dev",
+    "from": "2024-01-01 00:00",
+    "to": "2025-01-01 00:00"
+   },
+   "validation": {
+    "gate": "all(validation, net > 0 and sharpe >= 0.5)",
+    "windows": [
+     {
+      "name": "binance_2026h1_5m",
+      "data": "bn5m_val",
+      "from": "2026-01-01 00:00",
+      "to": "2026-06-01 00:00"
+     }
+    ]
+   },
+   "holdout": {
+    "windows": [
+     {
+      "name": "binance_holdout_5m",
+      "data": "bn5m_hold",
+      "from": "2026-10-01 00:00",
+      "to": "2026-12-01 00:00"
+     }
+    ]
+   },
+   "tradable_check": false
+  },
+  "1m": {
+   "dev": {
+    "data": "bn1m_dev",
+    "from": "2024-01-01 00:00",
+    "to": "2025-01-01 00:00"
+   },
+   "validation": {
+    "gate": "all(validation, net > 0 and sharpe >= 0.5)",
+    "windows": [
+     {
+      "name": "binance_2026h1_1m",
+      "data": "bn1m_val",
+      "from": "2026-01-01 00:00",
+      "to": "2026-06-01 00:00"
+     }
+    ]
+   },
+   "holdout": {
+    "windows": [
+     {
+      "name": "binance_holdout_1m",
+      "data": "bn1m_hold",
+      "from": "2026-10-01 00:00",
+      "to": "2026-12-01 00:00"
+     }
+    ]
+   },
+   "tradable_check": false
+  }
+ },
+ "kb": {
+  "path": "~/algopipe-kb/kb.sqlite",
+  "sources": [
+   {
+    "name": "research",
+    "runs": "~/algopipe-runs"
+   },
+   {
+    "name": "baselines",
+    "runs": "~/algopipe-baselines"
+   }
+  ],
+  "pilots": [
+   "~/algopipe-runs/pilots",
+   "~/algopipe-baselines"
+  ],
+  "read_sources": [
+   "research"
+  ],
+  "digest_chars": 12000,
+  "analyst": true
+ },
+ "council": {
+  "orchestrator": {
+   "id": "anthropic/claude-opus-5.5",
+   "max_tokens": 16000,
+   "reasoning": {
+    "enabled": true,
+    "effort": "medium"
+   },
+   "timeout": 900
+  },
+  "members": [
+   {
+    "role": "explorer",
+    "id": "openai/gpt-6.2-sol",
+    "max_tokens": 32000,
+    "reasoning": {
+     "enabled": true,
+     "effort": "medium"
+    },
+    "timeout": 900
+   },
+   {
+    "role": "refiner",
+    "id": "anthropic/claude-sonnet-5.5",
+    "max_tokens": 32000,
+    "reasoning": {
+     "enabled": true,
+     "effort": "medium"
+    },
+    "timeout": 900
+   },
+   {
+    "role": "contrarian",
+    "id": "qwen/qwen4-max",
+    "max_tokens": 32000,
+    "reasoning": {
+     "enabled": true,
+     "effort": "medium"
+    },
+    "timeout": 900,
+    "blocking": false
+   }
+  ],
+  "repairer": {
+   "id": "anthropic/claude-haiku-5.5",
+   "max_tokens": 16000,
+   "timeout": 300
+  },
+  "lead_rows": 24,
+  "lead_digest_chars": 5000
+ },
+ "brief": "Find strategies on crypto USDT-margined perpetual futures that keep earning after costs on later data. Each strategy picks its timeframe (\"bar\"): 4h, 1h, 15m, 5m or 1m; the TIMEFRAMES section gives each one's periods and coins. 4h strategies trade every Binance coin that passes their universe filters, are developed on June 2021 to July 2024 (bull market, the 2022 crash, the bear market and the recovery), and are validated on Binance and on Hyperliquid, so their universe must exist on Hyperliquid too (for example the 30 to 60 most liquid coins, or a minimum average daily volume of 1 to 5 million dollars). The faster timeframes trade 30 of the most traded Binance coins (all listed throughout 2024-2026) and are developed on 2023-2024 (1h, 15m) or 2024 (5m, 1m). Costs on every timeframe: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding on every position, so a round trip costs about 21 bps: a strategy that turns its book over many times a day must earn that much more; on 1m and 5m hold positions for minutes to hours, not single bars. A strategy whose development net return is positive with a Sharpe ratio of at least 1 is run on its timeframe's validation periods, where it must be positive with a Sharpe of at least 0.5 on each; you see only whether it passed. One that passes validation is judged on the most recent data, which nobody sees: net positive with a Sharpe of at least 1, also with costs doubled and with trades one bar late, after a correction for the number of strategies tried in the whole campaign; no single coin may make more than 30% of the profit, and it must still be profitable without its best stretch of a tenth of the period. Passing that is success. Each idea is validated once per timeframe. The council has {n_max} strategies in all; on 4h a strategy can also be a learned model (LightGBM or ridge) over features and formulas, retrained walk-forward, whose development results start in June 2022. The knowledge base below shows what earlier campaigns tried on each timeframe's development period."
+}

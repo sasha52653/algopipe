@@ -108,6 +108,12 @@ def summarize(out: str, first: int | None = None) -> dict:
                            "successes": [r["n"] for r in val if r.get("success")],
                            "sharpe_mean": {c: _q(vs[c].mean()) for c in vs.columns if c != "dev"},
                            "rank_corr_dev_validation": {c: _q(vs["dev"].corr(vs[c], method="spearman")) for c in vs.columns if c != "dev"} if len(vs) >= 5 else None}
+    bars = sorted({(r.get("strategy") or {}).get("bar") for r in ok} - {None})
+    if len(bars) > 1:                                                         # a campaign over several timeframes
+        s["by_timeframe"] = {b: {"proposals": len(x), "passed_gate": sum(bool(r.get("gate")) for r in x), "validated": sum(bool(r.get("validation")) for r in x),
+                                 "passed_validation": sum(r.get("validation") == "passed" for r in x), "successes": [r["n"] for r in x if r.get("success")],
+                                 "dev_sharpe_median": _q(pd.Series([r["dev"]["sharpe"] for r in x]).median())}
+                             for b in bars for x in [[r for r in ok if r["strategy"].get("bar") == b]]}
     conf = [r for r in ok if r.get("confirm")]
     s["confirmation"] = {"sent": len(conf), "verdicts": dict(Counter(r["confirm"]["verdict"] for r in conf))}
     parts = []
@@ -246,6 +252,11 @@ def markdown(arms: list[dict], overlap_table: dict | None = None) -> str:
                   f"{x['sent']} | {x['held']} | {x.get('critic_score_median')} |" for m, x in a["by_member"].items()]
             if (a.get("cost") or {}).get("by_purpose"):
                 L.append("- cost by purpose: " + ", ".join(f"{k} ${v}" for k, v in a["cost"]["by_purpose"].items()))
+            L.append("")
+        if a.get("by_timeframe"):
+            L += ["| timeframe | valid proposals | median dev Sharpe | passed the gate | validated | passed validation | successes |", "|---|---|---|---|---|---|---|"]
+            L += [f"| {b} | {x['proposals']} | {x['dev_sharpe_median']} | {x['passed_gate']} | {x['validated']} | {x['passed_validation']} | {x['successes'] or ''} |"
+                  for b, x in a["by_timeframe"].items()]
             L.append("")
         sp = (a.get("dev") or {}).get("second_part")
         if sp:

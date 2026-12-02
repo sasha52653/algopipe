@@ -29,10 +29,11 @@ def _cfg(a):
 
 def _proposer(cfg, a):
     from . import proposers as PR
+    from .loop import system_for
     if a.proposer == "random":
         return PR.RandomProposer(a.seed)
     p = PR.LLMProposer(cfg["model"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), cfg["budget"]["proposals"])
-    p.system = PR.system_prompt(cfg.get("ml"), cfg["data"][cfg["dev"]["data"]]["bar"])
+    p.system = system_for(cfg)
     return p
 
 
@@ -74,9 +75,10 @@ def main(argv=None):
     cfg = _cfg(a)
     if a.cmd == "prompt":
         from . import proposers as PR
+        from .loop import system_for
         p = PR.LLMProposer.__new__(PR.LLMProposer)
         p.brief = cfg["brief"].format(n_max=cfg["budget"]["proposals"]); p.n_max = cfg["budget"]["proposals"]
-        p.system = PR.system_prompt(cfg.get("ml"), cfg["data"][cfg["dev"]["data"]]["bar"])
+        p.system = system_for(cfg)
         print(p.system, "\n\n=====\n\n", p.user_prompt([]))
         return 0
     from .loop import Pilot

@@ -1,0 +1,69 @@
+"""One campaign, several timeframes: each strategy picks its bar and is judged on that bar's periods."""
+import copy, os, sys
+import numpy as np, pandas as pd
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "golden"))
+import make_golden as MG
+from bt.data.store import Store
+from bt.data import snapshot as snap
+from pilot import loop as LP, proposers as PR
+from test_pilot import cfg, strat, A  # noqa: F401
+
+H = 3600 * 10**9
+
+
+def hourly(root: str) -> dict:
+    """1h bars made from the golden 4h bars (each 4h bar split into four flat hours), in a snapshot of their own."""
+    st = Store(root); man = snap.load(st, MG.DATA["snapshot"])
+    b = st.read([snap.frozen(st, man, r) for r in snap.select(man, "hyperliquid_api", "bars", "4h")], absolute=True)
+    parts = []
+    for k in range(4):
+        x = b.copy(); x["time"] = b["time"] - k * H; x["avail_time"] = x["time"]
+        for c in ("volume", "quote_volume", "taker_buy_volume", "trades"):
+            x[c] = b[c] / 4
+        x["open"] = x["close"] if k else b["open"]; x["high"] = np.maximum(x["open"], x["close"]); x["low"] = np.minimum(x["open"], x["close"])
+        parts.append(x)
+    st.write("hyperliquid_api", "bars", "1h", pd.concat(parts, ignore_index=True))
+    snap.create(st, "golden-1h", "test: 1h bars")
+    return dict(MG.DATA, bar="1h", snapshot="golden-1h")
+
+
+def two_timeframes(c: dict) -> dict:
+    d1 = hourly(c["store"])
+    c = copy.deepcopy(c)
+    c["data"].update(g1=dict(d1, to="2026-05-05 00:00"), gh1=d1)
+    one = {k: c.pop(k) for k in ("dev", "validation", "holdout")}
+    c["timeframes"] = {"4h": one,
+                       "1h": {"dev": {"data": "g1", "from": "2026-03-12 00:00", "to": "2026-04-15 00:00"},
+                              "validation": {"gate": "all(validation, net > -1000)", "windows": [{"name": "v1h", "data": "g1", "from": "2026-04-15 00:00", "to": "2026-05-05 00:00"}]},
+                              "holdout": {"windows": [{"name": "h1h", "data": "gh1", "from": "2026-05-10 00:00", "to": "2026-05-30 00:00"}]}}}
+    return c
+
+
+def test_each_strategy_is_judged_on_its_own_timeframe(cfg):
+    c = dict(two_timeframes(cfg), budget={"proposals": 3, "usd": 1.0})
+    a1 = dict(copy.deepcopy(A), name="A hourly", bar="1h"); a1["portfolio"]["hold_bars"] = 12
+    pl = LP.Pilot(c, PR.ScriptedProposer([A, a1, dict(A, name="A 15m", bar="15m")]), log=lambda m: None)
+    pl.run()
+    r4, r1, bad = pl.rows
+    assert set(r4["holdout"]["windows"]) - {"dev"} == {"h1"} and set(r1["holdout"]["windows"]) - {"dev"} == {"h1h"}
+    assert r1["validation_metrics"].keys() == {"v1h"} and r4["validation_metrics"].keys() == {"v1"}
+    assert "nearest" not in r1 and not r1["same_idea"]                    # daily returns are compared within a timeframe
+    assert bad["status"] == "invalid" and "bar must be 4h or 1h" in bad["error"]
+    assert pl.T["1h"]["scheme"]["split"]["confirm"][0]["name"] == "h1h"
+    from pilot import report as RP
+    a = RP.summarize(c["out"])
+    assert a["by_timeframe"]["1h"]["proposals"] == 1 and "| 1h | 1 |" in RP.markdown([a])
+
+
+def test_timeframe_windows_must_read_their_bar_and_the_prompt_lists_them(cfg):
+    c = two_timeframes(cfg)
+    lines = LP.timeframe_lines(c)
+    assert list(lines) == ["4h", "1h"] and "2026-03-12 to 2026-04-15" in lines["1h"]
+    s = LP.system_for(c)
+    assert "TIMEFRAMES" in s and '"bar": "4h|1h"' in s and "24 bars at 1h" in s
+    bad = copy.deepcopy(c); bad["timeframes"]["1h"]["dev"]["data"] = "g"
+    try:
+        LP.tf_configs(bad); assert False
+    except ValueError as e:
+        assert "whose bar is 4h" in str(e)
+    assert "TIMEFRAMES" not in LP.system_for(cfg)                       # one timeframe: the prompt as before

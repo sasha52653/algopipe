@@ -21,7 +21,7 @@ strategy is the same idea when it has the same formula and structure with other 
 daily returns closely track an earlier strategy's (the closest earlier strategy is shown for each). Results that
 come mostly from one coin or one short stretch of time do not count.
 
-{reference}
+{timeframes}{reference}
 
 EXAMPLES (formats only, not recommendations):
 {examples}
@@ -41,7 +41,7 @@ def _book(s: dict) -> str:
         b = str(pf.get("type"))
     uni = ",".join(f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in u.items() if k not in ("venue", "kind"))
     risk = ",".join(r.get("rule", "?") for r in (s or {}).get("risk") or [])
-    return f"{b} hold {pf.get('hold_bars', 1)} | universe {uni}" + (f" | risk {risk}" if risk else "")
+    return f"{s.get('bar', '?')} bars | {b} hold {pf.get('hold_bars', 1)} | universe {uni}" + (f" | risk {risk}" if risk else "")
 
 
 def history_table(rows: list[dict], limit: int = 60) -> str:
@@ -95,13 +95,28 @@ def _json(text: str) -> dict:
     return max(found, key=lambda x: x[0])[1]
 
 
-def system_prompt(ml: dict | None = None, bar: str = "4h") -> str:
-    """The proposers' instructions for strategies on `bar` (the language reference and examples name that bar)."""
-    ex = [dict(e, bar=bar) for e in catalog.EXAMPLES]
-    ref = catalog.reference(ml)
-    if bar != "4h":
-        ref = ref.replace('"bar": "4h"', f'"bar": "{bar}"').replace("windows `bars` are 4h bars", f"windows `bars` are {bar} bars")
-    return SYSTEM.format(reference=ref, examples="\n".join(json.dumps(e) for e in ex))
+def system_prompt(ml: dict | None = None, bar: str = "4h", timeframes: dict | None = None) -> str:
+    """The proposers' instructions for strategies on `bar` (the language reference and examples name that bar), or, with
+    timeframes {bar: description} of more than one bar, for strategies that each pick their bar."""
+    ref = catalog.reference(ml); tf = ""
+    if timeframes and len(timeframes) > 1:
+        from bt.util import BAR_NS
+        bars = list(timeframes); day = 86400 * 10**9
+        ref = (ref.replace('"bar": "4h"', '"bar": "' + "|".join(bars) + '"')
+               .replace("windows in bars; 6 bars = 1 day", "windows in bars of the strategy's timeframe; 1 day = "
+                        + ", ".join(f"{day // BAR_NS[b]} bars at {b}" for b in bars))
+               .replace("windows `bars` are 4h bars", "windows `bars` are bars of the strategy's timeframe"))
+        ref = re.sub(r"windows up to (\d+) days \(\d+ bars\)", r"windows up to \1 days", ref)
+        tf = ("TIMEFRAMES (each strategy picks one with \"bar\"; lookbacks and hold_bars count bars of that timeframe, so the same "
+              "idea needs different numbers on different bars; costs are the same per trade, so a faster timeframe must earn more "
+              "per bar to cover the turnover; the same-idea rule and the knowledge base compare strategies within a timeframe):\n"
+              + "\n".join(f"- {b}: {d}" for b, d in timeframes.items()) + "\n\n")
+        ex = list(catalog.EXAMPLES)
+    else:
+        ex = [dict(e, bar=bar) for e in catalog.EXAMPLES]
+        if bar != "4h":
+            ref = ref.replace('"bar": "4h"', f'"bar": "{bar}"').replace("windows `bars` are 4h bars", f"windows `bars` are {bar} bars")
+    return SYSTEM.format(timeframes=tf, reference=ref, examples="\n".join(json.dumps(e) for e in ex))
 
 
 class LLMProposer:

@@ -213,11 +213,14 @@ def test_shipped_configs_load():
     files = sorted(glob.glob(os.path.join(root, "*.json")))
     assert files
     for f in files:
-        c = LP.load_config(f)
-        assert c["holdout"]["windows"] and c["validation"]["windows"] and "{n_max}" in c["brief"]
-        assert c["bt_fingerprint"] == LP.bt_fingerprint(), f"{f} pins bt {c['bt_fingerprint']}, the code is {LP.bt_fingerprint()}: bt changed (a new version needs a new pin)"
-        LP.scheme(c)
-        if c.get("ml"):
-            assert LP.ml_refit(c)["from"] == c["ml"]["refit"]["from"]
-            assert LP.scheme_ml(c)["split"]["dev"]["from"] == c["ml"]["refit"]["from"]
-            assert "Model signal" in CT.reference(c["ml"])
+        c0 = LP.load_config(f)
+        assert "{n_max}" in c0["brief"]
+        assert c0["bt_fingerprint"] == LP.bt_fingerprint(), f"{f} pins bt {c0['bt_fingerprint']}, the code is {LP.bt_fingerprint()}: bt changed (a new version needs a new pin)"
+        LP.system_for(c0)
+        for c in LP.tf_configs(c0).values():
+            assert c["holdout"]["windows"] and c["validation"]["windows"]
+            LP.scheme(c)
+            if c.get("ml"):
+                assert LP.ml_refit(c)["from"] == c["ml"]["refit"]["from"]
+                assert LP.scheme_ml(c)["split"]["dev"]["from"] == c["ml"]["refit"]["from"]
+                assert "Model signal" in CT.reference(c["ml"])

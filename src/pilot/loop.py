@@ -10,6 +10,11 @@
      the deflated Sharpe at the campaign's number of trials. Passing it is success. Its result is never shown.
   4. every model call and every proposal is logged (calls.jsonl, proposals.jsonl) and a run can be resumed
 
+Timeframes: a config's "timeframes" block ({bar: {dev, validation, holdout, and optionally ml, gate, pass, robustness,
+tradable_check}}) lets each strategy pick its bar; every stage then uses that bar's periods (tf_configs: one sub-config
+per bar). Daily returns are compared, and the knowledge base is read, within a bar; trials count across the campaign.
+A config without the block has one timeframe, the development data's bar.
+
 The backtester (src/bt) is frozen for the search: a config's bt_fingerprint must equal the code's, checked when the
 campaign starts and before every proposal.
 """
@@ -39,6 +44,49 @@ def load_config(path_or_dict) -> dict:
     for k in ("store", "runs", "out"):
         cfg[k] = os.path.abspath(os.path.expanduser(cfg[k]))
     return cfg
+
+
+TF_KEYS = ("dev", "validation", "holdout", "ml", "gate", "pass", "robustness", "tradable_check")
+HEAVY_BARS = ("1m",)                                   # panels too large to keep several of in memory
+
+
+def tf_configs(cfg: dict) -> dict:
+    """{bar: the config as one timeframe sees it}, in the config's order (the first is the default)."""
+    if "timeframes" not in cfg:
+        return {cfg["data"][cfg["dev"]["data"]]["bar"]: cfg}
+    base = {k: v for k, v in cfg.items() if k != "timeframes" and k not in ("dev", "validation", "holdout", "ml")}
+    out = {}
+    for bar, t in cfg["timeframes"].items():
+        bad = set(t) - set(TF_KEYS)
+        if bad:
+            raise ValueError(f"timeframe {bar}: unknown keys {sorted(bad)}")
+        sub = {**base, **copy.deepcopy(t), "name": f"{cfg['name']} {bar}"}
+        for w in [sub["dev"]] + sub["validation"]["windows"] + sub["holdout"]["windows"]:
+            if cfg["data"][w["data"]]["bar"] != bar:
+                raise ValueError(f"timeframe {bar}: window {w.get('name', 'dev')} reads {w['data']}, whose bar is {cfg['data'][w['data']]['bar']}")
+        out[bar] = sub
+    return out
+
+
+def timeframe_lines(cfg: dict) -> dict:
+    """{bar: one line on its periods and coins}, for the proposers' instructions."""
+    out = {}
+    for bar, sub in tf_configs(cfg).items():
+        d = sub["dev"]; dd = cfg["data"][d["data"]]
+        coins = f"{len(dd['instruments'])} coins" if dd.get("instruments") else "every listed coin that passes the universe filters"
+        val = "; ".join(f"{cfg['data'][w['data']]['venue']} {w['from'][:10]} to {w['to'][:10]}" for w in sub["validation"]["windows"])
+        hold = "; ".join(f"{cfg['data'][w['data']]['venue']} {w['from'][:10]} to {w['to'][:10]}" for w in sub["holdout"]["windows"])
+        out[bar] = (f"development {dd['venue']} {d['from'][:10]} to {d['to'][:10]} ({coins}); validation {val}; holdout {hold}"
+                    + ("; learned models available" if sub.get("ml") and len(tf_configs(cfg)) > 1 else ""))
+    return out
+
+
+def system_for(cfg: dict) -> str:
+    """The proposers' instructions for this config (its timeframes and model menu)."""
+    from . import proposers as PR
+    tfs = tf_configs(cfg)
+    ml = next((t.get("ml") for t in tfs.values() if t.get("ml")), None)
+    return PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg))
 
 
 def bt_fingerprint() -> str:
@@ -160,15 +208,19 @@ class Pilot:
         self.store = Store(cfg["store"]); self.runs = cfg["runs"]; self.out = cfg["out"]
         os.makedirs(self.out, exist_ok=True)
         self.ex = EX.load(cfg["execution"]); self.datas = cfg["data"]
-        self.dk = cfg["dev"]["data"]; self.scheme = scheme(cfg)
-        self.ml = cfg.get("ml"); self.refit = ml_refit(cfg); self.scheme_ml = scheme_ml(cfg)
+        self.T = {}
+        for bar, sub in tf_configs(cfg).items():                              # each timeframe's periods, scheme and gates
+            self.T[bar] = {"cfg": sub, "dk": sub["dev"]["data"], "scheme": scheme(sub), "scheme_ml": scheme_ml(sub), "ml": sub.get("ml"),
+                           "refit": ml_refit(sub), "gate": rules.parse(sub["gate"]), "vgate": rules.parse(sub["validation"]["gate"]),
+                           "signals": SIGNALS + (("model",) if sub.get("ml") else ()), "prior": (pd.DataFrame(), pd.DataFrame())}
+            rules.parse(sub["pass"])
+        self.bars = list(self.T)
+        self.ml = next((t["ml"] for t in self.T.values() if t["ml"]), None)   # the model menu (the timeframe that has one)
         self.jobs = None
         if self.ml and self.ml.get("compute"):                                # training jobs on the VPS and RunPod
             from .jobs import Runner
             self.jobs = Runner.from_config(self.store, self.datas, self.ml["compute"], lambda m: self.log(m))
-        self.signals = SIGNALS + (("model",) if self.ml else ())
-        self.gate = rules.parse(cfg["gate"]); rules.parse(cfg["pass"])
-        self.vgate = rules.parse(cfg["validation"]["gate"])                       # shown to the proposers only as passed / not passed
+        self.use(self.bars[0])
         self.n_max = int(cfg["budget"]["proposals"]); self.usd_max = float(cfg["budget"]["usd"])
         self.campaign = cfg["campaign"]
         self.sess = Session(self.store, self.datas, lambda m: self.log("  " + m))
@@ -182,8 +234,16 @@ class Pilot:
         self.p_daily = os.path.join(self.out, "dev_daily.parquet")
         self.daily = pd.read_parquet(self.p_daily) if os.path.exists(self.p_daily) else pd.DataFrame()
         self.daily = self.daily[[c for c in self.daily.columns if int(c) <= len(self.rows)]]   # a round stopped before its rows were saved
-        self.prior_daily, self.prior_meta = pd.DataFrame(), pd.DataFrame()   # earlier campaigns' strategies on the same window (knowledge base)
+        self.bar_of = {r["n"]: (r.get("strategy") or {}).get("bar") for r in self.rows if r.get("status") == "ok"}
         self.kb = self.view = None
+
+    def use(self, bar: str):
+        """Work on one timeframe: its periods (self.tcfg), development data, scheme, gates and the knowledge base's
+        strategies on its development window."""
+        t = self.T[bar]; self.bar, self.tcfg = bar, t["cfg"]
+        self.dk, self.scheme, self.scheme_ml, self.refit = t["dk"], t["scheme"], t["scheme_ml"], t["refit"]
+        self.gate, self.vgate, self.signals = t["gate"], t["vgate"], t["signals"]
+        self.prior_daily, self.prior_meta = t["prior"]
 
     def related(self, d: pd.Series) -> dict:
         """Earlier strategies by correlation of development daily returns with d (at least 30 common days): this
@@ -192,7 +252,8 @@ class Pilot:
             return {}
         out = {}
         with np.errstate(invalid="ignore", divide="ignore"):              # a flat earlier strategy has no correlation
-            for key, D in ((int, self.daily), (lambda c: "c:" + c, self.prior_daily)):
+            mine = self.daily[[c for c in self.daily.columns if self.bar_of.get(int(c), self.bar) == self.bar]] if len(self.daily.columns) else self.daily
+            for key, D in ((int, mine), (lambda c: "c:" + c, self.prior_daily)):
                 for k in D.columns:
                     v = d.corr(D[k], min_periods=30)
                     if np.isfinite(v):
@@ -214,35 +275,42 @@ class Pilot:
         from kb import KB, View, windows_for
         k = self.cfg["kb"]; self.kb = KB(k["path"])
         r = self.kb.sync(k.get("sources", []), k.get("pilots", []))
-        vis, judge = windows_for(self.cfg)
-        view = self.view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign],
-                                bar=self.datas[self.dk]["bar"])
+        digests, cur = [], self.bar
+        for bar in self.bars:
+            self.use(bar)
+            vis, judge = windows_for(self.tcfg)
+            view = self.view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign], bar=bar)
+            dg = view.digest(int(k.get("digest_chars", 12000)) // len(self.bars), self.idea_corr)
+            digests.append(dg if len(self.bars) == 1 else f"--- {bar} strategies ---\n{dg}")
+            dw = dev_window(self.tcfg)
+            dev = [{"venue": v, "from": dw["from"], "to": dw["to"]} for v in api.venues(self.datas[self.dk])]
+            more = []
+            if self.refit is not None:                                        # model strategies' development starts at the first refit
+                pm = dev_window(self.tcfg, model=True)
+                more.append([{"venue": v, "from": pm["from"], "to": pm["to"]} for v in api.venues(self.datas[self.dk])])
+            self.T[bar]["prior"] = view.prior(dev, *more)
+            self.log(f"knowledge base {bar}: {len(self.T[bar]['prior'][1])} earlier strategies on the development window")
+        self.use(cur)
         if hasattr(self.proposer, "knowledge"):
-            self.proposer.knowledge = view.digest(int(k.get("digest_chars", 12000)), self.idea_corr)
-        dw = dev_window(self.cfg)
-        dev = [{"venue": v, "from": dw["from"], "to": dw["to"]} for v in api.venues(self.datas[self.dk])]
-        more = []
-        if self.refit is not None:                                            # model strategies' development starts at the first refit
-            pm = dev_window(self.cfg, model=True)
-            more.append([{"venue": v, "from": pm["from"], "to": pm["to"]} for v in api.venues(self.datas[self.dk])])
-        self.prior_daily, self.prior_meta = view.prior(dev, *more)
-        self.log(f"knowledge base: {json.dumps(r)}; {len(self.prior_meta)} earlier strategies on the development window")
+            self.proposer.knowledge = "\n\n".join(digests)
+        self.log(f"knowledge base: {json.dumps(r)}")
 
     # ---- one proposal
     def check(self, s):
         """None when the strategy is usable (and then its recorded development run is in self.last), else the reason,
         which the proposer gets back for one repair."""
         self.last = None
-        if self.cfg.get("memory") == "lean" and self.sess.ctx:           # 1m: cached features of earlier strategies are not kept
-            self.sess.ctx.clear(); gc.collect()
         if not isinstance(s, dict):
             return "the strategy must be a JSON object"
         try:
             s = ST.load(copy.deepcopy(s))
         except Exception as e:                                                # noqa: BLE001
             return f"the strategy file is invalid: {str(e)[:600]}"
-        if s["bar"] != self.datas[self.dk]["bar"]:
-            return f"bar must be {self.datas[self.dk]['bar']}"
+        if s["bar"] not in self.T:
+            return f"bar must be {' or '.join(self.bars)}"
+        self.use(s["bar"]); self.keep_panels(set())
+        if s["signal"]["type"] == "model" and not self.T[s["bar"]]["ml"] and any(t["ml"] for t in self.T.values()):
+            return f"model signals are available on {' and '.join(b for b, t in self.T.items() if t['ml'])} bars only"
         if s["signal"]["type"] not in self.signals:
             return f"signal type must be one of {', '.join(self.signals)}"
         if s["portfolio"]["type"] not in PORTFOLIOS:
@@ -271,7 +339,7 @@ class Pilot:
                 except Exception as e:                                        # noqa: BLE001
                     return f"the model could not be trained: {type(e).__name__}: {str(e)[:600]}"
                 kw.update(signal=sig, signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
-            w = dev_window(self.cfg, model)
+            w = dev_window(self.tcfg, model)
             out = api.run(s, self.datas[self.dk], self.ex, self.store, w["from"], w["to"], **kw)   # a recorded run: one trial (one config)
         except GovernanceError:
             raise
@@ -287,12 +355,12 @@ class Pilot:
         filters there (dollar volume, history, activity), never a return, and tells the author only "fewer than half"
         and the count on the last day before the window. None when it can trade; config tradable_check false turns the
         check off. In council-1 and council-ml-1, 25 of 130 strategies made exactly nothing on Hyperliquid."""
-        if not self.cfg.get("tradable_check", True):
+        if not self.tcfg.get("tradable_check", True):
             return None
         from bt.strategy.build import universe_mask
         pf = s["portfolio"]; day = 86400 * 10**9
         need = max(int(pf.get("min_names", 15)), int(pf.get("n_long", 5)) + int(pf.get("n_short", 5))) if pf["type"] == "top_bottom" else 1
-        for w in self.cfg["validation"]["windows"]:
+        for w in self.tcfg["validation"]["windows"]:
             if w["data"] == self.dk:
                 continue
             pn = self.sess.panel(w["data"]).main_view(); t1, t2 = to_ns(w["from"]), to_ns(w["to"])   # joined partner columns are never in the universe
@@ -360,7 +428,7 @@ class Pilot:
         s = copy.deepcopy(s); ms = s["signal"]["model_spec"]; ml = self.ml
         uni = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
         s["signal"]["model_spec"] = {"type": ms.get("type", "lightgbm"), "params": ms.get("params") or {}, "features": {"columns": ms["features"]["columns"]},
-                                     "label": ms["label"], "train": [{"data": self.dk, "universe": uni, "rows_to": self.cfg["dev"]["to"], "labels_to": self.cfg["dev"]["to"]}],
+                                     "label": ms["label"], "train": [{"data": self.dk, "universe": uni, "rows_to": self.tcfg["dev"]["to"], "labels_to": self.tcfg["dev"]["to"]}],
                                      "seeds": list(ml.get("seeds", [0, 1])), "subsample_every_bars": ml.get("subsample_every_bars"),
                                      "min_train_rows": int(ml.get("min_train_rows", 2000))}
         return ST.load(s)
@@ -387,6 +455,7 @@ class Pilot:
             row.update(status="invalid", error=p["error"], strategy=p.get("strategy"), eligible=False)
         else:
             s, out = p["checked"] if p.get("checked") else self.last
+            self.use(s["bar"]); self.bar_of[n] = s["bar"]
             fam, cid = R.family_id(s), R.config_id(s, self.ex)
             mb = out["ledger"].bars[out["ledger"].bars["phase"] == "measure"]
             pick = lambda m: {k: (round(m[k], 4) if isinstance(m.get(k), float) else m.get(k)) for k in DEV_KEYS}
@@ -423,7 +492,8 @@ class Pilot:
     def validate_row(self, row: dict) -> dict:
         """Validation: recorded runs on the validation windows and the validation gate over them. The proposers see only
         row["validation"] ("passed" / "not passed"); the metrics stay in the row for the report."""
-        s = row["strategy"]; ws = self.cfg["validation"]["windows"]
+        self.use(row["strategy"]["bar"])
+        s = row["strategy"]; ws = self.tcfg["validation"]["windows"]
         self.validated.add(row["family"]); self.validated_n.add(row["n"])
         self.keep_panels({w["data"] for w in ws})
         try:
@@ -454,27 +524,30 @@ class Pilot:
     def keep_panels(self, need: set):
         """Drop the session's panels (and their feature caches) that the next stage does not read: the development panel
         and `need` stay. A 1-minute development, validation and holdout panel together do not fit in memory."""
-        keep = {self.dk} | set(need)
-        for k in [k for k in self.sess.panels if k not in keep]:
+        keep = {self.dk} | set(need); heavy = lambda k: self.datas[k]["bar"] in HEAVY_BARS
+        drop = [k for k in self.sess.panels if k not in keep and (heavy(k) or self.tcfg.get("memory") == "lean")]
+        for k in drop:
             del self.sess.panels[k]
-        for ck in [ck for ck in self.sess.ctx if ck[0] not in keep or self.cfg.get("memory") == "lean"]:
+        for ck in [ck for ck in self.sess.ctx if ck[0] in drop or heavy(ck[0])]:   # features of a 1-minute panel are never kept
             del self.sess.ctx[ck]
-        gc.collect()
+        if drop:
+            gc.collect()
 
     def holdout(self, row: dict) -> dict:
         """The holdout judgement of a strategy that passed validation: a frozen validation with the pass rule on the
         holdout windows. The pilot records a single-use vault release for each reservation the judgement touches (the
         governance record of why the holdout was opened); success = verdict pass. Never shown to the proposers."""
         from bt.validation import model_data_windows
-        self.keep_panels({w["data"] for w in self.cfg["holdout"]["windows"]})
+        self.use(row["strategy"]["bar"])
+        self.keep_panels({w["data"] for w in self.tcfg["holdout"]["windows"]})
         try:
             model = row["strategy"]["signal"]["type"] == "model"
             sch = self.scheme_ml if model else self.scheme
             if model and getattr(self, "jobs", None) is not None:
-                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.cfg["dev"]] + self.cfg["holdout"]["windows"]])
+                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.tcfg["dev"]] + self.tcfg["holdout"]["windows"]])
             hw = [{"venue": v, "t0": to_ns(w["from"]), "t1": to_ns(w["to"]) if w.get("to") else None}
-                  for w in self.cfg["holdout"]["windows"] for v in api.venues(self.datas[w["data"]])]
-            hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in self.cfg["holdout"]["windows"]] + [self.dk])
+                  for w in self.tcfg["holdout"]["windows"] for v in api.venues(self.datas[w["data"]])]
+            hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in self.tcfg["holdout"]["windows"]] + [self.dk])
             vault = GV.Vault(self.runs)
             for r in vault.touches(hw):
                 vault.release(r["id"], f"{self.campaign} #{row['n']} passed development and validation: holdout judgement")
@@ -507,6 +580,14 @@ class Pilot:
                  + (f" -> holdout {row['holdout']['verdict']}" if row.get("holdout") else "") + f" | ${self.spent:.2f} spent")
         return row
 
+    def check_holdouts(self) -> list:
+        return [r for t in self.T.values() for r in check_holdout(t["cfg"])]
+
+    def write_config(self, proposer):
+        with open(os.path.join(self.out, "config.json"), "w") as f:
+            json.dump({**self.cfg, "schemes": {b: t["scheme"] for b, t in self.T.items()}, "proposer": proposer, "bt_fingerprint_run": self.bt},
+                      f, indent=1, default=str)
+
     def frozen(self):
         """Refuses to go on when the backtester's code changed since the campaign started."""
         if bt_fingerprint() != self.bt:
@@ -522,11 +603,10 @@ class Pilot:
         return self.save(row, t)
 
     def run(self, max_invalid_in_a_row: int = 5) -> dict:
-        check_holdout(self.cfg)
+        self.check_holdouts()
         if self.cfg.get("kb"):
             self.knowledge()
-        with open(os.path.join(self.out, "config.json"), "w") as f:
-            json.dump({**self.cfg, "scheme": self.scheme, "proposer": getattr(self.proposer, "kind", None), "bt_fingerprint_run": self.bt}, f, indent=1, default=str)
+        self.write_config(getattr(self.proposer, "kind", None))
         stop = None
         try:
             while stop is None:
@@ -550,6 +630,13 @@ class Pilot:
 
     # ---- earlier knowledge on this config's development window
     def backfill(self) -> dict:
+        """backfill_tf for every timeframe."""
+        out = {}
+        for bar in self.bars:
+            self.use(bar); out[bar] = self.backfill_tf()
+        return out if len(out) > 1 else out[self.bars[0]]
+
+    def backfill_tf(self) -> dict:
         """Earlier strategies that were run only on parts of this config's development window (council-2 and -3 split it
         in two) are run on the whole window: a recorded run under their own campaign, with the data and execution they
         were run with (the same configuration: no new trial), so the knowledge base digest and the same-idea rule see
@@ -560,7 +647,7 @@ class Pilot:
         k = self.cfg["kb"]; kb = KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
         srcs = k.get("read_sources", ["research"])
         res = kb.q(f"SELECT * FROM results WHERE kind='run' AND is_test=0 AND source IN ({','.join('?' * len(srcs))}) ORDER BY id", srcs)
-        venues = api.venues(self.datas[self.dk]); d = self.cfg["dev"]; t0, t1 = to_ns(d["from"]), to_ns(d["to"]); day = 86400 * 10**9
+        venues = api.venues(self.datas[self.dk]); d = self.tcfg["dev"]; t0, t1 = to_ns(d["from"]), to_ns(d["to"]); day = 86400 * 10**9
         same_v = lambda vs: sorted(str(vs).split(",")) == sorted(venues)
         inside = [same_v(vs) and a >= t0 - day and b <= t1 + day for vs, a, b in zip(res["venues"], res["t0"], res["t1"])]
         starts = [t0] + ([to_ns(self.refit["from"])] if self.refit else [])        # model strategies start at the first refit
@@ -616,15 +703,20 @@ class Pilot:
         model = k.get("analyst_model") or self.cfg.get("model")
         if not model:
             return None
-        try:
-            kb = self.kb or KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
-            vis, judge = windows_for(self.cfg)
-            r = analyze(View(kb, vis, judge, sources=k.get("read_sources", ["research"]), bar=self.datas[self.dk]["bar"]), dict(model, key_file=model.get("key_file") or (self.cfg.get("model") or {}).get("key_file")),
-                        self.campaign)
-            with open(self.p_calls, "a") as f:
-                f.write(json.dumps({"n": None, "attempt": 0, "role": "analyst", "purpose": "analyst", "cost": r.get("cost")}, default=str) + "\n")
-            self.log(f"analyst: notes {r.get('insight')} written (${(r.get('cost') or 0):.2f})")
-            return r
-        except Exception as e:                                                # noqa: BLE001  (the campaign's results stand without notes)
-            self.log(f"analyst failed: {type(e).__name__}: {str(e)[:300]}")
-            return None
+        out = None
+        tried = {self.bar_of.get(r["n"]) for r in self.rows if r.get("status") == "ok"}
+        for bar in [b for b in self.bars if b in tried or len(self.bars) == 1]:   # one note per timeframe this campaign tried
+            self.use(bar)
+            try:
+                kb = self.kb or KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
+                vis, judge = windows_for(self.tcfg)
+                r = analyze(View(kb, vis, judge, sources=k.get("read_sources", ["research"]), bar=bar), dict(model, key_file=model.get("key_file") or (self.cfg.get("model") or {}).get("key_file")),
+                            self.campaign)
+                with open(self.p_calls, "a") as f:
+                    f.write(json.dumps({"n": None, "attempt": 0, "role": "analyst", "purpose": "analyst" if len(self.bars) == 1 else f"analyst {bar}", "cost": r.get("cost")}, default=str) + "\n")
+                self.spent += float(r.get("cost") or 0.0)
+                self.log(f"analyst {bar}: notes {r.get('insight')} written (${(r.get('cost') or 0):.2f})")
+                out = r
+            except Exception as e:                                            # noqa: BLE001  (the campaign's results stand without notes)
+                self.log(f"analyst {bar} failed: {type(e).__name__}: {str(e)[:300]}")
+        return out

@@ -127,13 +127,22 @@ PYTHONPATH=src python3 -m pilot run      --config pilots/council_4.json --propos
    0.95 at the campaign's number of trials. The holdout is reserved in the vault; the pilot records a single-use
    release for each judgement, noting the strategy that passed validation. Passing is success, logged as SUCCESS.
 
-Periods per timeframe (a 1-minute strategy's holdout is shorter and later than a 4-hour one's, inside the same vault
-reservation; the knowledge base hides any result that falls in a reader's validation or holdout windows):
+Timeframes. One campaign can offer several (`timeframes` in the config, `pilots/council_tf_1.json`): each strategy
+picks its bar, and every stage uses that bar's periods. Daily returns (the same-idea rule) and the knowledge base are
+compared within a timeframe; the deflated Sharpe counts the trials of the whole campaign. 5m, 15m and 1h bars are built
+from the 1-minute archive (`bt data derive`, source `binance_from_1m`: the minutes closing in each bar; built 4h bars
+equal Binance's native 4h bars on every field but 3 opens of ~58,000). 4h uses the native bars, which start in 2021.
+A holdout is shorter and later on faster bars, inside the same vault reservation; the knowledge base hides any result
+that falls in a reader's validation or holdout windows.
 
 | | development | validation | holdout |
 |---|---|---|---|
-| 4h (`council_4.json`) | Binance Jun 2021 - Jul 2024 | Binance Aug 2024 - May 2026, Hyperliquid Mar 2025 - May 2026 | both, Jun - Nov 2026 |
-| 1m (`council_1m_1.json`) | Binance 2024 (30 coins listed throughout; 2 years × 50 coins needs ~20 GB, more than the VPS) | Binance Jan - May 2026 | Binance, Oct - Nov 2026 |
+| 4h | Binance Jun 2021 - Jul 2024, every coin passing the universe filters | Binance Aug 2024 - May 2026, Hyperliquid Mar 2025 - May 2026 | both, Jun - Nov 2026 |
+| 1h, 15m | Binance Jan 2023 - Dec 2024, 30 coins listed throughout 2024-2026 | Binance Jan - May 2026 | Binance Aug - Nov 2026 |
+| 5m, 1m | Binance 2024, the same 30 coins (2 years of 1m on 50 coins needs ~20 GB, more than the VPS) | Binance Jan - May 2026 | Binance Oct - Nov 2026 |
+
+Memory: 1-minute panels are the only large ones; the pilot keeps at most the development panel of the current
+timeframe and the windows a stage reads among them, and never keeps their features between strategies.
 
 - The backtester is frozen during a search: a config pins `bt_fingerprint` (a hash of every file in `src/bt`); the
   loop refuses to start when the code differs and stops when it changes during the campaign. Changing bt is a new

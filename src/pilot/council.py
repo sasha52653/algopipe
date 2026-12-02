@@ -15,7 +15,7 @@ from __future__ import annotations
 import concurrent.futures as cf, json, os, time
 from . import proposers as PR
 from .llm import Client
-from .loop import Pilot, check_holdout, visible
+from .loop import Pilot, visible, system_for
 
 ROLE = {
     "explorer": "YOUR ROLE: explorer. Propose a strategy built on an idea that neither the knowledge base nor this campaign has tried: a "
@@ -71,7 +71,7 @@ class Council:
         self.lead, self.lead_id = mk(spec["orchestrator"]), spec["orchestrator"]["id"]
         self.members = {m["role"]: {"client": mk(m), "id": m["id"], "blocking": m.get("blocking", True)} for m in spec["members"]}
         self.repairer = mk(spec["repairer"]) if spec.get("repairer") else None
-        self.system = PR.system_prompt(pilot.ml, pilot.datas[pilot.dk]["bar"]); self.knowledge = ""
+        self.system = system_for(pilot.cfg); self.knowledge = ""
         # the lead reads a shorter context than the members: a shorter digest, fewer earlier strategies
         self.lead_rows, self.lead_chars, self.lead_knowledge = int(spec.get("lead_rows", 24)), int(spec.get("lead_digest_chars", 5000)), ""
         self.pool = cf.ThreadPoolExecutor(max_workers=8); self.pending: dict = {}
@@ -205,14 +205,13 @@ class Council:
 
     def run(self, max_rounds: int | None = None, max_empty: int = 3) -> dict:
         P = self.P
-        check_holdout(P.cfg)
+        P.check_holdouts()
         P.frozen()
         if P.cfg.get("kb"):
             P.knowledge()                                                     # sets self.knowledge
             if getattr(P, "view", None) is not None:
                 self.lead_knowledge = P.view.digest(self.lead_chars, P.idea_corr, top=6, worst=3, insights=3)
-        with open(os.path.join(P.out, "config.json"), "w") as f:
-            json.dump({**P.cfg, "scheme": P.scheme, "proposer": "council"}, f, indent=1, default=str)
+        P.write_config("council")
         if not self.plan:
             d = self.orchestrate(); self.plan = d.get("next") or {}
             with open(self.p_rounds, "a") as f:
