@@ -16,6 +16,7 @@ import concurrent.futures as cf, json, os, time
 from . import proposers as PR
 from .llm import Client
 from .loop import Pilot, visible, system_for
+from . import searchmap as SM
 
 ROLE = {
     "explorer": "YOUR ROLE: explorer. Propose a strategy built on an idea that neither the knowledge base nor this campaign has tried: a "
@@ -35,9 +36,16 @@ recent data, the holdout, which nobody sees: later data, costs doubled, trades o
 of strategies tried; no coin may make more than 30% of the profit, and it must still be profitable without its best stretch of a tenth of the period. Passing the holdout is success. An idea
 is validated only once.
 
-Your job is to set each member's next task. Use the knowledge base and this campaign to steer: explore what is
-untested, make promising but fragile ideas robust, keep the contrarian away from the dominant ideas. Give concrete tasks
-(mechanism, features, book, holding period), not formulas to copy.{ml}
+Your job is to set each member's next task. You decide where the council searches: which timeframes, kinds of strategy
+and inputs. The SEARCH MAP counts what each direction has produced in this campaign and how crowded each timeframe was
+before it. Steer by it:
+- early on, spread the members over the timeframes and kinds of strategy on offer, so each gets a fair first test;
+- then put most tasks where strategies pass the development gate and validation, and move away from a direction after
+  about ten attempts without a development pass, unless you can say what is new about the next attempt;
+- keep at least one member on something untried or rarely tried in every round, and the contrarian away from the
+  dominant ideas;
+- on a timeframe that earlier campaigns crowded, the obvious ideas have been tried: go there with a different mechanism.
+Give concrete tasks (timeframe, mechanism, features, book, holding period), not formulas to copy.{ml}
 
 Answer with one JSON object:
 {{"notes": "<what this round taught, 1-3 sentences>", "next": {{{roles}}}}}"""
@@ -134,11 +142,16 @@ class Council:
 
     def orchestrate(self, rows: list[dict] | None = None) -> dict:
         roles = ", ".join(f'"{k}": "<task>"' for k in self.members)
-        ml = ("\nMembers can also propose model strategies (a LightGBM or ridge model over features and formulas, retrained walk-forward). "
-              "Each takes minutes to evaluate and adds more freedom to overfit: assign a model task only when several inputs already look "
-              "useful, at most one per round, usually to the refiner, naming the inputs to combine.") if self.P.ml else ""
+        mlb = [b for b, t in self.P.T.items() if t["ml"]]
+        ml = ("\nMembers can also propose learned models" + (f" on {' and '.join(mlb)}" if len(self.P.T) > 1 else "") + " (LightGBM or ridge over "
+              "features and formulas, retrained walk-forward): one more direction, tested like any other. Any member can take a model task; "
+              "name the inputs to combine and vary them across tasks (flows, funding, volatility, price, market state), not only one "
+              "family. Each takes minutes to evaluate.") if mlb else ""
         system = LEAD.format(members="; ".join(f"{k} ({m['id']})" for k, m in self.members.items()), roles=roles, ml=ml)
-        parts = [f"RESEARCH BRIEF\n{self.brief}", self.lead_knowledge or self.knowledge,
+        P = self.P
+        kinds = {b: ("cross-sectional", "timing basket") + (("learned model",) if t["ml"] else ()) for b, t in P.T.items()}
+        smap = SM.text(P.rows, P.bars, kinds, {b: len(t["prior"][1]) for b, t in P.T.items()})
+        parts = [f"RESEARCH BRIEF\n{self.brief}", self.lead_knowledge or self.knowledge, f"SEARCH MAP\n{smap}",
                  f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table([visible(r) for r in self.P.rows], limit=self.lead_rows)}"]
         if rows:
             L = ["THIS ROUND"]
@@ -209,8 +222,11 @@ class Council:
         P.frozen()
         if P.cfg.get("kb"):
             P.knowledge()                                                     # sets self.knowledge
-            if getattr(P, "view", None) is not None:
-                self.lead_knowledge = P.view.digest(self.lead_chars, P.idea_corr, top=6, worst=3, insights=3)
+            views = getattr(P, "views", None) or ({P.bar: P.view} if getattr(P, "view", None) is not None else {})
+            n = {b: len(P.T[b]["prior"][1]) for b in views}
+            part = lambda b: self.lead_chars if len(views) == 1 else max(300, int(self.lead_chars * n[b] / max(1, sum(n.values()))))
+            dg = {b: v.digest(part(b), P.idea_corr, top=6, worst=3, insights=3) for b, v in views.items()}
+            self.lead_knowledge = "\n\n".join(d if len(dg) == 1 else f"--- {b} ---\n{d}" for b, d in dg.items())
         P.write_config("council")
         if not self.plan:
             d = self.orchestrate(); self.plan = d.get("next") or {}

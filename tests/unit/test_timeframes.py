@@ -67,3 +67,15 @@ def test_timeframe_windows_must_read_their_bar_and_the_prompt_lists_them(cfg):
     except ValueError as e:
         assert "whose bar is 4h" in str(e)
     assert "TIMEFRAMES" not in LP.system_for(cfg)                       # one timeframe: the prompt as before
+
+
+def test_search_map_counts_directions(cfg):
+    from pilot import searchmap as SM
+    c = dict(two_timeframes(cfg), budget={"proposals": 2, "usd": 1.0})
+    a1 = dict(copy.deepcopy(A), name="A hourly", bar="1h")
+    pl = LP.Pilot(c, PR.ScriptedProposer([A, a1]), log=lambda m: None)
+    pl.run()
+    t = SM.text(pl.rows, pl.bars, {"4h": ("cross-sectional", "timing basket"), "1h": ("cross-sectional",)}, {"4h": 570, "1h": 0})
+    assert "- 4h [570 earlier]: 1 tried, 1 passed development" in t and "- 1h [0 earlier]: 1 tried" in t
+    assert "- 4h timing basket: not tried yet" in t and "price trend / reversal: 2 tried" in t and "funding: not tried yet" in t
+    assert SM.kind({"signal": {"type": "model"}}) == "learned model" and SM.groups({"signal": {"type": "expression", "expr": "funding_ann(bars=6)"}}) == ["funding"]

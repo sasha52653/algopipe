@@ -294,7 +294,7 @@ class Pilot:
             share = total if len(self.bars) == 1 else max(400, int(total * n[bar] / max(1, sum(n.values()))))
             dg = views[bar].digest(share, self.idea_corr)
             digests.append(dg if len(self.bars) == 1 else f"--- {bar} strategies ---\n{dg}")
-        self.view = views[self.bars[0]]
+        self.view, self.views = views[self.bars[0]], views
         self.use(cur)
         if hasattr(self.proposer, "knowledge"):
             self.proposer.knowledge = "\n\n".join(digests)
