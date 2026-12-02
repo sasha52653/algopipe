@@ -381,6 +381,9 @@ changes.
   - Data and engine: funding gaps longer than a day are missing, not zero (funding coverage now sees the 25
     Hyperliquid coins without July 2025 funding); labels never read past rows_to; parallel training jobs no longer
     share temporary files; the tightest intrabar stop wins; one-sided books keep their gross during stop cool-offs.
+  After the fixes: acceptance 17/17, 6/6, 11/11, 5/5 (walk-forward refits from scratch, difference 0, 98.6 %/yr) and
+  46/46; engine fuzz 3,000/3,000 (the reference simulator now also checks margin after intrabar stops); governance
+  attacks 31/31 held; 187 unit tests.
   Not changed: family ids drop every "name" key, so models that differ only in their label share a family (stricter,
   not looser; changing it would split existing families); trial Sharpes are not matched for validations without a
   search on non-dev_confirm schemes (the deflated Sharpe then uses the null variance); the poison test does not
