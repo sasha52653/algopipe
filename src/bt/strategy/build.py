@@ -69,6 +69,8 @@ def _post(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
 def _post_steps(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
     for st in steps:
         op = st["op"]
+        if op in ("demean_within", "demean", "zscore"):           # as in the formula language: one infinite value would wipe out its bar
+            x = np.where(np.isfinite(x), x, np.nan)
         if op == "demean_within":
             x = E.demean_groups(x, cx.get(st["by"], **st.get("params", {})))
         elif op == "demean":
@@ -89,9 +91,12 @@ def _post_steps(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
 def universe_mask(spec: dict, panel) -> np.ndarray:
     """Eligible main-venue instruments per bar (partner columns added by a join are never in the universe)."""
     u = {k: v for k, v in spec["universe"].items() if k not in ("venue", "kind", "sample")}
-    m = U.eligible(panel, u)
-    if "main" in panel.meta:
-        m = m & panel.meta["main"][None, :]
+    main = panel.meta.get("main") if hasattr(panel, "meta") else None
+    if main is not None and not main.all():                  # rank (top_n_by_adv) among the main venue's columns only
+        m = np.zeros(panel.shape, bool)
+        m[:, np.flatnonzero(main)] = U.eligible(panel.main_view(), u)
+    else:
+        m = U.eligible(panel, u)
     smp = spec["universe"].get("sample")
     if smp:                                                   # robustness: a fixed random share of the instruments
         import hashlib
@@ -153,7 +158,8 @@ def decisions(spec: dict, cx: Context, store, full=None, signal=None, with_reboo
             longs = [i for i in o[::-1] if i not in bl][:nl] if nl else []
             shorts = [i for i in o if i not in bs and i not in longs][:ns] if ns else []
             row = np.zeros(len(cx.panel.instruments))
-            row[longs] = gross / 2 / max(nl, 1); row[shorts] = -gross / 2 / max(ns, 1)
+            side = gross / 2 if (nl and ns) else gross            # as portfolio.top_bottom: a one-sided book puts the whole gross on its side
+            row[longs] = side / max(nl, 1); row[shorts] = -side / max(ns, 1)
             out[to_full] = PF.apply_risk(row[None, :], spec.get("risk"))[0]
             return out
     return Wt, rebook
@@ -172,8 +178,8 @@ def _decisions(spec: dict, cx: Context, x, full) -> np.ndarray:
         mem = cx.universe.copy()
         if pf.get("when"):
             mem &= E.truth(E.evaluate(E.parse(pf["when"], cx.bpd), cx))
-        if x is not None:
-            mem &= np.isfinite(x)
+        if x is not None:                                     # an expression signal on a basket is its membership condition
+            mem &= E.truth(x) if spec["signal"].get("type") == "expression" else np.isfinite(x)
         from ..data.universe import adv_usd
         hu = cx.universe
         if (pf.get("hedge") or {}).get("universe"):          # majors are ranked in their own universe, not the basket's

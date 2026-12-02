@@ -28,9 +28,14 @@ PART = sys.argv[1] if len(sys.argv) > 1 else None          # binance | hyperliqu
 if PART is None:                                           # run both parts in fresh processes, then combine
     import subprocess
     here = os.path.abspath(__file__)
-    for part in ("binance", "hyperliquid"):
-        subprocess.run([sys.executable, here, part], check=False)
     dst = os.path.join(os.path.dirname(here), "..", "research")
+    for part in ("binance", "hyperliquid"):                # a part file left by an earlier run never stands in for a crashed part
+        if os.path.exists(os.path.join(dst, f"phase3_{part}.json")):
+            os.remove(os.path.join(dst, f"phase3_{part}.json"))
+        subprocess.run([sys.executable, here, part], check=False)
+    missing = [p for p in ("binance", "hyperliquid") if not os.path.exists(os.path.join(dst, f"phase3_{p}.json"))]
+    if missing:
+        print(json.dumps({"passed": False, "summary": f"part(s) {', '.join(missing)} crashed"})); sys.exit(1)
     parts = [json.load(open(os.path.join(dst, f"phase3_{p}.json"))) for p in ("binance", "hyperliquid")]
     allc = {**parts[0]["checks"], **parts[1]["checks"]}
     res = {"binance": parts[0]["out"], "hyperliquid": parts[1]["out"], "checks": allc, "passed": all(allc.values()), "summary": f"{sum(allc.values())}/{len(allc)}"}

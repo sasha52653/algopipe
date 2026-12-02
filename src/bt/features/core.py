@@ -25,7 +25,7 @@ class Context:
     """One panel, its universe mask and the factor instrument; features are cached by (name, params)."""
     panel: object
     universe: np.ndarray                  # bool (n_times, n_instruments)
-    factor: str                           # instrument id of the market factor (hedge leg, excluded from the universe)
+    factor: str                           # instrument id of the market factor (the hedge leg; in the universe like any coin unless excluded)
     cache: dict = field(default_factory=dict)
 
     @property

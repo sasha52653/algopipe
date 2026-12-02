@@ -37,6 +37,8 @@ def compute(bars: pd.DataFrame, bar: str, factor_ret: np.ndarray | None = None, 
            "fund_cov": round(float(np.nanmean(bars["funding_cov"])), 6) if np.isfinite(bars["funding_cov"]).any() else None,
            "gross_exposure": round(float(bars["gross_exposure"].mean()), 6)}
     if factor_ret is not None and alt_ret is not None:
+        # alpha / alpha_t: the intercept of daily GROSS price returns on the factor and alt index (a market-exposure
+        # regression): funding and costs are not in it, so a funding-carry edge shows as net and funding, not as alpha
         y = pd.Series(g).groupby(day).sum().to_numpy()
         fd, ad = pd.Series(factor_ret).groupby(day).sum().to_numpy(), pd.Series(alt_ret).groupby(day).sum().to_numpy()
         X = np.column_stack([np.ones(len(y)), fd, ad])

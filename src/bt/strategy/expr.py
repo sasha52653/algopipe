@@ -180,6 +180,14 @@ def _check(node, bpd):
             raise ExprError(f"{name}() takes 2 or 3 arguments")
         if name in ("and", "or") and len(args) < 2:
             raise ExprError(f"{name}() takes at least 2 arguments")
+        if name == "winsor":
+            q = _const(args[1])
+            if q is None or not 0 < q < 0.5:
+                raise ExprError("winsor(x, q): q must be a number between 0 and 0.5 (the share clipped at each end)")
+        if name in ("top", "bottom"):
+            n = _const(args[1])
+            if n is None or n < 1 or n != int(n):
+                raise ExprError(f"{name}(x, n): n must be a whole number of at least 1")
         if name in TS:
             n = _const(args[2] if name == "corr" else args[1])
             if n is None or n < 1 or n != int(n):
@@ -197,6 +205,19 @@ def _check(node, bpd):
         raise ExprError(f"unknown function or feature {name!r}")
     if args:
         raise ExprError(f"feature {name}() takes keyword parameters only, e.g. {name}(bars=6)")
+    import inspect
+    sig = inspect.signature(FEATURES[name]["fn"]); ps = [p for p in list(sig.parameters.values())[1:] if p.kind is p.POSITIONAL_OR_KEYWORD or p.kind is p.KEYWORD_ONLY]
+    allowed = {p.name: p for p in ps}
+    bad = [k for k in kw if k not in allowed]
+    if bad and not any(p.kind is p.VAR_KEYWORD for p in sig.parameters.values()):
+        raise ExprError(f"{name}() has no parameter {bad[0]!r}" + (f" (it takes {', '.join(allowed)})" if allowed else " (it takes none)"))
+    miss = [p.name for p in ps if p.default is p.empty and p.name not in kw]
+    if miss:
+        raise ExprError(f"{name}() needs {', '.join(f'{m}=...' for m in miss)}")
+    for k, v in kw.items():
+        p = allowed.get(k)
+        if p is not None and (p.annotation in (int, "int") or (isinstance(p.default, int) and not isinstance(p.default, bool))) and isinstance(v, float) and v != int(v):
+            raise ExprError(f"{name}({k}={v}) must be a whole number")
     for k, v in kw.items():
         if k == "bars" and isinstance(v, (int, float)) and v > lim:
             raise ExprError(f"{name}(bars={v}) is beyond the limit of {MAX_DAYS} days")
@@ -263,6 +284,9 @@ def _ev(node, cx: Context):
         if op == "*": return a * b
         if op == "/": return np.true_divide(a, b)            # x / 0 is inf or NaN, not a crash (also for two constants)
         out = {"<": np.less, "<=": np.less_equal, ">": np.greater, ">=": np.greater_equal, "==": np.equal, "!=": np.not_equal}[op](a, b)
+        if op == "!=":                                        # unknown (NaN) is false in every condition, also for !=
+            with np.errstate(invalid="ignore"):
+                out = out & ~(np.isnan(np.asarray(a, float)) | np.isnan(np.asarray(b, float)))
         return out
     name, args, kw = node[1], node[2], node[3]
     if name not in CS | TS | EL:

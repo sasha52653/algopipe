@@ -4,7 +4,7 @@ A scores table has columns time, instrument, score, avail_time (default: avail_t
 closing at time uses data up to that close). Stored at <store>/scores/<hash>.parquet; strategies refer to it by hash.
 """
 from __future__ import annotations
-import os
+import os, threading
 import numpy as np, pandas as pd, pyarrow as pa, pyarrow.parquet as pq
 from ..util import sha256_bytes
 
@@ -21,8 +21,9 @@ def put(store, df: pd.DataFrame) -> str:
     d = os.path.join(store.root, "scores"); os.makedirs(d, exist_ok=True)
     p = os.path.join(d, f"{h}.parquet")
     if not os.path.exists(p):
-        pq.write_table(pa.Table.from_pandas(df, preserve_index=False).replace_schema_metadata(None), p + ".tmp", compression="zstd", write_statistics=False)
-        os.replace(p + ".tmp", p)
+        tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.tmp"            # parallel writers of the same scores never share a temporary file
+        pq.write_table(pa.Table.from_pandas(df, preserve_index=False).replace_schema_metadata(None), tmp, compression="zstd", write_statistics=False)
+        os.replace(tmp, p)
     return h
 
 
@@ -45,7 +46,7 @@ def wide(df: pd.DataFrame, times: np.ndarray, instruments) -> np.ndarray:
     av = df["avail_time"].to_numpy()
     ti = np.searchsorted(times, av, side="left")
     ii = pd.Categorical(df["instrument"], categories=list(instruments)).codes
-    bar = int(times[1] - times[0]) if len(times) > 1 else 0
-    ok = (ti < len(times)) & (ii >= 0) & (av > times[0] - bar)
+    bar = int(times[1] - times[0]) if len(times) > 1 else None
+    ok = (ti < len(times)) & (ii >= 0) & ((av > times[0] - bar) if bar is not None else (av <= times[0]))
     out[ti[ok], ii[ok]] = df["score"].to_numpy()[ok]
     return out

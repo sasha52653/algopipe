@@ -177,7 +177,13 @@ def sync(store: Store, tables: list[str], bar: str | None, now_ns: int, coins: l
         if since_ns is None:
             start = lambda i: last.get(i["instrument"], now_ns - 30 * 86400 * 10**9) + 1
             res["funding"] = _collect(its, lambda i: funding(i["coin"], start(i), now_ns, pause), lambda d: store.write(SOURCE, "funding", None, d), "funding", pause, log)
-            mark_gone("funding", None, its, res["funding"].get("_failed_instruments"))
+            # a delisted coin is marked done only once it has funding rows: the 30-day default window finds none for a coin
+            # delisted long ago, which must wait for a --since backfill rather than be marked complete
+            import glob as _glob, json as _json, os as _os
+            have = set(store.last_times(SOURCE, "funding", None, lookback=6))
+            for sp in _glob.glob(_os.path.join(store.root, "state", "funding_backfill_*.json")):   # or a backfill already fetched its history
+                have |= set(_json.load(open(sp)).get("done", []))
+            mark_gone("funding", None, [i for i in its if i["instrument"] in have], res["funding"].get("_failed_instruments"))
         else:                                                   # backfill: progress kept in a state file, so a restart resumes
             import json as _json, os as _os
             sp = _os.path.join(store.root, "state", f"funding_backfill_{since_ns}.json")

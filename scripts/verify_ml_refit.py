@@ -18,7 +18,11 @@ ap.add_argument("--leak-demo", action="store_true"); a = ap.parse_args()
 from bt.data.store import Store
 store = Store(a.store); datas = {k: json.load(open(v)) for k, v in (x.split("=") for x in a.data)}
 man = json.load(open(os.path.join(a.run, "manifest.json"))); res = json.load(open(os.path.join(a.run, "result.json")))
-s = man["inputs"]["strategy"]; ms = s["signal"]["model_spec"]; refit = man["inputs"]["scheme"]["refit"]; key = man["inputs"]["scheme"]["split"]["data"]
+s = man["inputs"]["strategy"]; ms = s["signal"]["model_spec"]; refit = man["inputs"]["scheme"]["refit"]
+key = man["inputs"]["scheme"]["split"].get("data")
+if not isinstance(key, str):                                # dev_confirm (pilot and council validations): the windows name their data
+    sys.exit("verify_ml_refit.py checks single-data walk-forward validations (split.data); this one is "
+             f"{man['inputs']['scheme']['split']['type']} with one data spec per window: not supported yet")
 BAR = 4 * 3600 * 10**9; H = int(ms["label"]["bars"]); every = int(ms.get("subsample_every_bars") or 1); seeds = refit.get("seeds", ms.get("seeds"))
 cols = TR.columns(ms["features"])
 fac = lambda d: d.get("factor") or {"hyperliquid": "hl:perp:BTC", "binance": "binance:perp:BTCUSDT"}[d["venue"]]
@@ -26,7 +30,10 @@ parts = [TR.rows(store, datas[src["data"]], src["universe"], cols, ms["label"], 
 X = np.concatenate([p["X"] for p in parts]); y = np.concatenate([p["y"] for p in parts]); t = np.concatenate([p["t"] for p in parts])
 u = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
 test = TR.rows(store, datas[key], u, cols, None, refit["from"], None, fac(datas[key]))
-hl = next(p for p, src in zip(parts, ms["train"]) if src["data"] == key)                       # realized labels of the traded venue, for the demo
+hl = next((p for p, src in zip(parts, ms["train"]) if src["data"] == key), None)               # realized labels of the traded venue, for the demo
+if hl is None and a.leak_demo:
+    sys.exit("--leak-demo needs the traded data among the training sources")
+hl = hl or parts[0]
 label = pd.Series(hl["y"], index=pd.MultiIndex.from_arrays([hl["t"], hl["ins"]]))
 sc = pd.read_parquet(os.path.join(a.store, "scores", res["refits"][key]["scores_id"] + ".parquet")).set_index(["time", "instrument"])["score"]
 params = dict(n_estimators=300, learning_rate=0.03, num_leaves=15, max_depth=4, min_child_samples=500, subsample=0.7, subsample_freq=1, colsample_bytree=0.7,

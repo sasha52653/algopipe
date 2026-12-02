@@ -1,0 +1,115 @@
+"""Regression tests for the findings of the second external audit (Gemini 4 Neon, 2 Dec 2026) that were confirmed."""
+import json, os, shutil, sys
+import numpy as np, pandas as pd, pytest
+HERE = os.path.dirname(os.path.abspath(__file__)); G = os.path.join(HERE, "..", "golden"); sys.path.insert(0, G)
+import make_golden as MG
+from bt.data.store import Store
+from bt.data.panel import Panel, _funding
+from bt.validation import rules as RL, splits as SP, governance as GV, validate, pool_daily, model_data_windows
+from bt.strategy import expr as E, build as B, portfolio as PF
+from bt import api, registry as R
+from test_validation import gstore, golden_strategy, golden_scheme  # noqa: F401
+
+
+def test_group_aggregates_and_minus_never_skip_a_missing_value():
+    env = {"windows": {"a": {"net": 5.0, "share": 0.2}, "b": {"net": -1.0, "share": None}}, "groups": {"confirm": ["a", "b"]}, "primary": "confirm"}
+    for rule in ("max(confirm, share) <= 0.3", "confirm.share <= 0.3", "-b.share < 0"):
+        with pytest.raises(RL.RuleError):
+            RL.evaluate(RL.parse(rule), env)
+    assert RL.evaluate(RL.parse("max(confirm, net) > 4"), env) is True
+
+
+def test_deflated_sharpe_counts_a_calendar_day_once():
+    a = pd.Series([0.01, 0.02, -0.01], index=[1, 2, 3]); b = pd.Series([0.03, 0.00], index=[2, 3]); c = pd.Series([0.05], index=[9])
+    x = pool_daily([a, b, c])
+    assert len(x) == 4 and np.allclose(x, [0.01, 0.025, -0.005, 0.05])
+
+
+def test_walk_forward_rolling_windows_and_zero_durations():
+    w, _, _ = SP.make({"type": "walk_forward", "data": "g", "from": "2026-03-17", "to": "2026-05-30", "train": "30d", "min_train": "15d", "test": "15d"}, "4h")
+    assert min(x["t0"] for x in w) >= api.to_ns("2026-03-17")
+    with pytest.raises(ValueError):
+        SP.make({"type": "walk_forward", "data": "g", "from": "2026-03-17", "to": "2026-05-30", "test": "15d", "step": "0d"}, "4h")
+
+
+def test_dev_overlapping_confirm_and_short_kfold_embargo_are_refused(gstore, tmp_path):
+    sch = golden_scheme(); sch.pop("baseline"); sch["robustness"] = []
+    sch["split"] = dict(sch["split"], dev=dict(sch["split"]["dev"], to="2026-05-01 00:00"))
+    with pytest.raises(ValueError, match="overlaps confirmation"):
+        validate(golden_strategy(), {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=str(tmp_path / "r"))
+    k = {"schema": "validation/1", "split": {"type": "purged_kfold", "data": "g", "from": "2026-03-20 00:00", "to": "2026-05-29 00:00", "k": 3, "embargo": "1d"},
+         "pass": "all(folds, net > -1000)"}
+    s = golden_strategy(); s["portfolio"]["hold_bars"] = 12                       # 13 bars of build > 6 bars of embargo
+    with pytest.raises(ValueError, match="embargo"):
+        validate(s, {"g": MG.DATA}, MG.EXEC["research"], k, gstore, runs=str(tmp_path / "r2"))
+
+
+def test_vault_covers_the_build_period_and_model_training_data(gstore, tmp_path):
+    runs = str(tmp_path / "runs")
+    GV.Vault(runs).reserve("hyperliquid", "2026-04-10 00:00", "2026-04-20 00:00", "bounded")
+    s = golden_strategy(); s["portfolio"]["hold_bars"] = 18                        # trades from 19 bars (3+ days) before its first measured bar
+    with pytest.raises(R.GovernanceError):
+        api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-20 00:00", "2026-05-20 00:00", runs=runs)
+    ms = {"signal": {"model_spec": {"train": [{"data": "t"}]}}}
+    w = model_data_windows(ms, {"t": dict(MG.DATA, to="2026-06-01 00:00"), "g": MG.DATA}, ["g"])
+    assert {x["t1"] for x in w} >= {api.to_ns("2026-06-01 00:00")}
+    assert model_data_windows(golden_strategy(), {"g": MG.DATA}, ["g"]) == []
+
+
+def test_funding_gap_of_more_than_a_day_is_missing_not_zero():
+    H = 3600 * 10**9; times = np.arange(1, 200) * 4 * H
+    t = np.concatenate([np.arange(0, 40) * 8 * H, np.arange(100, 130) * 8 * H])  # 8-hourly, with a 20-day gap
+    df = pd.DataFrame({"instrument": ["x"] * len(t), "time": t + 4 * H, "rate": 0.0001})
+    out = _funding(df, times, ["x"], 4 * H, round_to="none")[:, 0]
+    assert np.isnan(out[90]) and out[10] in (0.0, 0.0001) and np.isfinite(out[5])
+
+
+def test_rebook_keeps_the_gross_of_a_one_sided_book():
+    x = np.array([[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]]); W = PF.top_bottom(x, n_long=2, n_short=0, gross=1.0, min_names=4)
+    assert np.isclose(W.sum(), 1.0)
+    src = open(B.__file__).read()
+    assert "side = gross / 2 if (nl and ns) else gross" in src
+
+
+def test_not_equal_is_false_on_unknown_and_feature_signatures_are_checked():
+    assert E.truth(np.array([np.nan, 1.0, 0.0]) != 0).tolist() == [True, True, False]   # plain numpy, for contrast
+    with pytest.raises(E.ExprError, match="needs bars"):
+        E.parse("mom()")
+    with pytest.raises(E.ExprError, match="no parameter"):
+        E.parse("volr(bars=6)")
+    with pytest.raises(E.ExprError, match="whole number"):
+        E.parse("mom(bars=6.5)")
+    with pytest.raises(E.ExprError, match="between 0 and 0.5"):
+        E.parse("winsor(mom(bars=6), 0.95)")
+    E.parse("mom(bars=6) != 0")
+
+
+def test_universe_ranks_top_n_among_the_main_venues_columns():
+    T, N = 12, 4
+    close = np.ones((T, N)); vol = np.array([[1.0, 2.0, 100.0, 200.0]] * T)
+    meta = {"main": np.array([True, True, False, False]), "first_time": np.zeros(N, "int64")}
+    pn = Panel(np.arange(1, T + 1) * 4 * 3600 * 10**9, ("a", "b", "p1", "p2"), "4h", {"close": close, "volume": vol}, "s", "h", meta)
+    m = B.universe_mask({"universe": {"top_n_by_adv": 2, "adv_days": 1}}, pn)
+    assert m[-1, :2].all() and not m[:, 2:].any()             # once a day of volume exists, both main coins rank in the top 2
+
+
+def test_council_send_accepts_hash_numbers(cfg):
+    from test_council import Fake, lead_fn, ans, SPEC
+    from pilot import loop as LP, council as CO
+    from test_pilot import A
+    import pilot.council as C
+    calls = {"n": 0}
+
+    def lead(s, u):
+        calls["n"] += 1
+        return json.dumps({"send": ["#1"], "hold": {"#9": "x"}, "next": "not a dict"}) if calls["n"] > 1 else lead_fn([{"send": [], "next": {}}])(s, u)
+    models = {"gpt": lambda s, u: ans(A), "sonnet": lambda s, u: "x", "qwen": lambda s, u: "x", "haiku": lambda s, u: "x", "lead": lead}
+    C.Client = lambda m: Fake(lambda s, u: json.dumps({"score": 50, "concerns": []}) if s.startswith("You review") else models[m["id"]](s, u))
+    c = dict(cfg, campaign="co", gate="net > -1000", budget={"proposals": 2, "usd": 5.0})
+    pl = LP.Pilot(c, None, log=lambda m: None)
+    co = CO.Council(pl, dict(SPEC, members=SPEC["members"][:1]), "brief", None)
+    co.run(max_rounds=1)
+    assert pl.rows[0].get("confirm") and isinstance(co.plan, dict)
+
+
+from test_pilot import cfg  # noqa: E402,F401

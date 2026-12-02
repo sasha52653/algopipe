@@ -130,7 +130,9 @@ def render(run_dir: str) -> dict:
     bi = pq.read_table(os.path.join(run_dir, "ledger", "by_instrument.parquet")).to_pandas()
     day = pd.to_datetime((bars["time"].to_numpy() - 1) // DAY_NS * DAY_NS, unit="ns", utc=True).strftime("%Y-%m-%d")
     daily = bars.groupby(day)[["gross", "fees", "slippage", "funding", "net"]].sum()
-    eq = daily["net"].cumsum() * 100; dd = eq - np.maximum(eq.cummax(), 0.0)           # from starting capital, as metrics.maxdd
+    eq = daily["net"].cumsum() * 100
+    pb = bars["net"].cumsum().to_numpy() * 100; pdd = pb - np.maximum(np.maximum.accumulate(pb), 0.0)   # per bar, as metrics.maxdd
+    dd = pd.Series(pdd, index=day).groupby(level=0).min().reindex(eq.index)   # each day's deepest point
     monthly = M.by_month(bars) * 100
     out = os.path.join(run_dir, "report"); os.makedirs(out, exist_ok=True)
     daily.assign(cum_net=eq / 100).to_csv(os.path.join(out, "daily.csv"), float_format="%.8g")
@@ -150,7 +152,7 @@ def render(run_dir: str) -> dict:
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Run {res['run_id']}</title><style>{CSS}</style></head><body><div class="viz-root"><div class="wrap">
 <h1>{html.escape(s.get('name', 'strategy'))}</h1>
-<p class="sub">Run {res['run_id']} · {w['first_measured'][:10]} to {w['last_measured'][:10]} · {man['inputs']['execution'].get('name', 'execution')} costs · snapshot {man['snapshot']['id']}{dev}</p>
+<p class="sub">Run {res['run_id']} · {w['first_measured'][:10]} to {w['last_measured'][:10]} · {html.escape(str(man['inputs']['execution'].get('name', 'execution')))} costs · snapshot {man['snapshot']['id']}{dev}</p>
 <div class="kpis">{kpis}</div>
 {_line_chart(list(eq.index), eq.to_numpy(), "line", "Cumulative net P&L, % of capital")}
 {_line_chart(list(dd.index), dd.to_numpy(), "area", "Drawdown from peak, % of capital")}

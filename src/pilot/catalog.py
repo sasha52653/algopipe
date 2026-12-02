@@ -89,7 +89,7 @@ def reference(ml: dict | None = None) -> str:
 Universe filters (all optional; an instrument must pass every one at a bar to be eligible): {universe_keys()}.
   min_adv_usd + adv_days: average daily dollar volume; min_history_days: days since its first bar; min_active_share +
   active_days: share of bars with volume; top_n_by_adv: the N most liquid; min_age_days / max_age_days: days since
-  listing (listing strategies); min_dollar_volume_24h. The market factor (BTC) is never in the universe.
+  listing (listing strategies); min_dollar_volume_24h. BTC, the market factor (the hedge leg of a basket), is in the universe like any other coin when it passes the filters.
 
 Signal: "expression" (a formula, below) or "none" (only for a basket, whose members come from portfolio.when).
   post steps, applied in order after the formula: {{"op": "rank"}}, {{"op": "zscore"}}, {{"op": "demean"}},

@@ -129,6 +129,9 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
             agg = np.bincount(b[ok], weights=rj[ok], minlength=len(times))
             lo, hi = b[ok].min(), b[ok].max()
             out[lo:hi + 1, j] = agg[lo:hi + 1]
+            bs = np.unique(b[ok])                                   # bars between settlements pay nothing; a gap longer than a day
+            for k in np.flatnonzero(np.diff(times[bs]) > 86400 * 10**9):   # is missing data, not zero funding (funding coverage sees it)
+                out[bs[k] + 1:bs[k + 1], j] = np.nan
     return out
 
 

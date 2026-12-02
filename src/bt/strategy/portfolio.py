@@ -51,6 +51,8 @@ def bucket_neutral(score: np.ndarray, bucket: np.ndarray, sigma: np.ndarray, exp
                 continue
             o = ids[np.argsort(score[t, ids], kind="stable")]
             n = min(max(1, int(round(len(ids) * share_per_side))), len(ids) // 2)      # the two sides never share a name
+            if n == 0:                                            # one name in the bucket: nothing to pair it with
+                continue
             w[o[-n:]] = 1.0 / sigma[t, o[-n:]]
             w[o[:n]] = -1.0 / sigma[t, o[:n]]
         held = np.nonzero(w)[0]
@@ -123,7 +125,8 @@ def pair(active: np.ndarray, partner_of: dict, instruments, main_side: float = -
     if n_listed:
         w = np.full(T, size / n_listed)
     else:                                                     # assets active so far: no count of assets that become active later
-        seen = np.maximum.accumulate(active, axis=0).sum(axis=1)
+        paired = np.array([ins in partner_of for ins in instruments], bool)   # only assets that can be traded as a pair count
+        seen = np.maximum.accumulate(active & paired[None, :], axis=0).sum(axis=1)
         w = size / np.maximum(seen, 1)
     for i, ins in enumerate(instruments):
         if ins in partner_of and active[:, i].any():

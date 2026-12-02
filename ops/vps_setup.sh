@@ -30,7 +30,7 @@ CRON=$(cat <<CRONEOF
 # <<< algopipe collector <<<
 CRONEOF
 )
-( crontab -l 2>/dev/null | sed '/# >>> algopipe collector >>>/,/# <<< algopipe collector <<</d'; echo "$CRON" ) | crontab -
+( { crontab -l 2>/dev/null || true; } | sed '/# >>> algopipe collector >>>/,/# <<< algopipe collector <<</d'; echo "$CRON" ) | crontab -   # no crontab yet is fine
 echo "store: $STORE"; echo "cron installed:"; crontab -l | sed -n '/algopipe collector >>>/,/algopipe collector <<</p'
 # first fill, in the background: minute bars first (they expire soonest), then the rest; the full funding history
 # (a few hours; resumes where it stopped if interrupted) runs beside it under the funding lock

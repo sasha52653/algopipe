@@ -42,7 +42,13 @@ def val(s, runs, sch=SCH, **kw):
 
 
 def blocked(r):
-    return r["verdict"] in ("refused", "unfrozen") or (r["verdict"] == "fail" and any("dev" in x or "uncommitted" in x for x in r.get("reasons", [])))
+    """Stopped by governance: refused or unfrozen. A failure only for uncommitted code counts only for the attack made for it
+    (blocked_dev): in a dirty working tree every validation fails that way, which would hide a broken rule."""
+    return r["verdict"] in ("refused", "unfrozen")
+
+
+def blocked_dev(r):
+    return blocked(r) or (r["verdict"] == "fail" and any("uncommitted" in x for x in r.get("reasons", [])))
 
 
 # ---------------------------------------------------------------- A. frozen specs and trial counting
@@ -162,7 +168,7 @@ def dev_code():
         r, t = val(dict(S, signal=dict(S["signal"], expr="sum(lret, 12)")), os.path.join(tmp, "runsD"))
     finally:
         R.code_state = real
-    return t, blocked(r)
+    return t, blocked_dev(r)
 attempt("validate from code with uncommitted changes", "stopped", dev_code)
 
 held = sum(o["held"] for o in out); print(json.dumps({"attempts": len(out), "held": held, "holes": [o["attempt"] for o in out if not o["held"]]}))

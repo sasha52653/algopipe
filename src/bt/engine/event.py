@@ -214,15 +214,21 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                 return Li, Lw, Lo, Lp, Le, Ls, Lg
             alive = np.ones(len(Li), bool)
             lotsum = np.bincount(Li, weights=Lw, minlength=N)
+            probe = close[t, Li] if check == "close" else np.where(Ls > 0, low[t, Li], high[t, Li])
+            cands = []
             for sr in rs:
-                m = alive & (Lo < t) & np.isin(Ls, side_of[sr["side"]]) & np.isfinite(Lp)
-                if not m.any():
-                    continue
+                m = (Lo < t) & np.isin(Ls, side_of[sr["side"]]) & np.isfinite(Lp)
                 lim = sr["sigma"] * Lg * np.sqrt(sr["horizon"]) if sr["sigma"] is not None else np.full(len(Li), sr["pct"])
-                probe = close[t, Li] if check == "close" else np.where(Ls > 0, low[t, Li], high[t, Li])
                 with np.errstate(invalid="ignore", divide="ignore"):
                     adverse = (probe / Lp - 1) * -Ls
-                    hit = m & (adverse >= lim)
+                    cands.append((sr, lim, m & (adverse >= lim)))
+            if check == "intrabar" and len(cands) > 1:              # during the bar the tightest stop a lot crosses is reached first
+                best = np.argmin(np.stack([np.where(h, l, np.inf) for _, l, h in cands]), axis=0)
+                cands = [(sr, l, h & (best == j)) for j, (sr, l, h) in enumerate(cands)]
+            for sr, lim, hit in cands:
+                hit = hit & alive
+                if not hit.any():
+                    continue
                 for k in np.flatnonzero(hit):
                     i = int(Li[k]); exit_px = close[t, i]; held_k = np.nan
                     if check == "intrabar":                             # exit at the stop level, or the open if it gapped through
@@ -231,6 +237,14 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                         exit_px = (min(lvl, o) if Ls[k] > 0 else max(lvl, o)) if np.isfinite(o) else lvl
                         prev = close[t - 1, i]
                         share = Lw[k] * q[i] / lotsum[i] if abs(lotsum[i]) > TINY else 0.0
+                        # with offsetting lots and maker orders not yet filled the ratio can blow up or flip sign: a lot's share of
+                        # the held position is never larger than the lot, nor of the other sign (then at most the position, if it is on
+                        # the lot's side)
+                        if np.sign(share) == np.sign(Lw[k]):
+                            share = float(np.sign(Lw[k]) * min(abs(share), abs(Lw[k])))
+                        else:
+                            share = float(np.sign(Lw[k]) * min(abs(Lw[k]), abs(q[i]))) if np.sign(q[i]) == np.sign(Lw[k]) else 0.0
+                        cut[i] += share
                         held_k = share
                         if share and np.isfinite(prev) and prev > 0 and np.isfinite(close[t, i]):
                             adj = share * (exit_px - close[t, i]) / prev
@@ -247,14 +261,16 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
 
         # 3. intrabar stops: they happen during the bar, so before the close's margin check, on every lot held over
         #    the bar (including those whose holding period ends at this close)
+        cut = np.zeros(N)                                               # shares of the position exited by intrabar stops this bar
         Li, Lw, Lo, Lp, Le, Ls, Lg = stops("intrabar", Li, Lw, Lo, Lp, Le, Ls, Lg)
         if t >= tr0:
             peak = max(peak, eq)
         # 4. margin -------------------------------------------------------------------------------------------------
         if margin is not None and flat_from is None and t >= tr0:
-            gnow = np.abs(q).sum()
-            if gnow > 0 and 1.0 + eq <= maint * gnow:
-                flat_from = t; force = True; extra = liq_bps * np.abs(q)
+            left = q - cut                                              # what is still held at the close after intrabar stops
+            gnow = np.abs(left).sum()
+            if (gnow > 0 and 1.0 + eq <= maint * gnow) or (gnow == 0 and 1.0 + eq <= 0):   # bankrupt while flat: halted too
+                flat_from = t; force = True; extra = liq_bps * np.abs(left)
                 Li, Lw, Lo, Lp, Le, Ls, Lg = take(np.zeros(len(Li), bool))
                 events.append((times[t], -1, 0.0, "liquidation", np.nan, np.nan, np.nan))
         # 5. expiry, then stops on the close ------------------------------------------------------------------------------

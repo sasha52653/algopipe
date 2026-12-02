@@ -104,8 +104,9 @@ def impact_model(spec: dict, adv_usd: np.ndarray, sigma: np.ndarray, bpd: int):
         with np.errstate(invalid="ignore"), __import__("warnings").catch_warnings():
             __import__("warnings").simplefilter("ignore", RuntimeWarning)
             hi = np.nanpercentile(sd, 90, axis=1)
-            allv = sd[np.isfinite(sd)]
-            hi = np.where(np.isfinite(hi), hi, np.percentile(allv, 90) if len(allv) else 0.05)
+            for t in np.flatnonzero(~np.isfinite(hi)):          # a bar with no volatility at all: the past's, never the future's
+                past = sd[:t + 1][np.isfinite(sd[:t + 1])]
+                hi[t] = np.percentile(past, 90) if len(past) else 0.05
         sd = np.where(np.isfinite(sd), sd, hi[:, None])
 
     def impact(t, a):
