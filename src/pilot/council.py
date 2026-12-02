@@ -200,9 +200,9 @@ class Council:
                               "development only (an earlier strategy of this family was validated this round)")
                 continue
             P.advance(r); sent.append(r["n"])
-        d = self.orchestrate(rows) if rows else {"next": plan}
-        for r in rows:
+        for r in rows:                                                       # saved before the lead's (slow) planning call
             P.save(r, t0)
+        d = self.orchestrate(rows) if rows else {"next": plan}
         self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
         rec = {"round": self.round, "tasks": plan, "proposals": [r["n"] for r in rows], "by": {r["n"]: r["member"] for r in rows},
                "validated": sent, "holdout": [r["n"] for r in rows if r.get("holdout")], "successes": [r["n"] for r in rows if r.get("success")],

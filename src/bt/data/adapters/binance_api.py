@@ -39,6 +39,10 @@ def klines(symbol: str, interval: str, start_ms: int, end_ms: int | None = None,
             break
     if not rows:
         return pd.DataFrame(columns=["time", "instrument", "open", "high", "low", "close", "volume", "quote_volume", "trades", "taker_buy_volume"])
+    now_ms = int(time.time() * 1000)
+    rows = [x for x in rows if int(x[6]) < now_ms]                    # a bar still open (close time in the future) is not a bar yet
+    if not rows:
+        return pd.DataFrame(columns=["time", "instrument", "open", "high", "low", "close", "volume", "quote_volume", "trades", "taker_buy_volume"])
     d = np.array([[float(v) for v in x[:11]] for x in rows])
     return pd.DataFrame({"time": d[:, 0].astype(np.int64) * 10**6 + step, "instrument": f"binance:perp:{symbol}", "open": d[:, 1], "high": d[:, 2],
                          "low": d[:, 3], "close": d[:, 4], "volume": d[:, 5], "quote_volume": d[:, 7], "trades": d[:, 8], "taker_buy_volume": d[:, 9]}).drop_duplicates("time")
