@@ -172,6 +172,22 @@ def check_holdout(cfg: dict) -> list[dict]:
     return found
 
 
+def check_periods(cfg: dict) -> None:
+    """No development window, which the models see in full, may overlap a validation or holdout window on the same
+    venue, of its own timeframe or of any other: in a campaign over several timeframes every member sees every
+    timeframe's development results (history, knowledge base), so a period one timeframe develops on cannot judge
+    another."""
+    tfs = tf_configs(cfg); end = lambda w: to_ns(w["to"]) if w.get("to") else float("inf")
+    for a, sa in tfs.items():
+        d = sa["dev"]; va = set(api.venues(cfg["data"][d["data"]]))
+        for b, sb in tfs.items():
+            for kind in ("validation", "holdout"):
+                for w in sb[kind]["windows"]:
+                    if va & set(api.venues(cfg["data"][w["data"]])) and to_ns(d["from"]) < end(w) and to_ns(w["from"]) < end(d):
+                        raise ValueError(f"the {a} development window ({d['from']} .. {d['to']}) overlaps the {b} {kind} window {w['name']} "
+                                         f"({w['from']} .. {w.get('to')}): the models would see results on a period that judges strategies")
+
+
 def by_year(bars: pd.DataFrame, bar: str) -> dict:
     """Net return per calendar year, % per year (annualized within the year), from measured ledger rows."""
     ann = 86400 * 10**9 // BAR_NS[bar] * 365
@@ -587,6 +603,7 @@ class Pilot:
         return row
 
     def check_holdouts(self) -> list:
+        check_periods(self.cfg)
         return [r for t in self.T.values() for r in check_holdout(t["cfg"])]
 
     def write_config(self, proposer):

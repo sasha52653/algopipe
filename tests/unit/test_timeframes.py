@@ -79,3 +79,14 @@ def test_search_map_counts_directions(cfg):
     assert "- 4h [570 earlier]: 1 tried, 1 passed development" in t and "- 1h [0 earlier]: 1 tried" in t
     assert "- 4h timing basket: not tried yet" in t and "price trend / reversal: 2 tried" in t and "funding: not tried yet" in t
     assert SM.kind({"signal": {"type": "model"}}) == "learned model" and SM.groups({"signal": {"type": "expression", "expr": "funding_ann(bars=6)"}}) == ["funding"]
+
+
+def test_a_development_window_may_not_overlap_any_timeframes_judging_windows(cfg):
+    c = two_timeframes(cfg)
+    LP.check_periods(c)
+    bad = copy.deepcopy(c); bad["timeframes"]["1h"]["dev"]["to"] = "2026-04-20 00:00"     # into the 4h validation window v1
+    try:
+        LP.check_periods(bad); assert False
+    except ValueError as e:
+        assert "1h development window" in str(e) and "4h validation window v1" in str(e)
+    LP.check_periods(LP.load_config("pilots/council_tf_1.json"))
