@@ -123,3 +123,18 @@ def test_labels_to_cuts_labels_and_rows_to_alone_does_not(gstore):
     last = a["t"] >= api.to_ns("2026-04-20 00:00") - 6 * 4 * 3600 * 10**9
     assert np.isfinite(a["y"][last]).any() and not np.isfinite(b["y"][last]).any()
     assert np.array_equal(np.isfinite(a["y"][~last]), np.isfinite(b["y"][~last]))
+
+
+def test_lean_float32_reads_build_the_same_panel(gstore, monkeypatch):
+    from bt.data import panel as P
+    spec = dict(MG.DATA, precision="float32")
+    a = P.build(gstore, spec)
+    orig = Store.read
+    monkeypatch.setattr(Store, "read", lambda self, *x, **k: orig(self, *x, **dict(k, lean=False)))
+    b = P.build(gstore, spec)
+    assert a.instruments == b.instruments and set(a.fields) == set(b.fields)
+    for k in a.fields:
+        assert np.array_equal(a.fields[k], b.fields[k], equal_nan=True), k
+    df = pd.DataFrame({"time": [1, 5, 9], "instrument": pd.Categorical(["x", "x", "y"])})
+    rel = pd.DataFrame({"instrument": ["x"], "until": [6], "old_id": ["x_old"]})
+    assert P.apply_relistings(df, rel)["instrument"].astype(str).tolist() == P.apply_relistings(df.astype({"instrument": str}), rel)["instrument"].tolist()

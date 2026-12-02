@@ -77,7 +77,9 @@ def _index(df: pd.DataFrame, times: np.ndarray, insts: list):
     ti = np.searchsorted(times, t)
     ok = ti < len(times)
     ok[ok] &= times[ti[ok]] == t[ok]
-    ii = pd.Categorical(np.asarray(df["instrument"], dtype=object), categories=insts).codes
+    col = df["instrument"]
+    ii = (col.cat.set_categories(insts).cat.codes.to_numpy() if isinstance(col.dtype, pd.CategoricalDtype)
+          else pd.Categorical(np.asarray(col, dtype=object), categories=insts).codes)
     ok &= ii >= 0
     return ti[ok], ii[ok], ok
 
@@ -153,6 +155,8 @@ def apply_relistings(df: pd.DataFrame, rel: pd.DataFrame) -> pd.DataFrame:
     hit = df["instrument"].isin(set(rel["instrument"]))
     if not hit.any():
         return df
+    if isinstance(df["instrument"].dtype, pd.CategoricalDtype):           # lean reads: move codes, keep the column small
+        return _relist_codes(df, rel)
     df = df.copy(); ins = df["instrument"].to_numpy(dtype=object).copy(); t = df["time"].to_numpy()
     for name, g in rel.groupby("instrument"):
         m = np.flatnonzero(ins == name)
@@ -166,7 +170,27 @@ def apply_relistings(df: pd.DataFrame, rel: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, months: set, verify: bool, key=("time", "instrument"), instruments=None) -> tuple:
+def _relist_codes(df: pd.DataFrame, rel: pd.DataFrame) -> pd.DataFrame:
+    """apply_relistings for a categorical instrument column (same result, as categories)."""
+    c = df["instrument"].cat
+    c = c.add_categories([x for x in dict.fromkeys(rel["old_id"]) if x not in set(c.categories)]).cat
+    cats = list(c.categories); pos = {v: i for i, v in enumerate(cats)}
+    codes = c.codes.to_numpy().copy(); t = df["time"].to_numpy()
+    for name, g in rel.groupby("instrument"):
+        if name not in pos:
+            continue
+        m = np.flatnonzero(codes == pos[name])
+        if not len(m):
+            continue
+        ub = g["until"].to_numpy(); ids = np.array([pos[x] for x in g["old_id"]], codes.dtype)
+        k = np.searchsorted(ub, t[m], side="right"); old = k < len(ub)
+        codes[m[old]] = ids[k[old]]
+    df = df.copy(); df["instrument"] = pd.Categorical.from_codes(codes, cats)
+    return df
+
+
+def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, months: set, verify: bool, key=("time", "instrument"), instruments=None,
+          lean: bool = False) -> tuple:
     """Rows of one table from several sources; a key present in an earlier source wins; relisted symbols split into
     their listings (relistings.csv). Returns (df, rows per source)."""
     rel = relistings(store, man)
@@ -180,11 +204,13 @@ def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, m
         if verify:
             snap.verify(store, man, rels)
         if rels:
-            d = store.read([snap.frozen(store, man, r) for r in rels], absolute=True, instruments=instruments)
+            d = store.read([snap.frozen(store, man, r) for r in rels], absolute=True, instruments=instruments, lean=lean)
             parts.append(d); counts[src] = len(d)
     if not parts:
         return pd.DataFrame(), counts
-    df = pd.concat(parts, ignore_index=True)
+    df = pd.concat(parts, ignore_index=True) if len(parts) > 1 or not lean else parts[0]
+    if lean and len(parts) > 1 and not isinstance(df["instrument"].dtype, pd.CategoricalDtype):
+        df["instrument"] = df["instrument"].astype("category")       # sources with different coin sets
     if len(parts) > 1:
         df = df.drop_duplicates(list(key), keep="first")
     df = apply_relistings(df, rel)
@@ -265,7 +291,8 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     t0 = -(-t0 // bar_ns) * bar_ns; t1 = t1 // bar_ns * bar_ns          # align to the bar grid
     times = t0 + bar_ns * np.arange((t1 - t0) // bar_ns + 1, dtype=np.int64)     # not np.arange(t0, t1, step): it sizes via float64 and drops a bar
     months = _months(t0 - bar_ns, t1)
-    df, _ = _read(store, man, sources, table, bar, months, verify, instruments=spec.get("instruments"))   # listed instruments: filtered while reading
+    f32 = spec.get("precision", "float64") == "float32"
+    df, _ = _read(store, man, sources, table, bar, months, verify, instruments=spec.get("instruments"), lean=f32)   # listed instruments: filtered while reading
     if not len(df):
         raise ValueError(f"no bars for {spec['venue']} {bar} in snapshot {man['id']} between {spec['from']} and {spec['to']}")
     df = df[(df["time"] >= t0) & (df["time"] <= t1)]
@@ -277,10 +304,10 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
             raise ValueError(f"none of the listed instruments has {bar} bars in snapshot {man['id']} between {spec['from']} and {spec['to']}: {missing[:5]}")
     if not len(df):
         raise ValueError(f"no {spec['venue']} {kind} bars in snapshot {man['id']} between {spec['from']} and {spec['to']}")
-    insts = sorted(df["instrument"].unique().tolist())
-    f32 = spec.get("precision", "float64") == "float32"
+    insts = sorted(str(x) for x in df["instrument"].unique().tolist())
     ix = _index(df, times, insts)
     raw = {k: _wide(df, k, times, insts, ix) for k in PRICE + FLOW}
+    del df, ix
     if f32:
         raw = {k: v.astype(np.float32).astype(np.float64) for k, v in raw.items()}
     fields = _fill_bars(raw)

@@ -109,15 +109,20 @@ class Store:
         return {"added": added, "conflicts": conflicts, "files": files}
 
     # ------------------------------------------------------------------ read
-    def read(self, rels: list[str], columns: list[str] | None = None, absolute: bool = False, instruments=None) -> pd.DataFrame:
+    def read(self, rels: list[str], columns: list[str] | None = None, absolute: bool = False, instruments=None, lean: bool = False) -> pd.DataFrame:
         """Concatenate files given relative to the store root (or as absolute paths), in the order given if absolute.
-        instruments: read only these rows (filtered while reading, so large joins stay small in memory)."""
+        instruments: read only these rows (filtered while reading, so large joins stay small in memory).
+        lean: float columns as float32 and text columns as categories (for float32 panels of 1-minute data)."""
         if not rels:
             return pd.DataFrame(columns=columns or [])
         paths = list(rels) if absolute else [os.path.join(self.root, r) for r in sorted(rels)]
         flt = [("instrument", "in", sorted(instruments))] if instruments is not None else None
         tabs = [pq.read_table(p, columns=columns, filters=flt) for p in paths]
-        return pa.concat_tables(tabs).to_pandas()
+        if not lean:
+            return pa.concat_tables(tabs).to_pandas()
+        f32 = lambda t: t.cast(pa.schema([pa.field(f.name, pa.float32()) if pa.types.is_floating(f.type) else f for f in t.schema]), safe=False)
+        tab = pa.concat_tables([f32(t) for t in tabs]); del tabs
+        return tab.to_pandas(strings_to_categorical=True, self_destruct=True)
 
     def first_times(self, source: str, table: str, bar: str | None) -> dict:
         """Earliest stored time per instrument over all files of a series."""
