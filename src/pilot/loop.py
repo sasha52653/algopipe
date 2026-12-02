@@ -75,7 +75,7 @@ def timeframe_lines(cfg: dict) -> dict:
         d = sub["dev"]; dd = cfg["data"][d["data"]]
         coins = f"{len(dd['instruments'])} coins" if dd.get("instruments") else "every listed coin that passes the universe filters"
         val = "; ".join(f"{cfg['data'][w['data']]['venue']} {w['from'][:10]} to {w['to'][:10]}" for w in sub["validation"]["windows"])
-        hold = "; ".join(f"{cfg['data'][w['data']]['venue']} {w['from'][:10]} to {w['to'][:10]}" for w in sub["holdout"]["windows"])
+        hold = "; ".join(f"{cfg['data'][w['data']]['venue']} {w['from'][:10]} to {(w.get('to') or 'now')[:10]}" for w in sub["holdout"]["windows"])
         out[bar] = (f"development {dd['venue']} {d['from'][:10]} to {d['to'][:10]} ({coins}); validation {val}; holdout {hold}"
                     + ("; learned models available" if sub.get("ml") and len(tf_configs(cfg)) > 1 else ""))
     return out
@@ -197,6 +197,25 @@ def check_periods(cfg: dict) -> None:
                                      f"start the data at least {cfg.get('min_lead_days', MAX_DAYS)} days earlier")
 
 
+def judged_families(cfg: dict, runs: str) -> dict:
+    """{bar: every family the registry records a result for on that timeframe's validation or holdout windows}, in any
+    campaign that used this registry (validations, holdout judgements, audits; also this campaign's, so a resumed run
+    whose last round was lost before it was saved still knows what it validated). An idea is validated once: a family
+    judged in an earlier campaign is not validated again."""
+    lines = [x for x in R.Registry(runs).lines() if x.get("status") == "ok" and x.get("windows")]
+    out = {}
+    for bar, sub in tf_configs(cfg).items():
+        J = [{"venue": v, "t0": to_ns(w["from"]), "t1": to_ns(w["to"]) if w.get("to") else None}
+             for w in sub["validation"]["windows"] + sub["holdout"]["windows"] for v in api.venues(cfg["data"][w["data"]])]
+        fams = set()
+        for x in lines:
+            if any(w["venue"] == j["venue"] and GV._overlap(w["t0"], (w["t1"] - 1) if w.get("t1") else None, j["t0"], j["t1"])
+                   for w in x["windows"] for j in J):
+                fams |= R.line_families(x)
+        out[bar] = fams - {None}
+    return out
+
+
 def by_year(bars: pd.DataFrame, bar: str) -> dict:
     """Net return per calendar year, % per year (annualized within the year), from measured ledger rows."""
     ann = 86400 * 10**9 // BAR_NS[bar] * 365
@@ -260,6 +279,7 @@ class Pilot:
         self.daily = pd.read_parquet(self.p_daily) if os.path.exists(self.p_daily) else pd.DataFrame()
         self.daily = self.daily[[c for c in self.daily.columns if int(c) <= len(self.rows)]]   # a round stopped before its rows were saved
         self.bar_of = {r["n"]: (r.get("strategy") or {}).get("bar") for r in self.rows if r.get("status") == "ok"}
+        self.judged_fams = judged_families(self.cfg, self.runs)     # {bar: families with results on its validation or holdout windows}
         self.kb = self.view = None
 
     def use(self, bar: str):
@@ -455,7 +475,7 @@ class Pilot:
 
     def ml_fill(self, s: dict) -> dict:
         """The harness's part of a model spec: training data (the development data only), seeds, subsampling."""
-        s = copy.deepcopy(s); ms = s["signal"]["model_spec"]; ml = self.ml
+        s = copy.deepcopy(s); ms = s["signal"]["model_spec"]; ml = self.T[s["bar"]]["ml"] or self.ml
         uni = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
         s["signal"]["model_spec"] = {"type": ms.get("type", "lightgbm"), "params": ms.get("params") or {}, "features": {"columns": ms["features"]["columns"]},
                                      "label": ms["label"], "train": [{"data": self.dk, "universe": uni, "rows_to": self.tcfg["dev"]["to"], "labels_to": self.tcfg["dev"]["to"]}],
@@ -503,6 +523,8 @@ class Pilot:
                 row["stage"] = "development only (did not pass the gate)"
             elif fam in self.validated:
                 row["stage"] = "development only (an earlier strategy of this family was already validated)"
+            elif R.family_ids(s) & self.judged_fams.get(s["bar"], set()):
+                row["stage"] = "development only (this family was already validated in an earlier campaign)"
             elif seen:
                 row["stage"] = (f"development only (same idea as {self.label(seen[0])}: daily returns correlated {same[seen[0]]:.2f} on development; "
                                 f"it was already validated)")
@@ -696,6 +718,8 @@ class Pilot:
             try:
                 man = json.load(open(os.path.join(dirs[x["run_id"]], "manifest.json")))
                 inp = man["inputs"]; s, ds, ex = inp["strategy"], inp["data"], inp["execution"]
+                if s.get("bar") != self.bar:                                  # another timeframe's strategy on an overlapping window
+                    continue
                 si = inp.get("signal_inputs") or {}
                 tr = si.get("train") or {}
                 dk = next((k for k, v in tr.items() if v == ds), "d")        # the data key the model was run on: the prediction cache key holds it
@@ -709,7 +733,7 @@ class Pilot:
                                 if sa == sb and b in o.panels and a not in sessions[key].panels:
                                     sessions[key].panels[a] = o.panels[b]
                 se = sessions[key]; kw = {}
-                frm = inp["window"]["from"]
+                frm = self.refit["from"] if s["signal"]["type"] == "model" and self.refit else d["from"]   # the whole window
                 if s["signal"]["type"] == "model":
                     kw = dict(signal=se.model_signal(s, dk, si["refit"]), signal_inputs=si)
                 api.run(s, ds, ex, self.store, frm, d["to"], runs=self.runs, panel=se.panel(dk), campaign=x["campaign"], **kw)

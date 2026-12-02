@@ -55,8 +55,11 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
     if any(r.get("validation") for r in rows):
         out.append("validation = whether a strategy that passed the development gate also passed on the validation periods (its results there are not shown).")
     for r in sorted({x["n"]: x for x in keep}.values(), key=lambda r: r["n"]):
-        s = r.get("strategy") or {}; d = r.get("dev")
-        sig = signal_text(s) + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
+        s = r.get("strategy") if isinstance(r.get("strategy"), dict) else {}; d = r.get("dev")
+        try:
+            sig = signal_text(s) + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
+        except (AttributeError, TypeError):                                  # an invalid answer with a malformed signal
+            sig = str(s.get("signal"))[:200]
         head = f"#{r['n']} {s.get('name', '')!s}"[:70] + (f" (by the {r['member']})" if r.get("member") else "")
         if d:
             yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (r.get("by_year") or {}).items())
@@ -115,7 +118,10 @@ def system_prompt(ml: dict | None = None, bar: str = "4h", timeframes: dict | No
     else:
         ex = [dict(e, bar=bar) for e in catalog.EXAMPLES]
         if bar != "4h":
-            ref = ref.replace('"bar": "4h"', f'"bar": "{bar}"').replace("windows `bars` are 4h bars", f"windows `bars` are {bar} bars")
+            from bt.util import BAR_NS
+            ref = (ref.replace('"bar": "4h"', f'"bar": "{bar}"').replace("windows `bars` are 4h bars", f"windows `bars` are {bar} bars")
+                   .replace("windows in bars; 6 bars = 1 day", f"windows in bars; {86400 * 10**9 // BAR_NS[bar]} bars = 1 day"))
+            ref = re.sub(r"windows up to (\d+) days \(\d+ bars\)", r"windows up to \1 days", ref)
     return SYSTEM.format(timeframes=tf, reference=ref, examples="\n".join(json.dumps(e) for e in ex))
 
 
@@ -145,9 +151,12 @@ class LLMProposer:
                 errors.append(err); note = f"YOUR LAST ANSWER WAS REJECTED: {err}\nAnswer again in the same JSON format."
                 continue
             try:
-                ans = _json(c["text"]); s = ans.get("strategy"); err = check(s) if isinstance(s, dict) else "no 'strategy' object in the answer"
+                ans = _json(c["text"]); err = None
             except Exception as e:                                        # noqa: BLE001
-                ans, s, err = {}, None, f"answer is not valid JSON: {e}"
+                ans = {}; err = f"answer is not valid JSON: {e}"
+            s = ans.get("strategy") if isinstance(ans, dict) else None
+            if err is None:                                               # check() outside the try: a governance error stops the campaign
+                err = check(s) if isinstance(s, dict) else "no 'strategy' object in the answer"
             if err is None:
                 return {"strategy": s, "hypothesis": ans.get("hypothesis"), "differs": ans.get("differs_from_earlier"), "calls": calls, "valid": True,
                         "repaired": attempt > 0, "errors": errors, "error": None}
@@ -163,8 +172,8 @@ class RandomProposer:
                ("funding_ann", {"bars": [6, 18, 42]}), ("tbi", {"bars": [6, 18, 42]}), ("volr", {}), ("vsurge", {}), ("pvcorr", {}),
                ("range", {}), ("logadv_rel", {}), ("logsig", {}), ("beta_factor", {"days": [14, 30]}), ("cnt_z", {}), ("size_z", {})]
 
-    def __init__(self, seed: int = 0):
-        self.rng = np.random.default_rng(seed)
+    def __init__(self, seed: int = 0, bar: str = "4h"):
+        self.rng = np.random.default_rng(seed); self.bar = bar
 
     def _term(self):
         name, ps = self.SIGNALS[self.rng.integers(len(self.SIGNALS))]
@@ -176,7 +185,7 @@ class RandomProposer:
         r = self.rng
         expr = " + ".join(self._term() for _ in range(int(r.integers(1, 4))))
         n = int(r.choice([3, 5, 8, 10, 15]))
-        s = {"schema": "strategy/1", "name": f"random {len(history) + 1}", "bar": "4h",
+        s = {"schema": "strategy/1", "name": f"random {len(history) + 1}", "bar": self.bar,
              "universe": {"venue": "binance", "kind": "perp", "min_adv_usd": float(r.choice([1e6, 5e6, 2e7])), "adv_days": 7, "min_history_days": 30},
              "signal": {"type": "expression", "expr": expr},
              "portfolio": {"type": "top_bottom", "n_long": n, "n_short": n, "gross": 1.0, "weight": "equal", "hold_bars": int(r.choice([1, 3, 6, 12, 18, 42])),

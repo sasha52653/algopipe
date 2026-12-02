@@ -138,13 +138,19 @@ def test_knowledge_base_shows_one_timeframe(cfg):
     assert len(View(k, vis, judge, bar="4h").results()) > 0 and View(k, vis, judge, bar="1m").results().empty
 
 
-def test_stages_keep_only_the_panels_they_read(cfg):
+def test_stages_keep_only_the_panels_they_read(cfg, monkeypatch):
     from pilot import loop as LP
-    pl = LP.Pilot(cfg, None, log=lambda m: None)
-    for k in list(pl.datas):
+    c = dict(cfg, data=dict(cfg["data"], g2=dict(cfg["data"]["g"])))
+    pl = LP.Pilot(c, None, log=lambda m: None)
+    for k in ("g", "gh", "g2"):
         pl.sess.panel(k)
     pl.keep_panels({"gh"})
-    assert set(pl.sess.panels) == {pl.dk, "gh"} - {None}
+    assert set(pl.sess.panels) == {"g", "gh", "g2"}                          # 4h panels are small: kept
+    pl.tcfg = dict(pl.tcfg, memory="lean"); pl.keep_panels({"gh"})
+    assert set(pl.sess.panels) == {"g", "gh"}                                # lean: only the development panel and what is needed
+    monkeypatch.setattr(LP, "HEAVY_BARS", ("4h",)); pl.tcfg = dict(pl.tcfg, memory=None)
+    pl.sess.panel("g2"); pl.keep_panels({"gh"}, dev=False)
+    assert set(pl.sess.panels) == {"gh"} and not any(ck[0] != "gh" for ck in pl.sess.ctx)   # heavy: everything else goes
 
 
 def test_a_failed_holdout_judgement_leaves_at_most_one_unused_release(cfg, monkeypatch):
@@ -163,3 +169,25 @@ def test_a_failed_holdout_judgement_leaves_at_most_one_unused_release(cfg, monke
     rel = GV.Vault(c["runs"]).list()["releases"]
     assert calls["n"] == 2 and [r["holdout"]["verdict"] for r in pl.rows] == ["error", "error"]
     assert len(rel) == 1 and rel[0]["used_by"] is None                     # reused, not piled up
+
+
+def test_a_family_judged_in_an_earlier_campaign_or_a_lost_round_is_not_validated_again(cfg):
+    from pilot import loop as LP, proposers as PR
+    import copy as _c, test_pilot as TP
+    c1 = dict(cfg, budget={"proposals": 1, "usd": 1.0})
+    p1 = LP.Pilot(c1, PR.ScriptedProposer([TP.A]), log=lambda m: None); p1.run()
+    assert p1.rows[0].get("validation")
+    variant = _c.deepcopy(TP.A); variant["portfolio"]["hold_bars"] = 5; variant["name"] = "A, other numbers"
+    c2 = dict(cfg, campaign="t2", out=cfg["out"] + "2", budget={"proposals": 1, "usd": 1.0})
+    p2 = LP.Pilot(c2, PR.ScriptedProposer([variant]), log=lambda m: None); p2.run()
+    r = p2.rows[0]
+    assert not r.get("validation") and "already validated in an earlier campaign" in r["stage"]
+    # a round lost before it was saved: the registry still has its validation runs, so a restart knows the family
+    c3 = dict(cfg, campaign="t3", out=cfg["out"] + "3", budget={"proposals": 2, "usd": 1.0})
+    p3 = LP.Pilot(c3, PR.ScriptedProposer([TP.C]), log=lambda m: None)
+    p = p3.proposer.propose([], p3.check); row = p3.evaluate(p); p3.advance(row)          # validated, never saved
+    assert row.get("validation")
+    c3b = dict(c3, budget={"proposals": 1, "usd": 1.0})
+    v = _c.deepcopy(TP.C); v["portfolio"]["hold_bars"] = 4; v["name"] = "C again"
+    p3b = LP.Pilot(c3b, PR.ScriptedProposer([v]), log=lambda m: None); p3b.run()
+    assert not p3b.rows[0].get("validation") and "earlier campaign" in p3b.rows[0]["stage"]

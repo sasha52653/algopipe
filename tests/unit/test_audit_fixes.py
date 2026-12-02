@@ -67,8 +67,8 @@ def test_funding_gap_of_more_than_a_day_is_missing_not_zero():
 def test_rebook_keeps_the_gross_of_a_one_sided_book():
     x = np.array([[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]]); W = PF.top_bottom(x, n_long=2, n_short=0, gross=1.0, min_names=4)
     assert np.isclose(W.sum(), 1.0)
-    src = open(B.__file__).read()
-    assert "side = gross / 2 if (nl and ns) else gross" in src
+    W2 = PF.top_bottom(x, n_long=0, n_short=2, gross=1.0, min_names=4)
+    assert np.isclose(np.abs(W2).sum(), 1.0) and (W2 <= 0).all()
 
 
 def test_not_equal_is_false_on_unknown_and_feature_signatures_are_checked():
@@ -82,6 +82,9 @@ def test_not_equal_is_false_on_unknown_and_feature_signatures_are_checked():
     with pytest.raises(E.ExprError, match="between 0 and 0.5"):
         E.parse("winsor(mom(bars=6), 0.95)")
     E.parse("mom(bars=6) != 0")
+    cx = type("Cx", (), {"panel": type("P", (), {"shape": (1, 3)})(), "universe": np.ones((1, 3), bool),
+                         "get": lambda self, name, **kw: np.array([[np.nan, 1.0, 0.0]])})()
+    assert E.evaluate(E.parse("mom(bars=6) != 0"), cx).tolist() == [[False, True, False]]   # the language: unknown is false
 
 
 def test_universe_ranks_top_n_among_the_main_venues_columns():
