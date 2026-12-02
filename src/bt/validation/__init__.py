@@ -12,7 +12,7 @@ bt validate <strategy> --data key=spec.json ... --exec <spec> --scheme <scheme>
 Verdicts: pass (exit 0), fail (1), unfrozen / vault (3). A run from uncommitted code ('dev') cannot pass.
 """
 from __future__ import annotations
-import copy, json, os, itertools
+import copy, uuid, json, os, itertools
 import numpy as np, pandas as pd
 from ..util import hash_obj, to_ns, BAR_NS
 from ..data import panel as P, snapshot as snap, scores as SC
@@ -163,9 +163,10 @@ class Session:
         sid = SC.put(self.store, pd.DataFrame({"time": test["t"][ok], "instrument": test["ins"][ok], "score": pred[ok]}))
         self.preds[pk] = wide; self._note_refit(pk, ms, s, sid, info, False)
         os.makedirs(os.path.dirname(cpath), exist_ok=True)
-        with open(cpath + ".tmp", "w") as f:
+        tmp = f"{cpath}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"          # concurrent writers never share a temporary file
+        with open(tmp, "w") as f:
             json.dump({"scores_id": sid, "blocks": info}, f)
-        os.replace(cpath + ".tmp", cpath)
+        os.replace(tmp, cpath)
         return wide
 
 
@@ -345,7 +346,11 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     lines = reg.lines()
     xw = lambda ws: [dict(w, venue=v) for w in ws for v in api.venues(datas[w["data"]])]     # every venue a window's data reads
     prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(pass_windows))
-    vw = xw(windows) + model_data_windows(base, datas, [w["data"] for w in windows])
+    exl = copy.deepcopy(ex); exl.setdefault("fill", {})                 # the longest build period any evaluation here uses
+    exl["fill"]["delay_bars"] = int(exl["fill"].get("delay_bars") or 0) + max([int(v.get("delay_bars", 0)) for v in sch.get("robustness", [])] + [0])
+    t_ref = api.to_ns("2000-01-01")
+    lead = max(t_ref - api.build_start(apply_overrides(base, c), exl, t_ref) for c in cands)
+    vw = [dict(w, t0=w["t0"] - lead) for w in xw(windows)] + model_data_windows(base, datas, [w["data"] for w in windows])
     try:
         releases = GV.Vault(runs).check(vw, consume_for=None)        # consumed once the first result is recorded
     except GV.GovernanceError as e:

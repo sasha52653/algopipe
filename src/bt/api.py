@@ -35,7 +35,8 @@ def vault_windows(ds: dict, t0: int, t1: int | None, **kw) -> list[dict]:
 def build_start(s: dict, ex: dict, frm_ns: int) -> int:
     """First bar the run decides and holds positions on: hold_bars + delay + 1 bars before the measured window (the
     staggered book is built before it), so a vault check covers the bars the run trades on, not only those it measures."""
-    n = int((s.get("portfolio") or {}).get("hold_bars", 1)) + int(((ex.get("fill") or {}).get("delay_bars")) or 0) + 1
+    n = (int((s.get("portfolio") or {}).get("hold_bars", 1)) + int(((ex.get("fill") or {}).get("delay_bars")) or 0)
+         + int(((s.get("schedule") or {}).get("delay_bars")) or 0) + 1)
     return frm_ns - n * BAR_NS[s["bar"]]
 
 

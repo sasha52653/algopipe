@@ -242,6 +242,13 @@ def evaluate(tree, cx: Context):
         return _ev(tree, cx)
 
 
+def _num(x):
+    """A condition used as a number is 1 or 0 (numpy would add two booleans as a logical OR and refuse to subtract them)."""
+    if isinstance(x, (bool, np.bool_)):
+        return float(x)
+    return x.astype(float) if isinstance(x, np.ndarray) and x.dtype == bool else x
+
+
 def _arr(x, cx):
     return np.broadcast_to(np.asarray(x, float), cx.panel.shape) if np.ndim(x) == 0 else x
 
@@ -276,9 +283,9 @@ def _ev(node, cx: Context):
     if kind == "str":
         return node[1]
     if kind == "neg":
-        return -_ev(node[2][0], cx)
+        return -_num(_ev(node[2][0], cx))
     if kind == "op":
-        a, b = (_ev(k, cx) for k in node[2]); op = node[1]
+        a, b = (_num(_ev(k, cx)) for k in node[2]); op = node[1]
         if op == "+": return a + b
         if op == "-": return a - b
         if op == "*": return a * b
@@ -294,7 +301,7 @@ def _ev(node, cx: Context):
         return np.broadcast_to(v[:, None], cx.panel.shape) if np.ndim(v) == 1 else v      # per-bar features (factor_ret, alt_ret)
     if name == "field":
         return cx.panel[args[0][1]]
-    v = [_ev(a, cx) for a in args]
+    v = [_num(_ev(a, cx)) for a in args]
     if name in TS:
         x = pd.DataFrame(_arr(v[0], cx)); n = int(_const(args[2] if name == "corr" else args[1]))
         if name in ("mean", "std", "sum"):
@@ -309,8 +316,7 @@ def _ev(node, cx: Context):
         if name == "corr": return x.rolling(n, min_periods=n).corr(pd.DataFrame(_arr(v[1], cx))).to_numpy()
     if name in CS:
         x = _cs_mask(_arr(v[0], cx), cx)
-        if name in ("demean", "zscore", "demean_within", "winsor"):
-            x = np.where(np.isfinite(x), x, np.nan)          # one infinite value would otherwise wipe out the whole bar
+        x = np.where(np.isfinite(x), x, np.nan)              # an infinite value (x / 0) is unknown: it would wipe out a bar's mean or take a top rank
         if name == "rank": return pd.DataFrame(x).rank(axis=1, pct=True).to_numpy() - 0.5
         if name == "demean": return x - np.nanmean(x, axis=1, keepdims=True)
         if name == "zscore": return (x - np.nanmean(x, axis=1, keepdims=True)) / np.nanstd(x, axis=1, keepdims=True)

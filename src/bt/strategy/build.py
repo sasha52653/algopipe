@@ -69,7 +69,7 @@ def _post(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
 def _post_steps(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
     for st in steps:
         op = st["op"]
-        if op in ("demean_within", "demean", "zscore"):           # as in the formula language: one infinite value would wipe out its bar
+        if op in ("demean_within", "demean", "zscore", "rank"):   # as in the formula language: an infinite value is unknown
             x = np.where(np.isfinite(x), x, np.nan)
         if op == "demean_within":
             x = E.demean_groups(x, cx.get(st["by"], **st.get("params", {})))

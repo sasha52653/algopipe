@@ -141,3 +141,47 @@ def test_lean_float32_reads_build_the_same_panel(gstore, monkeypatch):
     df = pd.DataFrame({"time": [1, 5, 9], "instrument": pd.Categorical(["x", "x", "y"])})
     rel = pd.DataFrame({"instrument": ["x"], "until": [6], "old_id": ["x_old"]})
     assert P.apply_relistings(df, rel)["instrument"].astype(str).tolist() == P.apply_relistings(df.astype({"instrument": str}), rel)["instrument"].tolist()
+
+
+def _cx(values):
+    v = np.asarray(values, float)
+    return type("Cx", (), {"panel": type("P", (), {"shape": v.shape})(), "universe": np.ones(v.shape, bool),
+                           "get": lambda self, name, **kw: v})()
+
+
+def test_conditions_are_numbers_in_arithmetic_and_infinities_are_unknown_to_ranks():
+    cx = _cx([[1.0, -1.0, 2.0, np.nan]])
+    assert E.evaluate(E.parse("(mom(bars=6) > 0) + (mom(bars=6) > 1)"), cx).tolist() == [[1.0, 0.0, 2.0, 0.0]]   # a count, not an OR
+    assert E.evaluate(E.parse("(mom(bars=6) > 0) - (mom(bars=6) < 0)"), cx).tolist() == [[1.0, -1.0, 1.0, 0.0]]
+    assert E.evaluate(E.parse("-(mom(bars=6) > 0)"), cx).tolist() == [[-1.0, -0.0, -1.0, -0.0]]
+    cy = _cx([[1.0, 2.0, np.inf, -np.inf]])
+    r = E.evaluate(E.parse("rank(mom(bars=6))"), cy)[0]
+    assert np.isnan(r[2]) and np.isnan(r[3]) and r[1] > r[0]
+    assert E.evaluate(E.parse("top(mom(bars=6), 1)"), cy)[0].tolist()[:2] == [0.0, 1.0]
+
+
+def test_build_start_counts_the_strategys_own_delay():
+    s = {"bar": "4h", "portfolio": {"hold_bars": 6}, "schedule": {"delay_bars": 6}}
+    assert (api.to_ns("2026-01-02") - api.build_start(s, {"fill": {"delay_bars": 0}}, api.to_ns("2026-01-02"))) // (4 * 3600 * 10**9) == 13
+
+
+def test_validate_checks_the_vault_over_the_build_period(gstore, tmp_path):
+    runs = str(tmp_path / "runs")
+    GV.Vault(runs).reserve("hyperliquid", "2026-05-05 00:00", "2026-05-10 00:00", "bounded")
+    sch = golden_scheme(); sch.pop("baseline", None); sch["robustness"] = []
+    s = golden_strategy(); s["portfolio"]["hold_bars"] = 18                        # builds its book 19 bars (3+ days) before a window
+    sch["split"]["confirm"] = [dict(w, **{"from": "2026-05-11 00:00"}) for w in sch["split"]["confirm"]][:1]
+    res = validate(s, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=runs)
+    assert res["verdict"] == "refused" and "vault" in res["reasons"][0]
+
+
+def test_funding_from_two_sources_a_few_ms_apart_is_one_settlement(tmp_path):
+    from bt.data import panel as P
+    st = Store(str(tmp_path / "s")); H = 3600 * 10**9; t = api.to_ns("2026-01-01") + np.arange(1, 4) * 8 * H
+    a = pd.DataFrame({"time": t, "instrument": "binance:perp:XUSDT", "rate": 0.0001}); a["avail_time"] = a["time"]
+    b = a.assign(time=a["time"] + 4_000_000, avail_time=a["time"] + 4_000_000)    # 4 ms later
+    st.write("binance_archive", "funding", None, a); st.write("binance_api", "funding", None, b)
+    from bt.data import snapshot as snap
+    snap.create(st, "two", "test")
+    df, _ = P._read(st, snap.load(st, "two"), ["binance_archive", "binance_api"], "funding", None, {"2026-01"}, False)
+    assert len(df) == 3
