@@ -367,6 +367,35 @@ changes.
   search on non-dev_confirm schemes (the deflated Sharpe then uses the null variance); the poison test does not
   rebuild impact or rebook callbacks, the engine fuzz does not check maker fills against the reference, and joined
   panels have no unit test (test gaps, listed for later).
+- 3 Dec 2026, 8 passes with two at high effort on strategy validation (bt validate, the pilot's stages), plus an
+  own audit of validation: re-running every validated strategy of council-tf-1 unrecorded (identical numbers) and
+  checking every stage decision of its log (`scripts/recheck_validation.py`, `scripts/check_campaign.py`: no
+  violations). 48 findings, about $18. Fixed with tests:
+  - Validation design: in a campaign over several timeframes, the 1h/15m/5m/1m development windows (to Dec 2024)
+    overlapped 4h's Binance validation (from Aug 2024), which every member saw (4h validation now starts Jan 2025;
+    `check_periods` refuses any development window overlapping any timeframe's validation or holdout); 1m-era
+    validation and holdout data began 61 days before their windows, so a strategy with a longer lookback never
+    traded there (council-tf-1 #9, a 150-day beta, failed validation on missing data; judging windows now need 180
+    days of data before them); the stress variants in the holdout rule were averaged over Binance and Hyperliquid
+    (now each venue: `all(robust(...), net > 0)`); the one-validation-per-family rule held only within a campaign and
+    was lost with an unsaved round (now read from the registry, across campaigns).
+  - bt: validate() checked the vault from the first measured bar, not the first traded one, and build periods
+    ignored a strategy's own delay; a sum of conditions was a logical OR and a difference crashed (conditions are now
+    1/0 in arithmetic, which changes strategies that added conditions); rank/top/bottom took infinities as extreme
+    values; the same funding settlement from two sources ms apart counted twice (no current snapshot has both);
+    missing values in and/or/not of a pass rule read as true or false; window overrides escaped the family checks;
+    runs without an end were treated as open-ended by the vault; the REST adapter kept a bar still open.
+  - Pipeline: a failed holdout judgement could leave vault releases unused (now reused, and reported at start);
+    governance errors inside an LLM proposer were reported as invalid answers; a malformed answer could crash every
+    resume; backfill mixed timeframes; three tests did not test what they claimed.
+  After the fixes: acceptance 17/17, 6/6, phase 3, phase 5, phase 4 and its refit all passed; engine fuzz
+  3,000/3,000; governance attacks 31/31; pipeline tests 4/4; 204 unit tests.
+  Open: the deflated-Sharpe test of the holdout rule asks for an annualized holdout Sharpe of about 25 (it uses the
+  spread of the campaign's development Sharpes and every trial in the registry), so it is practically unpassable;
+  how to correct it is a design decision. Not changed: the event engine's intrabar stop can book its adjustment on a
+  lot larger than the net position when a staggered book holds offsetting lots (an edge case; the reference
+  simulator shares the logic), and it keeps per-bar decision records that cost memory on 1-minute bars with risk
+  rules; analyst notes are scoped by period, so timeframes with the same development window share them.
 
 ## Agreed decisions for version 1
 
