@@ -549,7 +549,8 @@ class Pilot:
         venues = api.venues(self.datas[self.dk]); d = self.cfg["dev"]; t0, t1 = to_ns(d["from"]), to_ns(d["to"]); day = 86400 * 10**9
         same_v = lambda vs: sorted(str(vs).split(",")) == sorted(venues)
         inside = [same_v(vs) and a >= t0 - day and b <= t1 + day for vs, a, b in zip(res["venues"], res["t0"], res["t1"])]
-        full = {c for c, ok, b in zip(res["config"], inside, res["t1"]) if ok and abs(b - t1) <= day}
+        starts = [t0] + ([to_ns(self.refit["from"])] if self.refit else [])        # model strategies start at the first refit
+        full = {c for c, ok, a, b in zip(res["config"], inside, res["t0"], res["t1"]) if ok and abs(b - t1) <= day and min(abs(a - x) for x in starts) <= day}
         todo = res[[ok and c not in full for c, ok in zip(res["config"], inside)]].sort_values("t0").drop_duplicates("config", keep="first")
         reg = R.Registry(self.runs); dirs = {x["run_id"]: x.get("run_dir") for x in reg.lines() if x.get("kind") == "run"}
         sessions, done, failed = {}, 0, []

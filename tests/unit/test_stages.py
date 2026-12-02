@@ -78,6 +78,7 @@ def test_analyst_writes_notes_after_each_campaign(cfg, monkeypatch):
 
 def test_backfill_runs_earlier_strategies_on_the_whole_development_window(cfg):
     old = dict(cfg, campaign="old", budget={"proposals": 2, "usd": 1.0}, dev=dict(cfg["dev"], to="2026-04-05 00:00"))
+    # (a run that ends where the window ends but starts later, like council-2's second part, does not count as the whole window)
     LP.Pilot(old, PR.ScriptedProposer([A, C]), log=lambda m: None).run()
     total = R.Registry(cfg["runs"]).trials()["registry_total"]
     c = dict(cfg, campaign="new", out=cfg["out"] + "2", budget={"proposals": 1, "usd": 1.0})
