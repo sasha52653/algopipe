@@ -204,3 +204,19 @@ def test_rules_stress_each_venue_and_never_read_a_missing_value_as_a_condition()
 
 def test_a_run_without_an_end_stops_at_its_data_for_the_vault():
     assert api._end(None, {"to": "2024-08-01 00:00"}) == api.to_ns("2024-08-01 00:00") and api._end(None, {}) is None
+
+
+def test_holdout_deflation_counts_judgements_of_the_holdout_with_the_null_spread(gstore, tmp_path):
+    runs = str(tmp_path / "runs"); V = GV.Vault(runs)
+    r = V.reserve("hyperliquid", "2026-05-01 00:00", None, "holdout")
+    sch = golden_scheme(); sch.pop("baseline", None); sch.pop("search", None); sch["robustness"] = []
+    sch["split"]["dev"]["to"] = "2026-05-01 00:00"; sch["split"]["confirm"] = [{"data": "g", "from": "2026-05-01 00:00"}]
+    sch["pass"] = "all(confirm, net > -1000)"; sch["deflate"] = {"trials": "holdout_judgements", "variance": "null"}
+    outs = []
+    for k, hold in enumerate((3, 6, 12)):
+        V.release(r["id"], f"judgement {k + 1}")
+        s = golden_strategy(); s["portfolio"]["hold_bars"] = hold; s["signal"]["expr"] = ["-sum(lret, 3) / sigma", "-mom(bars=6)", "rank(vsurge())"][k]
+        outs.append(validate(s, {"g": MG.DATA}, MG.EXEC["research"], sch, gstore, runs=runs)["deflated_sharpe"])
+    assert [o["trials"] for o in outs] == [1, 2, 3] and all(o["trials_from"] == "holdout_judgements" and o["variance_from"] == "null" for o in outs)
+    assert outs[0]["sharpe_expected_max_ann"] == 0.0                         # one look: the benchmark is zero
+    assert 0 < outs[1]["sharpe_expected_max_ann"] < outs[2]["sharpe_expected_max_ann"]

@@ -143,7 +143,7 @@ def scheme(cfg: dict) -> dict:
     return {"schema": "validation/1", "name": f"{cfg['name']}: develop on {d['data']}, judge on the holdout {', '.join(w['name'] for w in cfg['holdout']['windows'])}",
             "split": {"type": "dev_confirm", "dev": {"data": d["data"], "from": d["from"], "to": d["to"]}, "confirm": [dict(w) for w in cfg["holdout"]["windows"]]},
             "search": {"on": "dev", "list": [{}], "select": {"maximize": "sharpe"}},
-            "robustness": cfg.get("robustness", []), "pass": cfg["pass"]}
+            "robustness": cfg.get("robustness", []), "pass": cfg["pass"], **({"deflate": cfg["deflate"]} if cfg.get("deflate") else {})}
 
 
 def holdout_start(cfg: dict) -> str:

@@ -32,8 +32,8 @@ LEAD = """You lead a research council searching for systematic strategies on cry
 Members: {members}. Each round every member proposes one strategy for the task you set; a deterministic backtester runs
 it on the development period. A strategy that passes the development gate (see the brief) and is a new idea is run on
 the validation periods (everyone sees only "passed" or "not passed"); one that passes validation is judged on the most
-recent data, the holdout, which nobody sees: later data, costs doubled, trades one bar late, a correction for the number
-of strategies tried; no coin may make more than 30% of the profit, and it must still be profitable without its best stretch of a tenth of the period. Passing the holdout is success. An idea
+recent data, the holdout, which nobody sees: later data, costs doubled, trades one bar late, a correction for how many
+strategies have been judged on the holdout; no coin may make more than 30% of the profit, and it must still be profitable without its best stretch of a tenth of the period. Passing the holdout is success. An idea
 is validated only once.
 
 Your job is to set each member's next task. You decide where the council searches: which timeframes, kinds of strategy

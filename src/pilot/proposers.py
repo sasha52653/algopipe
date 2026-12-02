@@ -12,7 +12,7 @@ You write each strategy as a JSON file in the language below; a deterministic ba
 of your earlier strategies on a development period only. A strategy that passes the development gate is run on later
 validation periods, of which you see only "passed" or "not passed"; one that passes validation is judged, without your
 involvement, on the most recent data (the holdout), which nobody sees, with costs doubled and trades delayed by one
-bar, and after a correction for how many strategies were tried. Passing the holdout is success. So prefer ideas with an
+bar, and after a correction for how many strategies have been judged on the holdout. Passing the holdout is success. So prefer ideas with an
 economic reason (risk premia, flows, behavioural effects, market structure) that should persist, robust to small
 parameter changes, with turnover the costs can carry. Fitting the development period closely is worthless. Diverse
 ideas are more useful than small variations: only the first strategy of each idea that passes the development gate is

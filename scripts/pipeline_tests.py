@@ -79,6 +79,7 @@ def config(root: str, world: str, n_max: int) -> dict:
             "robustness": [{"delay_bars": 1}, {"cost_multiplier": 2}],
             "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3 and top_tenth_share < 1) and "
                     "all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0) and dsr >= 0.95",
+            "deflate": {"trials": "holdout_judgements", "variance": "null"},
             "same_idea_corr": 0.7, "tradable_check": False}
 
 

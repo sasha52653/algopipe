@@ -123,13 +123,16 @@ PYTHONPATH=src python3 -m pilot run      --config pilots/council_4.json --propos
    cap is mostly a noise test on a short window: simulated with steady edges, a true Sharpe-3 strategy keeps its best
    tenth under 30% of the profit only 18% of the time on a 6-month holdout and 7% on a 2-month one, but stays
    profitable without it 91% and 70% of the time; a real Sharpe-3.9 synthetic strategy failed a 30% cap at 38%),
-   positive net one bar late and with doubled costs, DSR >=
-   0.95 at the campaign's number of trials. The holdout is reserved in the vault; the pilot records a single-use
+   positive net one bar late and with doubled costs on each venue, deflated Sharpe >= 0.95 (`deflate`:
+   trials = how many strategies have ever been judged on the holdout, all timeframes together, counted from the
+   vault's consumed releases; spread = the no-skill 1/T. Nobody selects on the holdout, so the multiplicity that
+   matters there is how often it was looked at. One judgement needs an annualized Sharpe of about 2.3 on a 6-month
+   holdout, 2.9 on 4 months, 4.1 on 2 months; ten need about 4.6, 5.6, 8.1). The holdout is reserved in the vault; the pilot records a single-use
    release for each judgement, noting the strategy that passed validation. Passing is success, logged as SUCCESS.
 
 Timeframes. One campaign can offer several (`timeframes` in the config, `pilots/council_tf_1.json`): each strategy
 picks its bar, and every stage uses that bar's periods. Daily returns (the same-idea rule) and the knowledge base are
-compared within a timeframe; the deflated Sharpe counts the trials of the whole campaign. 5m, 15m and 1h bars are built
+compared within a timeframe; the holdout's deflated Sharpe counts every judgement on the holdout, all timeframes together. 5m, 15m and 1h bars are built
 from the 1-minute archive (`bt data derive`, source `binance_from_1m`: the minutes closing in each bar; built 4h bars
 equal Binance's native 4h bars on every field but 3 opens of ~58,000). 4h uses the native bars, which start in 2021.
 A holdout is shorter and later on faster bars, inside the same vault reservation; the knowledge base hides any result
@@ -390,9 +393,9 @@ changes.
     resume; backfill mixed timeframes; three tests did not test what they claimed.
   After the fixes: acceptance 17/17, 6/6, phase 3, phase 5, phase 4 and its refit all passed; engine fuzz
   3,000/3,000; governance attacks 31/31; pipeline tests 4/4; 204 unit tests.
-  Open: the deflated-Sharpe test of the holdout rule asks for an annualized holdout Sharpe of about 25 (it uses the
-  spread of the campaign's development Sharpes and every trial in the registry), so it is practically unpassable;
-  how to correct it is a design decision. Not changed: the event engine's intrabar stop can book its adjustment on a
+  The deflated-Sharpe test of the holdout rule asked for an annualized holdout Sharpe of about 25 (the spread of the
+  campaign's development Sharpes and every trial in the registry): practically unpassable. Decided: count the
+  judgements on the holdout (all timeframes together) with the no-skill spread (`deflate` in the scheme). Not changed: the event engine's intrabar stop can book its adjustment on a
   lot larger than the net position when a staggered book holds offsetting lots (an edge case; the reference
   simulator shares the logic), and it keeps per-bar decision records that cost memory on 1-minute bars with risk
   rules; analyst notes are scoped by period, so timeframes with the same development window share them.

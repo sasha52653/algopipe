@@ -277,6 +277,25 @@
   },
   "pass": {
    "type": "string"
+  },
+  "deflate": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "How the deflated Sharpe counts trials. trials: 'registry' (default: the largest of the family, campaign, registry and planned counts) or 'holdout_judgements' (every validation or run that consumed a release of a vault reservation this validation touches, this one included: on a holdout nobody selected on, the multiplicity is how often it was looked at). variance: 'trials' (default: the spread of comparable trials' Sharpes) or 'null' (1/T, the spread of Sharpe from luck alone).",
+   "properties": {
+    "trials": {
+     "enum": [
+      "registry",
+      "holdout_judgements"
+     ]
+    },
+    "variance": {
+     "enum": [
+      "trials",
+      "null"
+     ]
+    }
+   }
   }
  }
 }

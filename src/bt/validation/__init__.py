@@ -273,6 +273,14 @@ def trial_sharpes(reg, campaign: str | None, fams, ref: list[dict]) -> tuple[lis
     return [], "null", 0
 
 
+def holdout_judgements(runs: str, windows: list[dict]) -> int:
+    """How many times the holdout these windows touch has been looked at: distinct runs and validations that consumed a
+    release of any vault reservation the windows overlap (all timeframes and venues together; this validation included
+    once its first result is recorded). At least 1."""
+    v = GV.Vault(runs).list(); ids = {r["id"] for r in GV.Vault(runs).touches(windows)}
+    return max(1, len({x["used_by"] for x in v["releases"] if x["vault_id"] in ids and x["used_by"] is not None}))
+
+
 def load_scheme(x) -> dict:
     s = _obj(x)
     from ..schemas import validate as vs
@@ -455,10 +463,17 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     tr = reg.trials_union(fams, campaign)
     pooled = pool_daily([daily(wres[w["name"]]["bars"]) for w in prim])
     # every trial in the registry counts, whatever campaign it was filed under: a new campaign name is not a clean slate
-    n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, tr["registry_total"] or 1, int(planned_trials or 1))
-    sh, sh_from, sh_tests = trial_sharpes(reg, campaign, fams, ref_windows(sch, datas, base["bar"]))
+    df = sch.get("deflate") or {}
+    if df.get("trials") == "holdout_judgements":
+        n_tr = holdout_judgements(runs, vw); n_from = "holdout_judgements"
+    else:
+        n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, tr["registry_total"] or 1, int(planned_trials or 1)); n_from = "registry"
+    if df.get("variance") == "null":
+        sh, sh_from, sh_tests = [], "null", 0
+    else:
+        sh, sh_from, sh_tests = trial_sharpes(reg, campaign, fams, ref_windows(sch, datas, base["bar"]))
     dsr = stats.deflated_sharpe(pooled, n_tr, [x / np.sqrt(365) for x in sh])
-    dsr.update({"variance_from": sh_from, "variance_trials": len(sh), "variance_test_runs_left_out": sh_tests})
+    dsr.update({"trials_from": n_from, "variance_from": sh_from, "variance_trials": len(sh), "variance_test_runs_left_out": sh_tests})
     env["scalars"] = {"dsr": dsr.get("dsr"), "trials": float(n_tr)}
     pass_value = None
     if not reasons:
