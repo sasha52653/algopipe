@@ -13,7 +13,7 @@ from test_pilot import cfg, strat, A, C  # noqa: F401  (the fixture and strategi
 def campaign1(cfg):
     c = dict(cfg, budget={"proposals": 2, "usd": 1.0}, campaign="t1")
     pl = LP.Pilot(c, PR.ScriptedProposer([A, C]), log=lambda m: None)
-    pl.run(); pl.audit()
+    pl.run()
     k = KB(os.path.join(os.path.dirname(cfg["out"]), "kb", "kb.sqlite"))
     return c, pl, k
 
@@ -25,7 +25,7 @@ def sources(c):
 def test_sync_is_complete_and_idempotent(campaign1):
     c, pl, k = campaign1
     r = k.sync(*sources(c))
-    assert r["research"]["runs"] == 2 and r["research"]["validations"] == 2 and r["proposals"] == 2     # 2 dev runs (both validated: no audit)
+    assert r["research"]["runs"] == 4 and r["research"]["validations"] == 2 and r["proposals"] == 2     # 2 dev runs, 2 validation runs, 2 holdout judgements
     s1 = k.stats()
     assert s1["strategies"] == 2 and s1["validations"] == 2 and s1["proposals"] == 2
     assert k.sync(*sources(c))["research"] == {"runs": 0, "validations": 0, "missing": 0} and k.stats() == s1
@@ -40,20 +40,20 @@ def test_view_hides_judging_windows_and_refuses_overlap(campaign1):
     vis, judge = windows_for(c)
     v = View(k, vis, judge)
     res = v.results()
-    conf_t0 = pl.rows[0]["confirm"] and min(w["t0"] for w in json.loads(k.q("SELECT windows FROM validations")["windows"][0]) if w["name"] == "c1")
-    assert len(res) == 4 and (res["t1"] <= conf_t0).all()             # dev runs and the validations' dev windows only
-    assert v.validations().empty                                        # a verdict depends on the confirmation window
+    v_t0 = min(w["t0"] for w in json.loads(k.q("SELECT windows FROM validations")["windows"][0]) if w["name"] == "h1")
+    assert len(res) == 4 and (res["t1"] <= v_t0).all()                # dev runs and the holdout judgements' dev windows only (validation runs hidden)
+    assert v.validations().empty                                        # a verdict depends on the holdout window
     assert len(v.results(kinds=("robustness",))) == 0
     with pytest.raises(ValueError):
         View(k, [{"venue": "hyperliquid", "from": "2026-03-17 00:00", "to": "2026-05-01 00:00"}], judge)
     with pytest.raises(ValueError):
         View(k, [{"venue": "hyperliquid", "from": "2026-03-17 00:00", "to": None}], [])
     d = v.digest()
-    assert "KNOWLEDGE BASE" in d and "-mom(bars=6)" in d and "c1" not in d
+    assert "KNOWLEDGE BASE" in d and "-mom(bars=6)" in d and "h1" not in d and "v1" not in d
     assert d.count("ALREADY JUDGED") == 2                               # both strategies were validated: that much is shown, never the result
-    for r in pl.rows:                                                   # no confirmation figure reaches the digest
-        cn = r["confirm"]["windows"]["c1"]["net"]
-        assert f"net {cn:.1f}%/yr" not in d
+    for r in pl.rows:                                                   # no validation or holdout figure reaches the digest
+        for cn in (r["holdout"]["windows"]["h1"]["net"], r["validation_metrics"]["v1"]["net"]):
+            assert f"net {cn:.1f}%/yr" not in d
 
 
 def test_test_runs_and_insight_scope(campaign1):

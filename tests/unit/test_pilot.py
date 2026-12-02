@@ -26,12 +26,13 @@ def cfg(tmp_path, monkeypatch):
     shutil.copytree(os.path.join(G, "store"), root, ignore=shutil.ignore_patterns("models", "cache"))
     runs = str(tmp_path / "runs"); monkeypatch.setenv("BT_GOVERNANCE", runs)
     c = {"name": "t", "campaign": "t", "store": str(root), "runs": runs, "out": str(tmp_path / "out"), "budget": {"proposals": 6, "usd": 1.0},
-         "data": {"g": dict(MG.DATA)}, "execution": copy.deepcopy(MG.EXEC["research"]),
-         "dev": {"data": "g", "from": "2026-03-17 00:00", "to": "2026-04-20 00:00"},
-         "confirm": [{"name": "c1", "data": "g", "from": "2026-04-20 00:00", "to": "2026-05-30 00:00"}],
-         "holdout": {"from": "2026-05-30 00:00", "venues": ["hyperliquid"]},
-         "gate": "net > -1000", "robustness": [{"delay_bars": 1}], "pass": "all(confirm, net > -1000) and robust(delay_bars=1).net > -1000 and dsr >= 0"}
-    GV.Vault(runs).reserve("hyperliquid", "2026-05-30 00:00", None, "holdout")
+         "data": {"g": dict(MG.DATA, to="2026-05-05 00:00"), "gh": dict(MG.DATA)}, "execution": copy.deepcopy(MG.EXEC["research"]),
+         "dev": {"data": "g", "from": "2026-03-12 00:00", "to": "2026-04-15 00:00"},
+         "gate": "net > -1000",
+         "validation": {"gate": "all(validation, net > -1000)", "windows": [{"name": "v1", "data": "g", "from": "2026-04-15 00:00", "to": "2026-05-05 00:00"}]},
+         "holdout": {"windows": [{"name": "h1", "data": "gh", "from": "2026-05-05 00:00", "to": "2026-05-30 00:00"}]},
+         "robustness": [{"delay_bars": 1}], "pass": "all(confirm, net > -1000) and robust(delay_bars=1).net > -1000 and dsr >= 0"}
+    GV.Vault(runs).reserve("hyperliquid", "2026-05-05 00:00", None, "holdout")
     return LP.load_config(c)
 
 
@@ -49,20 +50,25 @@ def test_loop_visibility_trials_family_and_dedupe(cfg):
     rows = pl.rows
     assert [x["status"] for x in rows] == ["ok", "invalid", "invalid", "ok", "ok"] and r["stop"].startswith("proposal budget")
     assert "identical to strategy #1" in rows[2]["error"]
-    assert rows[0]["confirm"] and rows[4]["confirm"] and "confirm" not in rows[3]                   # one confirmation per family
-    assert "already went to confirmation" in rows[3]["stage"] and rows[0]["family"] == rows[3]["family"]
-    # what the proposer saw: only the whitelisted keys, never a confirmation result, even in the prompt text
+    assert rows[0]["validation"] == "passed" and rows[0]["holdout"] and rows[4]["holdout"] and "validation" not in rows[3]   # one validation per family
+    assert "already validated" in rows[3]["stage"] and rows[0]["family"] == rows[3]["family"]
+    # what the proposer saw: only the whitelisted keys, of validation only the word, never a holdout result
     for hist in p.seen:
         for h in hist:
-            assert set(h) <= set(LP.VISIBLE) and "confirm" not in h
-    c1 = rows[0]["confirm"]["windows"]["c1"]
+            assert set(h) <= set(LP.VISIBLE) and "holdout" not in h and "validation_metrics" not in h
+    h1, v1 = rows[0]["holdout"]["windows"]["h1"], rows[0]["validation_metrics"]["v1"]
     for text in p.prompts:
-        assert "c1" not in text and f"{c1['sharpe']:.2f}" not in text.replace(f"{rows[0]['dev']['sharpe']:.2f}", "")
+        rest = text.replace(f"{rows[0]['dev']['sharpe']:.2f}", "")
+        assert "h1" not in text and f"{h1['sharpe']:.2f}" not in rest and f"{v1['sharpe']:.2f}" not in rest
     # trials: each distinct configuration run once is one trial of the campaign; the validation used the planned budget
     tr = R.Registry(cfg["runs"]).trials_union(R.family_ids(A), "t")
     assert tr["campaign"] == 3 and tr["this_strategy_family"] == 2
-    assert rows[0]["confirm"]["dsr"]["trials"] >= cfg["budget"]["proposals"]
-    assert rows[0]["confirm"]["verdict"] in ("pass", "fail") and rows[0]["confirm"]["windows"].keys() == {"dev", "c1"}
+    assert rows[0]["holdout"]["dsr"]["trials"] >= cfg["budget"]["proposals"]
+    assert rows[0]["holdout"]["verdict"] in ("pass", "fail") and rows[0]["holdout"]["windows"].keys() == {"dev", "h1"}
+    assert rows[0]["success"] == (rows[0]["holdout"]["verdict"] == "pass")
+    # the holdout judgement recorded its vault releases, one per reservation, consumed by the validation
+    v = GV.Vault(cfg["runs"]).list()
+    assert len(v["releases"]) == 2 and all(r["used_by"] for r in v["releases"]) and "holdout judgement" in v["releases"][0]["note"]
 
 
 def test_budget_stop_and_resume(cfg):
@@ -93,7 +99,7 @@ def test_holdout_required(cfg, tmp_path, monkeypatch):
     runs2 = str(tmp_path / "runs2"); monkeypatch.setenv("BT_GOVERNANCE", runs2)
     with pytest.raises(GovernanceError):
         LP.Pilot(dict(cfg, runs=runs2), PR.ScriptedProposer([A]), log=lambda m: None).run()
-    late = dict(cfg, confirm=[dict(cfg["confirm"][0], to="2026-06-30 00:00")])
+    late = dict(cfg, validation=dict(cfg["validation"], windows=[dict(cfg["validation"]["windows"][0], data="gh", to="2026-05-10 00:00")]))
     monkeypatch.setenv("BT_GOVERNANCE", cfg["runs"])
     with pytest.raises(ValueError):
         LP.Pilot(late, PR.ScriptedProposer([A]), log=lambda m: None).run()
@@ -112,10 +118,10 @@ def test_llm_proposer_repairs_once(cfg, monkeypatch):
 
 def test_random_baseline_and_report(cfg):
     pl = LP.Pilot(dict(cfg, budget={"proposals": 4, "usd": 1}), PR.RandomProposer(3), log=lambda m: None)
-    pl.run(); pl.audit()
+    pl.run()
     assert all(r["status"] in ("ok", "invalid") for r in pl.rows) and any(r["status"] == "ok" for r in pl.rows)
     s = RP.summarize(cfg["out"])
-    assert s["proposals"] == 4 and s["dev"]["valid"] >= 1 and "c1" in s.get("decay", {})
+    assert s["proposals"] == 4 and s["dev"]["valid"] >= 1 and s["validation"]["validated"] >= 1
     assert "# Pilot report" in RP.markdown([s, s])
 
 
@@ -127,20 +133,20 @@ def test_catalog_examples_and_prompt_fit():
     assert len(sp) < 20000 and "top_bottom" in sp and "funding_ann" in sp and "{" in sp
 
 
-def test_same_idea_by_returns_goes_to_confirmation_once(cfg):
+def test_same_idea_by_returns_is_validated_once(cfg):
     a2 = strat("-mom(bars=6) * 2 + 0", name="A reworded")                       # other formula, other family, same positions
     assert R.family_id(a2) != R.family_id(A)
     p = Seen([A, a2, C])
     pl = LP.Pilot(dict(cfg, budget={"proposals": 3, "usd": 1.0}), p, log=lambda m: None)
     pl.run()
     r1, r2, r3 = pl.rows
-    assert r1.get("confirm") and "confirm" not in r2 and "same idea as #1" in r2["stage"] and r2["nearest"][0] == "#1" and r2["nearest"][1] > 0.99
+    assert r1.get("validation") and "validation" not in r2 and "same idea as #1" in r2["stage"] and r2["nearest"][0] == "#1" and r2["nearest"][1] > 0.99
     assert r2["same_idea"] == ["#1"] and r3["nearest"][1] < 0.7
     assert any(h.get("nearest") for h in p.seen[-1])                            # the proposer sees the closest earlier strategy
     s = RP.summarize(cfg["out"])
     assert s["diversity"]["ideas"] == 2 and s["diversity"]["families"] == 3
     more = LP.Pilot(dict(cfg, budget={"proposals": 3, "usd": 1.0}), PR.ScriptedProposer([]), log=lambda m: None)
-    assert list(more.daily.columns) == ["1", "2", "3"] and more.confirmed_n == {1, 3}         # resume keeps the returns
+    assert list(more.daily.columns) == ["1", "2", "3"] and more.validated_n == {1, 3}         # resume keeps the returns
 
 
 def test_report_first_n_and_overlap_between_arms(cfg):
@@ -175,12 +181,13 @@ def test_model_strategies_train_walk_forward_and_validate(cfg):
     pl = LP.Pilot(c, p, log=lambda m: None)
     pl.run()
     r1, r2 = pl.rows
-    assert r1["status"] == "ok" and r1["confirm"]["windows"].keys() == {"dev", "c1"}, r1.get("error")
+    assert r1["status"] == "ok" and r1["validation"] in ("passed", "not passed") and "v1" in r1["validation_metrics"], r1.get("error")
+    assert r1["validation"] == "not passed" or r1["holdout"]["windows"].keys() == {"dev", "h1"}
     ms = r1["strategy"]["signal"]["model_spec"]
     assert ms["train"] == [{"data": "g", "universe": {k: v for k, v in UNI.items() if k not in ("venue", "kind")}, "rows_to": c["dev"]["to"], "labels_to": c["dev"]["to"]}] and ms["seeds"] == [0]
     man = json.load(open(os.path.join(c["runs"], r1["dev_run"], "manifest.json")))
     assert man["inputs"]["signal_inputs"]["refit"]["from"] == ML["refit"]["from"] and man["inputs"]["window"]["from"] == ML["refit"]["from"]
-    assert r1["family"] == r2["family"] and r1["config"] != r2["config"] and "family already went to confirmation" in r2["stage"]
+    assert r1["family"] == r2["family"] and r1["config"] != r2["config"] and "family was already validated" in r2["stage"]
     assert "model ridge" in p.prompts[-1] and "m=mom(bars=6)" in p.prompts[-1]
 
 
@@ -207,7 +214,9 @@ def test_shipped_configs_load():
     assert files
     for f in files:
         c = LP.load_config(f)
-        assert c["holdout"]["from"] and "{n_max}" in c["brief"]
+        assert c["holdout"]["windows"] and c["validation"]["windows"] and "{n_max}" in c["brief"]
+        assert c["bt_fingerprint"] == LP.bt_fingerprint(), f"{f} pins bt {c['bt_fingerprint']}, the code is {LP.bt_fingerprint()}: bt changed (a new version needs a new pin)"
+        LP.scheme(c)
         if c.get("ml"):
             assert LP.ml_refit(c)["from"] == c["ml"]["refit"]["from"]
             assert LP.scheme_ml(c)["split"]["dev"]["from"] == c["ml"]["refit"]["from"]

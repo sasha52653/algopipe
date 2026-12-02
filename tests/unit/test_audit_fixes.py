@@ -93,23 +93,22 @@ def test_universe_ranks_top_n_among_the_main_venues_columns():
     assert m[-1, :2].all() and not m[:, 2:].any()             # once a day of volume exists, both main coins rank in the top 2
 
 
-def test_council_send_accepts_hash_numbers(cfg):
+def test_council_ignores_a_malformed_lead_answer(cfg, monkeypatch):
     from test_council import Fake, lead_fn, ans, SPEC
     from pilot import loop as LP, council as CO
     from test_pilot import A
-    import pilot.council as C
     calls = {"n": 0}
 
     def lead(s, u):
         calls["n"] += 1
-        return json.dumps({"send": ["#1"], "hold": {"#9": "x"}, "next": "not a dict"}) if calls["n"] > 1 else lead_fn([{"send": [], "next": {}}])(s, u)
+        return json.dumps({"send": ["#1"], "next": "not a dict"}) if calls["n"] > 1 else lead_fn([{"next": {}}])(s, u)
     models = {"gpt": lambda s, u: ans(A), "sonnet": lambda s, u: "x", "qwen": lambda s, u: "x", "haiku": lambda s, u: "x", "lead": lead}
-    C.Client = lambda m: Fake(lambda s, u: json.dumps({"score": 50, "concerns": []}) if s.startswith("You review") else models[m["id"]](s, u))
+    monkeypatch.setattr(CO, "Client", lambda m: Fake(models[m["id"]]))
     c = dict(cfg, campaign="co", gate="net > -1000", budget={"proposals": 2, "usd": 5.0})
     pl = LP.Pilot(c, None, log=lambda m: None)
     co = CO.Council(pl, dict(SPEC, members=SPEC["members"][:1]), "brief", None)
     co.run(max_rounds=1)
-    assert pl.rows[0].get("confirm") and isinstance(co.plan, dict)
+    assert pl.rows[0].get("validation") and isinstance(co.plan, dict)
 
 
 from test_pilot import cfg  # noqa: E402,F401

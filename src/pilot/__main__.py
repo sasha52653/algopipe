@@ -1,8 +1,9 @@
-"""python -m pilot run --config pilots/hl_pilot_1.json [--proposer random --seed 0] [--runs DIR --out DIR --campaign NAME] [--audit]
-python -m pilot audit --config ...           every valid proposal on the confirmation windows (after the run)
+"""python -m pilot run --config pilots/... [--proposer random --seed 0] [--runs DIR --out DIR --campaign NAME]
+python -m pilot council --config pilots/... [--rounds N]
+python -m pilot backfill --config pilots/... earlier strategies run on the config's whole development window (no new trials)
+python -m pilot fingerprint                  the backtester's code fingerprint (what a config pins as bt_fingerprint)
 python -m pilot report OUT [OUT ...] [--md report.md]
-python -m pilot prompt --config ...          the prompts the model gets (no key needed)
-python -m pilot backfill --config ...        with dev.split: earlier campaigns' strategies run on the first part too"""
+python -m pilot prompt --config ...          the prompts the model gets (no key needed)"""
 from __future__ import annotations
 import argparse, json, os, sys, time
 
@@ -38,19 +39,21 @@ def _proposer(cfg, a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m pilot"); sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "audit", "prompt", "council", "backfill"):
+    sub.add_parser("fingerprint")
+    for name in ("run", "prompt", "council", "backfill"):
         p = sub.add_parser(name); p.add_argument("--config", required=True)
         p.add_argument("--proposer", choices=["llm", "random"], default="llm"); p.add_argument("--seed", type=int, default=0)
         p.add_argument("--runs"); p.add_argument("--out"); p.add_argument("--campaign"); p.add_argument("--proposals", type=int); p.add_argument("--usd", type=float)
         p.add_argument("--model", help="OpenRouter model id in place of the config's"); p.add_argument("--no-kb", action="store_true", help="without the knowledge base")
-        if name in ("run", "council"):
-            p.add_argument("--audit", action="store_true", help="afterwards, run every valid proposal on the confirmation windows")
         if name == "council":
             p.add_argument("--rounds", type=int, help="stop after this many rounds")
     p = sub.add_parser("report"); p.add_argument("outs", nargs="+"); p.add_argument("--md"); p.add_argument("--json")
     p.add_argument("--first", type=int, help="only the first N proposals of each arm")
     a = ap.parse_args(argv)
     log = lambda m: print(time.strftime("%H:%M:%S"), m, flush=True)
+    if a.cmd == "fingerprint":
+        from .loop import bt_fingerprint
+        print(bt_fingerprint()); return 0
     if a.cmd == "report":
         from . import report as RP
         outs = [os.path.expanduser(o) for o in a.outs]
@@ -79,15 +82,12 @@ def main(argv=None):
         return 0
     from .loop import Pilot
     if a.cmd == "backfill":
-        Pilot(cfg, None, log).backfill()
-        return 0
+        Pilot(cfg, None, log).backfill(); return 0
     if a.cmd == "council":
         from .council import Council
         pl = Pilot(cfg, None, log)
         co = Council(pl, cfg["council"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), (cfg.get("model") or {}).get("key_file"))
         log(json.dumps(co.run(max_rounds=a.rounds)))
-        if a.audit:
-            pl.audit()
         from . import report as RP
         arm = RP.summarize(cfg["out"]); open(os.path.join(cfg["out"], "report.md"), "w").write(RP.markdown([arm]))
         json.dump(arm, open(os.path.join(cfg["out"], "report.json"), "w"), indent=1, default=str)
@@ -95,8 +95,6 @@ def main(argv=None):
     pl = Pilot(cfg, _proposer(cfg, a), log)
     if a.cmd == "run":
         r = pl.run(); log(json.dumps(r))
-    if a.cmd == "audit" or getattr(a, "audit", False):
-        pl.audit()
     from . import report as RP
     arm = RP.summarize(cfg["out"]); open(os.path.join(cfg["out"], "report.md"), "w").write(RP.markdown([arm]))
     json.dump(arm, open(os.path.join(cfg["out"], "report.json"), "w"), indent=1, default=str)

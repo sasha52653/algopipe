@@ -4,13 +4,13 @@
      the contrarian, may answer a round later instead of holding the round up)
   2. each answer is checked and run on the development window (a recorded trial); a cheap model repairs an invalid
      file once
-  3. a critic from another lab reviews each strategy's development results; the author of a strategy that passed the
-     gate answers the critique (the debate)
-  4. the orchestrator decides which eligible strategies go to the frozen validation and sets each member's next task
+  3. every strategy that passes the development gate and is a new idea goes to validation, and on to the holdout if
+     it passes: mechanically, strategies pass the backtests or they do not (no critic, no lead decision)
+  4. the orchestrator reads the round and sets each member's next task
 
 Everything runs through the pilot's loop: trials, the same-idea rule (within the campaign and against the knowledge
-base), the frozen validation, logs and the knowledge base. No member, critic or orchestrator ever sees a confirmation
-result: prompts are built only from development results, whitelisted by loop.visible."""
+base), validation, the holdout, logs and the knowledge base. No member or the orchestrator ever sees a holdout result,
+and of validation only "passed" or "not passed": prompts are built only from rows whitelisted by loop.visible."""
 from __future__ import annotations
 import concurrent.futures as cf, json, os, time
 from . import proposers as PR
@@ -27,35 +27,20 @@ ROLE = {
                   "so far (see the best ideas and the closest-earlier correlations). Do not refine an existing idea.",
 }
 
-LEAD = """You lead a research council searching for systematic strategies on crypto perpetual futures (4-hour bars).
+LEAD = """You lead a research council searching for systematic strategies on crypto perpetual futures.
 Members: {members}. Each round every member proposes one strategy for the task you set; a deterministic backtester runs
-it on the development period, and a critic from another lab reviews it. A strategy that passes the development gate (see
-the brief) and does not repeat an idea already judged is eligible, and you decide whether it goes to the hidden
-judgement: later periods on Binance and on Hyperliquid, costs doubled, trades one bar late, a correction for the number
-of strategies tried, and no coin or month may make more than 30% of the profit. An idea is judged only once, so send
-only strategies you expect to hold up: an economic reason, steady across years, not concentrated, simple. You never see
-hidden results, only development results.
+it on the development period. A strategy that passes the development gate (see the brief) and is a new idea is run on
+the validation periods (everyone sees only "passed" or "not passed"); one that passes validation is judged on the most
+recent data, the holdout, which nobody sees: later data, costs doubled, trades one bar late, a correction for the number
+of strategies tried, and no coin or month may make more than 30% of the profit. Passing the holdout is success. An idea
+is validated only once.
 
-You also set each member's next task. Use the knowledge base and this campaign to steer: explore what is untested,
-make promising but fragile ideas robust, keep the contrarian away from the dominant ideas. Give concrete tasks
+Your job is to set each member's next task. Use the knowledge base and this campaign to steer: explore what is
+untested, make promising but fragile ideas robust, keep the contrarian away from the dominant ideas. Give concrete tasks
 (mechanism, features, book, holding period), not formulas to copy.{ml}
 
 Answer with one JSON object:
-{{"send": [<numbers of eligible strategies to send>], "hold": {{"<number>": "<reason>"}}, "notes": "<what this round taught, 1-3 sentences>",
- "next": {{{roles}}}}}"""
-
-CRITIC = """You review a strategy another researcher proposed for crypto perpetual futures (4-hour bars). You see its
-hypothesis and its results on the development period. It may later be judged on hidden periods and another exchange,
-with costs doubled, trades one bar late, and no coin or month allowed to make more than 30% of the profit. Be skeptical
-and specific: is there an economic reason; does one year carry it; is it fragile (many conditions, thresholds tuned to
-the period); does its turnover leave room for doubled costs; does it repeat an earlier idea (the closest earlier
-strategy is shown)? Score how likely it is to pass that judgement, 0 to 100: most strategies that look good on the
-development period fail it, so 50 means a strategy you would bet on, and use the whole range to separate strong from weak.
-Answer with one JSON object:
-{"score": <0-100>, "concerns": ["..."], "fix": "<one change that would make it more robust>"}"""
-
-REBUT = """You proposed the strategy below and a critic from another lab reviewed it. Answer the concerns briefly and
-honestly, and concede where the critic is right. Answer with one JSON object: {"response": "...", "concede": true | false}"""
+{{"notes": "<what this round taught, 1-3 sentences>", "next": {{{roles}}}}}"""
 
 REPAIR = """The strategy file below was rejected by the backtester. Fix only what the error requires and keep the idea.
 Answer with one JSON object in the same format: {"hypothesis": "...", "differs_from_earlier": "...", "strategy": {...}}"""
@@ -67,15 +52,6 @@ def _parse(text: str):
         return ans, s, (None if isinstance(s, dict) else "no 'strategy' object in the answer")
     except Exception as e:                                                    # noqa: BLE001
         return {}, None, f"answer is not valid JSON: {e}"
-
-
-def score_of(x) -> int | None:
-    """A critic's score as an integer in 0..100, None when it gave none."""
-    try:
-        v = float(str(x).strip().rstrip("%").split("/")[0])
-    except (TypeError, ValueError):
-        return None
-    return int(round(min(100.0, max(0.0, v)))) if v == v else None
 
 
 def _obj(text: str) -> dict:
@@ -94,10 +70,9 @@ class Council:
         mk = lambda m: Client(dict(m, key_file=m.get("key_file") or key_file))
         self.lead, self.lead_id = mk(spec["orchestrator"]), spec["orchestrator"]["id"]
         self.members = {m["role"]: {"client": mk(m), "id": m["id"], "blocking": m.get("blocking", True)} for m in spec["members"]}
-        self.critics = spec.get("critics") or {}
         self.repairer = mk(spec["repairer"]) if spec.get("repairer") else None
         self.system = PR.system_prompt(pilot.ml); self.knowledge = ""
-        # the lead reads a shorter context than the members: a shorter digest, fewer earlier strategies, condensed critiques
+        # the lead reads a shorter context than the members: a shorter digest, fewer earlier strategies
         self.lead_rows, self.lead_chars, self.lead_knowledge = int(spec.get("lead_rows", 24)), int(spec.get("lead_digest_chars", 5000)), ""
         self.pool = cf.ThreadPoolExecutor(max_workers=8); self.pending: dict = {}
         self.p_rounds = os.path.join(pilot.out, "rounds.jsonl")
@@ -157,24 +132,6 @@ class Council:
     def one_row(self, r: dict) -> str:
         return PR.history_table([visible(r)]).split("\n", 2)[-1]
 
-    def critique(self, r: dict) -> dict | None:
-        critic = self.critics.get(r["member"])
-        if critic not in self.members:
-            return None
-        c = self.chat(self.members[critic]["client"], critic, "critique", CRITIC,
-                      f"THE STRATEGY ({r['member']}'s proposal #{r['n']})\nhypothesis: {r.get('hypothesis')}\n{json.dumps(r['strategy'])}\n\n"
-                      f"DEVELOPMENT RESULTS\n{self.one_row(r)}")
-        self.log_calls([c], r["n"])
-        o = _obj(c.get("text") or "")
-        return dict(o, score=score_of(o.get("score")), by=critic)
-
-    def rebut(self, r: dict) -> dict:
-        c = self.chat(self.members[r["member"]]["client"], r["member"], "rebuttal", REBUT,
-                      f"YOUR STRATEGY #{r['n']}\nhypothesis: {r.get('hypothesis')}\n{json.dumps(r['strategy'])}\n\nDEVELOPMENT RESULTS\n{self.one_row(r)}\n\n"
-                      f"THE CRITIQUE ({r['critique'].get('by')})\n{json.dumps({k: v for k, v in r['critique'].items() if k != 'by'})}")
-        self.log_calls([c], r["n"])
-        return _obj(c.get("text") or "")
-
     def orchestrate(self, rows: list[dict] | None = None) -> dict:
         roles = ", ".join(f'"{k}": "<task>"' for k in self.members)
         ml = ("\nMembers can also propose model strategies (a LightGBM or ridge model over features and formulas, retrained walk-forward). "
@@ -186,18 +143,11 @@ class Council:
         if rows:
             L = ["THIS ROUND"]
             for r in rows:
-                L.append(f"#{r['n']} by {r['member']} ({r.get('model')}): {r['status']}" + (f", {r['stage']}" if r.get("stage") else "")
-                         + (" -- ELIGIBLE" if r.get("eligible") else ""))
-                cr, rb = r.get("critique") or {}, r.get("rebuttal") or {}
-                if cr:
-                    L.append(f"   critic ({cr.get('by')}): score {cr.get('score')}/100; " + "; ".join(str(x) for x in cr.get("concerns") or [])[:500]
-                             + (f"; fix: {str(cr.get('fix'))[:200]}" if cr.get("fix") else ""))
-                if rb:
-                    L.append(f"   author's answer: {str(rb.get('response', ''))[:400]}" + (" (concedes)" if rb.get("concede") is True else ""))
+                L.append(f"#{r['n']} by {r['member']} ({r.get('model')}): {r['status']}" + (f", {r['stage']}" if r.get("stage") else ""))
             parts.append("\n".join(L))
-            parts.append("Decide which ELIGIBLE strategies to send, and set each member's next task.")
+            parts.append("Set each member's next task.")
         else:
-            parts.append("This is the start of the campaign: set each member's first task (send is empty).")
+            parts.append("This is the start of the campaign: set each member's first task.")
         c = self.chat(self.lead, "orchestrator", "orchestrate", system, "\n\n".join(p for p in parts if p))
         self.log_calls([c])
         d = _obj(c.get("text") or "")
@@ -207,7 +157,7 @@ class Council:
 
     # ---------------------------------------------------------------- a round
     def one_round(self) -> dict:
-        P = self.P; self.round += 1; t0 = time.time()
+        P = self.P; P.frozen(); self.round += 1; t0 = time.time()
         hist = [visible(r) for r in P.rows]; plan = dict(self.plan)
         futs = {}
         for role, m in self.members.items():
@@ -226,48 +176,37 @@ class Council:
         for a in answers:                                                    # backtests one at a time (they share the panels)
             p = self.vet(a)
             rows.append(P.evaluate(p, {"member": a["role"], "model": self.members[a["role"]]["id"], "round": self.round, "task": a["task"]}))
-        valid = [r for r in rows if r["status"] == "ok"]
-        for r, f in [(r, self.pool.submit(self.critique, r)) for r in valid]:
-            r["critique"] = f.result()
-        for r, f in [(r, self.pool.submit(self.rebut, r)) for r in valid if r.get("eligible") and r.get("critique")]:
-            r["rebuttal"] = f.result()
-        elig = [r["n"] for r in rows if r.get("eligible")]
-        d = self.orchestrate(rows) if rows else {"next": plan}
-        if "error" in d:                                                     # the lead failed: the mechanical rule decides
-            send, hold = set(elig), {}
-        else:
-            raw_send = d.get("send") if isinstance(d.get("send"), list) else ([d["send"]] if isinstance(d.get("send"), (str, int)) else [])
-            num = lambda x: int(str(x).strip().lstrip("#")) if str(x).strip().lstrip("#").isdigit() else None
-            send = {num(x) for x in raw_send if num(x) in elig}
-            hold = {str(num(k)): str(v) for k, v in (d.get("hold") or {}).items() if num(k) is not None} if isinstance(d.get("hold"), dict) else {}
         sent = []
-        for r in rows:
+        for r in rows:                                                       # mechanical: every eligible new idea goes on
             if not r.get("eligible"):
                 continue
-            again = [s for s in sent if f"#{s}" in r.get("same_idea", [])] + ([r["n"]] if r["family"] in P.confirmed else [])
-            if r["n"] in send and again:
-                r["stage"] = f"development only (same idea as #{again[0]}, sent this round)"
-            elif r["n"] in send:
-                P.confirm(r); sent.append(r["n"])
-            else:
-                why = hold.get(str(r["n"]), "not chosen")
-                r["held"] = why; r["stage"] = f"development only (passed the gate; the research lead held it back: {why[:200]})"
+            again = [x for x in sent if f"#{x}" in r.get("same_idea", [])]
+            if again or r["family"] in P.validated:
+                r["eligible"] = False
+                r["stage"] = (f"development only (same idea as #{again[0]}, validated this round)" if again else
+                              "development only (an earlier strategy of this family was validated this round)")
+                continue
+            P.advance(r); sent.append(r["n"])
+        d = self.orchestrate(rows) if rows else {"next": plan}
         for r in rows:
             P.save(r, t0)
         self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
         rec = {"round": self.round, "tasks": plan, "proposals": [r["n"] for r in rows], "by": {r["n"]: r["member"] for r in rows},
-               "eligible": elig, "sent": sent, "held": {r["n"]: r["held"] for r in rows if r.get("held")}, "notes": d.get("notes"),
+               "validated": sent, "holdout": [r["n"] for r in rows if r.get("holdout")], "successes": [r["n"] for r in rows if r.get("success")],
+               "notes": d.get("notes"),
                "lead_error": d.get("error"), "next": self.plan, "pending": sorted(self.pending), "spent": round(P.spent, 4),
                "seconds": round(time.time() - t0, 1)}
         with open(self.p_rounds, "a") as f:
             f.write(json.dumps(rec, default=str) + "\n")
-        P.log(f"round {self.round}: {len(rows)} proposals, eligible {elig}, sent {sent}" + (f", lead error: {d['error'][:100]}" if d.get("error") else "")
+        P.log(f"round {self.round}: {len(rows)} proposals, validated {sent}, holdout {rec['holdout']}" + (f", SUCCESS {rec['successes']}" if rec["successes"] else "")
+              + (f", lead error: {d['error'][:100]}" if d.get("error") else "")
               + f" | ${P.spent:.2f}")
         return rec
 
     def run(self, max_rounds: int | None = None, max_empty: int = 3) -> dict:
         P = self.P
         check_holdout(P.cfg)
+        P.frozen()
         if P.cfg.get("kb"):
             P.knowledge()                                                     # sets self.knowledge
             if getattr(P, "view", None) is not None:
@@ -304,4 +243,6 @@ class Council:
         P.log(f"stopped: {stop}")
         if P.kb is not None:
             P.kb.sync(P.cfg["kb"].get("sources", []), P.cfg["kb"].get("pilots", []))
-        return {"stop": stop, "rounds": self.round, "proposals": len(P.rows), "spent": round(P.spent, 4)}
+        P.analyst()
+        return {"stop": stop, "rounds": self.round, "proposals": len(P.rows), "spent": round(P.spent, 4),
+                "successes": [r["n"] for r in P.rows if r.get("success")]}

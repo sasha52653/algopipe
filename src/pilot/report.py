@@ -70,6 +70,9 @@ def summarize(out: str, first: int | None = None) -> dict:
     if first:
         rows = rows[:first]; calls = [c for c in calls if c.get("n") is None or c["n"] <= first]; audit = {k: v for k, v in audit.items() if k <= first}
     cfg = json.load(open(os.path.join(out, "config.json"))) if os.path.exists(os.path.join(out, "config.json")) else {}
+    for r in rows:                                                            # the holdout judgement (campaigns before Dec 2026 called it confirmation)
+        if r.get("holdout") and not r.get("confirm"):
+            r["confirm"] = r["holdout"]
     n = len(rows); ok = [r for r in rows if r["status"] == "ok"]
     s = {"out": out, "name": cfg.get("name"), "campaign": cfg.get("campaign"), "proposer": rows[0]["proposer"] if rows else None,
          "model": (cfg.get("model") or {}).get("id") if rows and rows[0]["proposer"] == "llm" else None, "proposals": n}
@@ -97,6 +100,14 @@ def summarize(out: str, first: int | None = None) -> dict:
                                    "passed_second_all": _q(np.mean([bool(r.get("gate_second")) for r in two])),
                                    "sharpe_median_first": _q(sh["a"].median()), "sharpe_median_second": _q(sh["b"].median()),
                                    "rank_corr_first_second": _q(sh["a"].corr(sh["b"], method="spearman")) if len(sh) >= 5 else None}
+    val = [r for r in ok if r.get("validation")]
+    if val:                                                                   # validation (the proposers saw only passed / not passed)
+        vp = [r for r in val if r["validation"] == "passed"]
+        vs = pd.DataFrame([{"dev": r["dev"]["sharpe"], **{w: m.get("sharpe") for w, m in (r.get("validation_metrics") or {}).items()}} for r in val])
+        s["validation"] = {"validated": len(val), "passed": len(vp), "judged_on_holdout": sum(bool(r.get("holdout")) for r in val),
+                           "successes": [r["n"] for r in val if r.get("success")],
+                           "sharpe_mean": {c: _q(vs[c].mean()) for c in vs.columns if c != "dev"},
+                           "rank_corr_dev_validation": {c: _q(vs["dev"].corr(vs[c], method="spearman")) for c in vs.columns if c != "dev"} if len(vs) >= 5 else None}
     conf = [r for r in ok if r.get("confirm")]
     s["confirmation"] = {"sent": len(conf), "verdicts": dict(Counter(r["confirm"]["verdict"] for r in conf))}
     parts = []
@@ -212,9 +223,10 @@ def markdown(arms: list[dict], overlap_table: dict | None = None) -> str:
             ("valid after a repair", ("validity", "valid_after_repair")), ("duplicate answers", ("validity", "duplicate_answers")),
             ("cost, $", ("cost", "usd")), ("$ per proposal", ("cost", "per_proposal")), ("minutes", ("cost", "minutes")),
             ("dev: share net > 0", ("dev", "net_positive")), ("dev: median Sharpe", ("dev", "sharpe_median")), ("dev: 90th pct Sharpe", ("dev", "sharpe_p90")),
-            ("passed the gate", ("dev", "gate_passed")), ("gate rate", ("dev", "gate_rate")), ("sent to confirmation", ("confirmation", "sent")),
-            ("confirm windows all OK", ("confirmation", "confirm_ok")), ("... and robust", ("confirmation", "confirm_and_robust_ok")),
-            ("passed (full rule incl. DSR)", ("confirmation", "passed")), ("families per valid", ("diversity", "families_per_valid")),
+            ("passed the gate", ("dev", "gate_passed")), ("gate rate", ("dev", "gate_rate")), ("validated", ("validation", "validated")),
+            ("passed validation", ("validation", "passed")), ("judged on the holdout", ("confirmation", "sent")),
+            ("holdout windows all OK", ("confirmation", "confirm_ok")), ("... and robust", ("confirmation", "confirm_and_robust_ok")),
+            ("SUCCESS: passed the holdout (full rule incl. DSR)", ("confirmation", "passed")), ("families per valid", ("diversity", "families_per_valid")),
             ("ideas (by returns) per valid", ("diversity", "ideas_per_valid")),
             ("distinct features", ("diversity", "distinct_features"))]
     L += ["| | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]

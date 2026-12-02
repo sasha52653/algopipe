@@ -1,13 +1,17 @@
-"""The pilot loop. One proposer (a model, or the random baseline) writes strategies one at a time.
+"""The pilot loop. A proposer (a model, the council, or a scripted baseline) writes strategies one at a time.
 
-  1. each strategy is run on the development window: a recorded trial of the campaign; its results are shown to the
-     proposer in the next prompt
-  2. one that passes the gate (a rule on its development metrics) goes, once per family, to a frozen validation on the
-     confirmation windows (bt validate, dev_confirm scheme, robustness variants, deflated Sharpe at the planned number
-     of trials); what happens there is never shown to the proposer
-  3. every model call and every proposal is logged (calls.jsonl, proposals.jsonl) and a run can be resumed
+  1. development: each strategy is run on the development window, a recorded trial of the campaign; its results are
+     shown to the proposers
+  2. validation: a strategy that passes the development gate, and is not the same idea (daily returns correlated
+     >= same_idea_corr) as one already validated, is run on the validation windows; the proposers see only "passed" or
+     "not passed", and an idea is validated once
+  3. holdout: a strategy that passes validation is judged on the holdout (the most recent data, reserved in the vault;
+     the pilot records a release for each judgement) by a frozen validation with the pass rule, robustness variants and
+     the deflated Sharpe at the campaign's number of trials. Passing it is success. Its result is never shown.
+  4. every model call and every proposal is logged (calls.jsonl, proposals.jsonl) and a run can be resumed
 
-The holdout after the confirmation windows must be reserved in the vault before anything runs; no window may reach it.
+The backtester (src/bt) is frozen for the search: a config's bt_fingerprint must equal the code's, checked when the
+campaign starts and before every proposal.
 """
 from __future__ import annotations
 import copy, json, os, time
@@ -18,7 +22,7 @@ from bt.validation import Session, validate, apply_overrides, daily, rules, gove
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "second")     # all a proposer ever sees of a row
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation")   # all a proposer ever sees of a row
 DEV_KEYS = ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")
@@ -37,15 +41,31 @@ def load_config(path_or_dict) -> dict:
     return cfg
 
 
-def dev_parts(cfg: dict, frm: str | None = None) -> list[dict]:
-    """The development window as run: one part without dev.split; with it, the first part (results shown in full) and
-    the second (shown only as passed or not passed: a gate the proposers cannot tune to). Windows are [from, to)."""
-    d = cfg["dev"]; frm = frm or d["from"]; sp = d.get("split")
-    if not sp:
-        return [{"part": "dev", "from": frm, "to": d["to"]}]
-    if not to_ns(frm) < to_ns(sp["at"]) < to_ns(d["to"]):
-        raise ValueError(f"dev.split.at {sp['at']} must lie inside the development window ({frm} .. {d['to']})")
-    return [{"part": "first", "from": frm, "to": sp["at"]}, {"part": "second", "from": sp["at"], "to": d["to"]}]
+def bt_fingerprint() -> str:
+    """The backtester's code: a hash over every file of src/bt. A campaign pins it (config bt_fingerprint), so the search
+    never runs on a backtester that changed under it; changing bt means a new version and a new pin."""
+    import hashlib
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bt"); h = hashlib.sha256()
+    for dp, dn, fn in sorted(os.walk(root)):
+        dn.sort()
+        for f in sorted(fn):
+            if f.endswith((".py", ".json")):
+                q = os.path.join(dp, f); h.update(os.path.relpath(q, root).encode() + b"\0" + open(q, "rb").read() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def check_bt(cfg: dict) -> str:
+    fp = bt_fingerprint()
+    if cfg.get("bt_fingerprint") and cfg["bt_fingerprint"] != fp:
+        raise GovernanceError(f"the backtester's code ({fp}) differs from the version this config pins ({cfg['bt_fingerprint']}): "
+                              "bt is frozen during a search; a change to bt needs a new version and a new pin")
+    return fp
+
+
+def dev_window(cfg: dict, model: bool = False) -> dict:
+    """The development window as run: model strategies start where their walk-forward predictions start."""
+    d = cfg["dev"]
+    return {"from": cfg["ml"]["refit"]["from"] if model and cfg.get("ml") else d["from"], "to": d["to"]}
 
 
 def ml_refit(cfg: dict) -> dict | None:
@@ -63,39 +83,44 @@ def scheme_ml(cfg: dict) -> dict | None:
     if r is None:
         return None
     sc = scheme(cfg); sc["split"]["dev"] = dict(sc["split"]["dev"], **{"from": r["from"]}); sc["refit"] = r
-    dev_parts(cfg, r["from"])                                                  # the split lies inside the model strategies' window too
     sc["name"] += " (model strategies)"
     return sc
 
 
 def scheme(cfg: dict) -> dict:
-    """The one frozen scheme every gated strategy is validated with. The development window is the search window (one
-    candidate: the strategy as written), so it is not a pass window and the recorded development run does not make
-    the validation 'unfrozen'. With dev.split the search window is the first part, where the trials' results are
-    measured and shown (the deflated Sharpe's variance comes from those trials)."""
-    d = cfg["dev"]; first = dev_parts(cfg)[0]
-    return {"schema": "validation/1", "name": f"{cfg['name']}: develop on {d['data']}, confirm on {', '.join(c['name'] for c in cfg['confirm'])}",
-            "split": {"type": "dev_confirm", "dev": {"data": d["data"], "from": first["from"], "to": first["to"]}, "confirm": [dict(c) for c in cfg["confirm"]]},
+    """The one frozen scheme a strategy that passed validation is judged with on the holdout. The development window is
+    the search window (one candidate: the strategy as written), so the recorded development run does not make it
+    'unfrozen'; the holdout windows are the pass windows (group "confirm" in the pass rule)."""
+    d = cfg["dev"]
+    return {"schema": "validation/1", "name": f"{cfg['name']}: develop on {d['data']}, judge on the holdout {', '.join(w['name'] for w in cfg['holdout']['windows'])}",
+            "split": {"type": "dev_confirm", "dev": {"data": d["data"], "from": d["from"], "to": d["to"]}, "confirm": [dict(w) for w in cfg["holdout"]["windows"]]},
             "search": {"on": "dev", "list": [{}], "select": {"maximize": "sharpe"}},
             "robustness": cfg.get("robustness", []), "pass": cfg["pass"]}
 
 
+def holdout_start(cfg: dict) -> str:
+    return min(cfg["holdout"]["windows"], key=lambda w: to_ns(w["from"]))["from"]
+
+
 def check_holdout(cfg: dict) -> list[dict]:
-    """The vault holds an open-ended reservation from the holdout start for every venue, and no window or data spec
-    reaches past that start."""
-    h = cfg["holdout"]; t = to_ns(h["from"]); v = GV.Vault(cfg["runs"]).list(); found = []
-    for venue in h["venues"]:
+    """The vault holds an open-ended reservation covering the holdout on every venue the holdout reads, and neither the
+    development and validation windows nor their data reach the holdout start (holdouts differ by timeframe: a 1-minute
+    config's holdout can be shorter and later than a 4-hour one's, inside the same reservation)."""
+    t = to_ns(holdout_start(cfg)); v = GV.Vault(cfg["runs"]).list(); found = []
+    venues = sorted({x for w in cfg["holdout"]["windows"] for x in api.venues(cfg["data"][w["data"]])})
+    for venue in venues:
         r = next((r for r in v["reserved"] if r["venue"] == venue and r["t0"] <= t and r["t1"] is None), None)
         if r is None:
-            raise GovernanceError(f"no open-ended holdout reserved for {venue} from {h['from']} or earlier in {cfg['runs']}: "
-                                  f"bt vault reserve --venue {venue} --from '{h['from']}' --runs {cfg['runs']}")
+            raise GovernanceError(f"no open-ended holdout reserved for {venue} from {holdout_start(cfg)} or earlier in {cfg['runs']}: "
+                                  f"bt vault reserve --venue {venue} --from '{holdout_start(cfg)}' --runs {cfg['runs']}")
         found.append(r)
-    for w in [cfg["dev"]] + cfg["confirm"]:
+    searched = [dict(cfg["dev"], name="dev")] + list(cfg["validation"]["windows"])
+    for w in searched:
         if not w.get("to") or to_ns(w["to"]) > t:
-            raise ValueError(f"window {w.get('name', 'dev')} must end by the holdout start {h['from']}")
-    for k, d in cfg["data"].items():
-        if not d.get("to") or to_ns(d["to"]) > t:
-            raise ValueError(f"data spec {k} must end by the holdout start {h['from']}")
+            raise ValueError(f"window {w['name']} must end by the holdout start {holdout_start(cfg)}")
+        dd = cfg["data"][w["data"]]
+        if not dd.get("to") or to_ns(dd["to"]) > t:
+            raise ValueError(f"data spec {w['data']} (window {w['name']}) must end by the holdout start {holdout_start(cfg)}")
     return found
 
 
@@ -130,6 +155,7 @@ def visible(row: dict) -> dict:
 class Pilot:
     def __init__(self, cfg: dict, proposer, log=print):
         self.cfg, self.proposer, self.log = cfg, proposer, log
+        self.bt = check_bt(cfg)                               # the backtester this campaign runs on (pinned by the config)
         os.environ["BT_GOVERNANCE"] = cfg["runs"]             # registry, frozen specs and vault: the config's folder, nothing else
         self.store = Store(cfg["store"]); self.runs = cfg["runs"]; self.out = cfg["out"]
         os.makedirs(self.out, exist_ok=True)
@@ -142,16 +168,15 @@ class Pilot:
             self.jobs = Runner.from_config(self.store, self.datas, self.ml["compute"], lambda m: self.log(m))
         self.signals = SIGNALS + (("model",) if self.ml else ())
         self.gate = rules.parse(cfg["gate"]); rules.parse(cfg["pass"])
-        self.parts = dev_parts(cfg); sp = cfg["dev"].get("split")
-        self.gate2 = rules.parse(sp.get("gate", cfg["gate"])) if sp else None    # the second part's gate (shown as passed or not)
+        self.vgate = rules.parse(cfg["validation"]["gate"])                       # shown to the proposers only as passed / not passed
         self.n_max = int(cfg["budget"]["proposals"]); self.usd_max = float(cfg["budget"]["usd"])
         self.campaign = cfg["campaign"]
         self.sess = Session(self.store, self.datas, lambda m: self.log("  " + m))
         self.p_rows = os.path.join(self.out, "proposals.jsonl"); self.p_calls = os.path.join(self.out, "calls.jsonl")
         self.rows = [json.loads(x) for x in open(self.p_rows)] if os.path.exists(self.p_rows) else []
         self.spent = sum(json.loads(x).get("cost") or 0.0 for x in open(self.p_calls)) if os.path.exists(self.p_calls) else 0.0
-        self.confirmed = {r["family"] for r in self.rows if r.get("confirm")}
-        self.confirmed_n = {r["n"] for r in self.rows if r.get("confirm")}
+        self.validated = {r["family"] for r in self.rows if r.get("validation")}       # families and proposals already validated
+        self.validated_n = {r["n"] for r in self.rows if r.get("validation")}
         self.configs = {r["config"]: r["n"] for r in self.rows if r.get("config")}
         self.idea_corr = float(cfg.get("same_idea_corr", 0.7))           # development daily returns this correlated = the same idea
         self.p_daily = os.path.join(self.out, "dev_daily.parquet")
@@ -178,7 +203,7 @@ class Pilot:
         return f"#{k}" if isinstance(k, int) else str(self.prior_meta.loc[k[2:], "label"])
 
     def judged(self, k) -> bool:
-        return k in self.confirmed_n if isinstance(k, int) else bool(self.prior_meta.loc[k[2:], "judged"])
+        return k in self.validated_n if isinstance(k, int) else bool(self.prior_meta.loc[k[2:], "judged"])
 
     def family_of(self, k):
         return self.rows[k - 1].get("family") if isinstance(k, int) else self.prior_meta.loc[k[2:], "family"]
@@ -190,14 +215,15 @@ class Pilot:
         k = self.cfg["kb"]; self.kb = KB(k["path"])
         r = self.kb.sync(k.get("sources", []), k.get("pilots", []))
         vis, judge = windows_for(self.cfg)
-        view = self.view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign])
+        view = self.view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign],
+                                bar=self.datas[self.dk]["bar"])
         if hasattr(self.proposer, "knowledge"):
             self.proposer.knowledge = view.digest(int(k.get("digest_chars", 12000)), self.idea_corr)
-        p0 = self.parts[0]
-        dev = [{"venue": v, "from": p0["from"], "to": p0["to"]} for v in api.venues(self.datas[self.dk])]
+        dw = dev_window(self.cfg)
+        dev = [{"venue": v, "from": dw["from"], "to": dw["to"]} for v in api.venues(self.datas[self.dk])]
         more = []
         if self.refit is not None:                                            # model strategies' development starts at the first refit
-            pm = dev_parts(self.cfg, self.refit["from"])[0]
+            pm = dev_window(self.cfg, model=True)
             more.append([{"venue": v, "from": pm["from"], "to": pm["to"]} for v in api.venues(self.datas[self.dk])])
         self.prior_daily, self.prior_meta = view.prior(dev, *more)
         self.log(f"knowledge base: {json.dumps(r)}; {len(self.prior_meta)} earlier strategies on the development window")
@@ -243,18 +269,18 @@ class Pilot:
                 except Exception as e:                                        # noqa: BLE001
                     return f"the model could not be trained: {type(e).__name__}: {str(e)[:600]}"
                 kw.update(signal=sig, signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
-            outs = [api.run(s, self.datas[self.dk], self.ex, self.store, w["from"], w["to"], **kw)    # each part a recorded run; one trial (one config)
-                    for w in dev_parts(self.cfg, self.refit["from"] if model else None)]
+            w = dev_window(self.cfg, model)
+            out = api.run(s, self.datas[self.dk], self.ex, self.store, w["from"], w["to"], **kw)   # a recorded run: one trial (one config)
         except GovernanceError:
             raise
         except Exception as e:                                                # noqa: BLE001
             return f"the backtest failed: {type(e).__name__}: {str(e)[:600]}"
-        self.last = (s, outs[0], outs[1] if len(outs) > 1 else None)
+        self.last = (s, out)
         return None
 
     def tradable(self, s: dict) -> str | None:
         """Whether the universe holds enough coins for the book (n_long + n_short, and at least min_names) on at least half
-        of the bars of every confirmation window whose data differs from the development data, so a strategy that could
+        of the bars of every validation window whose data differs from the development data (never the holdout), so a strategy that could
         hardly trade on another exchange is fixed before it uses a trial. It reads only how many coins pass the universe
         filters there (dollar volume, history, activity), never a return, and tells the author only "fewer than half"
         and the count on the last day before the window. None when it can trade; config tradable_check false turns the
@@ -264,7 +290,7 @@ class Pilot:
         from bt.strategy.build import universe_mask
         pf = s["portfolio"]; day = 86400 * 10**9
         need = max(int(pf.get("min_names", 15)), int(pf.get("n_long", 5)) + int(pf.get("n_short", 5))) if pf["type"] == "top_bottom" else 1
-        for w in self.cfg["confirm"]:
+        for w in self.cfg["validation"]["windows"]:
             if w["data"] == self.dk:
                 continue
             pn = self.sess.panel(w["data"]).main_view(); t1, t2 = to_ns(w["from"]), to_ns(w["to"])   # joined partner columns are never in the universe
@@ -358,16 +384,12 @@ class Pilot:
         if not p["valid"]:
             row.update(status="invalid", error=p["error"], strategy=p.get("strategy"), eligible=False)
         else:
-            s, out, out2 = p["checked"] if p.get("checked") else self.last
+            s, out = p["checked"] if p.get("checked") else self.last
             fam, cid = R.family_id(s), R.config_id(s, self.ex)
             mb = out["ledger"].bars[out["ledger"].bars["phase"] == "measure"]
             pick = lambda m: {k: (round(m[k], 4) if isinstance(m.get(k), float) else m.get(k)) for k in DEV_KEYS}
             row.update(status="ok", strategy=s, family=fam, config=cid, dev_run=out["run_id"], dev=pick(out["metrics"]),
                        by_year=by_year(mb, s["bar"]), alarms=out["alarms"], gate=gate_ok(self.gate, out["metrics"]), eligible=False)
-            if out2 is not None:                                              # the second part: the proposers see only passed / not passed
-                ok2 = gate_ok(self.gate2, out2["metrics"])
-                row.update(dev_second=pick(out2["metrics"]), dev_second_run=out2["run_id"], gate_first=row["gate"], gate_second=ok2,
-                           second="passed" if ok2 else "not passed", gate=row["gate"] and ok2)
             self.configs[cid] = n
             dd = daily(mb); rel = self.related(dd)
             if rel:
@@ -376,37 +398,89 @@ class Pilot:
             row["same_idea"] = sorted(self.label(k) for k in same)
             row["_also"] = sorted({self.family_of(k) for k in same if self.family_of(k)})
             seen = sorted((k for k in same if self.judged(k)), key=lambda k: -same[k])
-            if not row["gate"] and row.get("gate_first"):
-                row["stage"] = "development only (passed the gate on the first part, not on the second)"
-            elif not row["gate"]:
+            if not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
-            elif fam in self.confirmed:
-                row["stage"] = "development only (an earlier strategy of this family already went to confirmation)"
+            elif fam in self.validated:
+                row["stage"] = "development only (an earlier strategy of this family was already validated)"
             elif seen:
                 row["stage"] = (f"development only (same idea as {self.label(seen[0])}: daily returns correlated {same[seen[0]]:.2f} on development; "
-                                f"it already went to confirmation)")
+                                f"it was already validated)")
             else:
-                row["stage"] = "passed the gate"; row["eligible"] = True
+                row["stage"] = "passed the development gate"; row["eligible"] = True
             self.daily = pd.concat([self.daily, dd.rename(str(n)).to_frame()], axis=1)
             self.daily.to_parquet(self.p_daily)
         self.rows.append(row)
         return row
 
-    def confirm(self, row: dict) -> dict:
-        """The frozen validation of an eligible row (its result is kept out of every prompt)."""
-        row["stage"] = "sent to confirmation (result not shown)"
+    def _signal_kw(self, s: dict, key: str) -> dict:
+        """A model strategy's walk-forward signal on another data spec (trained on the development data only)."""
+        if s["signal"]["type"] != "model":
+            return {}
+        return dict(signal=self.sess.model_signal(s, key, self.refit), signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
+
+    def validate_row(self, row: dict) -> dict:
+        """Validation: recorded runs on the validation windows and the validation gate over them. The proposers see only
+        row["validation"] ("passed" / "not passed"); the metrics stay in the row for the report."""
+        s = row["strategy"]; ws = self.cfg["validation"]["windows"]
+        self.validated.add(row["family"]); self.validated_n.add(row["n"])
         try:
-            model = row["strategy"]["signal"]["type"] == "model"
-            if model and getattr(self, "jobs", None) is not None:              # predictions for every window, on the VPS and RunPod
-                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.cfg["dev"]] + self.cfg["confirm"]])
-            res = validate(row["strategy"], self.datas, self.ex, self.scheme_ml if model else self.scheme, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
-                           campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=set(row.get("_also") or []))
-            row["confirm"] = summarize(res)
+            if s["signal"]["type"] == "model" and getattr(self, "jobs", None) is not None:
+                self.jobs.ensure([(s, w["data"], self.refit) for w in ws])
+            res = {}
+            for w in ws:
+                sw = ST.load(apply_overrides(s, {k: v for k, v in (w.get("overrides") or {}).items() if not k.startswith("execution.")}))
+                o = api.run(sw, self.datas[w["data"]], self.ex, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
+                            campaign=self.campaign, **self._signal_kw(sw, w["data"]))
+                res[w["name"]] = {k: o["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day",
+                                                                   "top_instrument_share", "top_month_share")} | {"run_id": o["run_id"]}
+            env = {"windows": res, "groups": {"validation": [w["name"] for w in ws]}, "primary": "validation"}
+            try:
+                ok = bool(rules.evaluate(self.vgate, env))
+            except rules.RuleError:
+                ok = False
+            row["validation_metrics"] = res
         except GovernanceError:
             raise
         except Exception as e:                                                # noqa: BLE001
-            row["confirm"] = {"verdict": "error", "reasons": [f"{type(e).__name__}: {str(e)[:600]}"]}
-        self.confirmed.add(row["family"]); self.confirmed_n.add(row["n"])
+            ok = False; row["validation_error"] = f"{type(e).__name__}: {str(e)[:600]}"
+        row["validation"] = "passed" if ok else "not passed"
+        row["stage"] = "passed the development gate; validation passed; judged on the holdout (result not shown)" if ok else \
+                       "passed the development gate; validation not passed"
+        return row
+
+    def holdout(self, row: dict) -> dict:
+        """The holdout judgement of a strategy that passed validation: a frozen validation with the pass rule on the
+        holdout windows. The pilot records a single-use vault release for each reservation the judgement touches (the
+        governance record of why the holdout was opened); success = verdict pass. Never shown to the proposers."""
+        from bt.validation import model_data_windows
+        try:
+            model = row["strategy"]["signal"]["type"] == "model"
+            sch = self.scheme_ml if model else self.scheme
+            if model and getattr(self, "jobs", None) is not None:
+                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.cfg["dev"]] + self.cfg["holdout"]["windows"]])
+            hw = [{"venue": v, "t0": to_ns(w["from"]), "t1": to_ns(w["to"]) if w.get("to") else None}
+                  for w in self.cfg["holdout"]["windows"] for v in api.venues(self.datas[w["data"]])]
+            hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in self.cfg["holdout"]["windows"]] + [self.dk])
+            vault = GV.Vault(self.runs)
+            for r in vault.touches(hw):
+                vault.release(r["id"], f"{self.campaign} #{row['n']} passed development and validation: holdout judgement")
+            res = validate(row["strategy"], self.datas, self.ex, sch, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
+                           campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=set(row.get("_also") or []))
+            row["holdout"] = summarize(res)
+        except GovernanceError:
+            raise
+        except Exception as e:                                                # noqa: BLE001
+            row["holdout"] = {"verdict": "error", "reasons": [f"{type(e).__name__}: {str(e)[:600]}"]}
+        row["success"] = row["holdout"].get("verdict") == "pass"
+        if row["success"]:
+            self.log(f"SUCCESS: #{row['n']} {row['strategy'].get('name')} passed the holdout")
+        return row
+
+    def advance(self, row: dict) -> dict:
+        """An eligible row through validation and, if it passes, the holdout."""
+        self.validate_row(row)
+        if row["validation"] == "passed":
+            self.holdout(row)
         return row
 
     def save(self, row: dict, t0: float) -> dict:
@@ -416,15 +490,21 @@ class Pilot:
         d = row.get("dev") or {}
         self.log(f"#{row['n']} {row.get('member', row['status'])} {row['status'] if row.get('member') else ''}".rstrip()
                  + (f" dev net {d['net']:.1f}%/yr Sharpe {d['sharpe']:.2f} | {row['stage']}" if d else f": {str(row.get('error'))[:160]}")
-                 + (f" -> {row['confirm']['verdict']}" if row.get("confirm") else "") + f" | ${self.spent:.2f} spent")
+                 + (f" -> holdout {row['holdout']['verdict']}" if row.get("holdout") else "") + f" | ${self.spent:.2f} spent")
         return row
 
+    def frozen(self):
+        """Refuses to go on when the backtester's code changed since the campaign started."""
+        if bt_fingerprint() != self.bt:
+            raise GovernanceError(f"the backtester's code changed during the campaign ({self.bt} -> {bt_fingerprint()}): stopped")
+
     def step(self) -> dict:
+        self.frozen()
         t = time.time()
         p = self.proposer.propose([visible(r) for r in self.rows], self.check)
         row = self.evaluate(p)
         if row.get("eligible"):
-            self.confirm(row)
+            self.advance(row)
         return self.save(row, t)
 
     def run(self, max_invalid_in_a_row: int = 5) -> dict:
@@ -432,7 +512,7 @@ class Pilot:
         if self.cfg.get("kb"):
             self.knowledge()
         with open(os.path.join(self.out, "config.json"), "w") as f:
-            json.dump({**self.cfg, "scheme": self.scheme, "proposer": getattr(self.proposer, "kind", None)}, f, indent=1, default=str)
+            json.dump({**self.cfg, "scheme": self.scheme, "proposer": getattr(self.proposer, "kind", None), "bt_fingerprint_run": self.bt}, f, indent=1, default=str)
         stop = None
         try:
             while stop is None:
@@ -450,72 +530,27 @@ class Pilot:
         self.log(f"stopped: {stop}")
         if self.kb is not None:                                              # this campaign joins the knowledge base
             self.kb.sync(self.cfg["kb"].get("sources", []), self.cfg["kb"].get("pilots", []))
-        return {"stop": stop, "proposals": len(self.rows), "spent": round(self.spent, 4)}
+        self.analyst()
+        return {"stop": stop, "proposals": len(self.rows), "spent": round(self.spent, 4),
+                "successes": [r["n"] for r in self.rows if r.get("success")]}
 
-    # ---- after the loop: every valid proposal on the confirmation windows (recorded; never shown to the proposer)
-    def audit(self) -> list[dict]:
-        """Development-to-confirmation decay needs confirmation results for strategies the gate stopped too. Each run is
-        recorded, so these families count as seen on the confirmation windows from now on (a later validation of one
-        of them is 'unfrozen', as it should be)."""
-        try:
-            return self._audit()
-        finally:                                                              # a pod started for the audit's predictions is closed
-            if getattr(self, "jobs", None) is not None:
-                self.jobs.close()
-
-    def _audit(self) -> list[dict]:
-        path = os.path.join(self.out, "audit.jsonl")
-        done = set()                                                          # strategies audited without an error (an error is tried again)
-        for x in (open(path) if os.path.exists(path) else []):
-            a = json.loads(x)
-            if a["windows"] and not any("error" in v for v in a["windows"].values()):
-                done.add(a["n"])
-        out = []
-        for r in self.rows:
-            if r["status"] != "ok" or r.get("confirm") or r["n"] in done:
-                continue
-            res = {"n": r["n"], "windows": {}}
-            model = r["strategy"]["signal"]["type"] == "model"
-            if model and getattr(self, "jobs", None) is not None:
-                self.jobs.ensure([(r["strategy"], w["data"], self.refit) for w in self.cfg["confirm"]])
-            for w in self.cfg["confirm"]:
-                s = ST.load(apply_overrides(r["strategy"], {k: v for k, v in (w.get("overrides") or {}).items() if not k.startswith("execution.")}))
-                try:
-                    kw = {}
-                    if model:                                                 # the walk-forward model, trained on the development data only
-                        kw = dict(signal=self.sess.model_signal(s, w["data"], self.refit),
-                                  signal_inputs={"refit": self.refit, "train": {self.dk: self.datas[self.dk]}})
-                    o = api.run(s, self.datas[w["data"]], self.ex, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
-                                campaign=self.campaign, **kw)
-                    res["windows"][w["name"]] = {k: o["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day")}
-                except GovernanceError:
-                    raise
-                except Exception as e:                                        # noqa: BLE001
-                    res["windows"][w["name"]] = {"error": f"{type(e).__name__}: {str(e)[:300]}"}
-            with open(path, "a") as f:
-                f.write(json.dumps(res, default=float) + "\n")
-            out.append(res)
-            self.log(f"audit #{r['n']}: " + ", ".join(f"{k} {v.get('net', float('nan')):.1f}%/yr" for k, v in res["windows"].items() if "net" in v))
-        return out
-
-    # ---- with dev.split: earlier knowledge on the first part
+    # ---- earlier knowledge on this config's development window
     def backfill(self) -> dict:
-        """Earlier campaigns ran their strategies on the whole development window, which a split config's proposers may
-        not see (it holds the second part). Run each of them on the first part too: a recorded run under its own
-        campaign, with the data and execution it was run with (the same configuration: no new trial), so the knowledge
-        base digest and the same-idea rule keep the earlier knowledge, measured on the first part only."""
+        """Earlier strategies that were run only on parts of this config's development window (council-2 and -3 split it
+        in two) are run on the whole window: a recorded run under their own campaign, with the data and execution they
+        were run with (the same configuration: no new trial), so the knowledge base digest and the same-idea rule see
+        every earlier strategy on the same window."""
         from kb import KB
-        if not self.cfg["dev"].get("split") or not self.cfg.get("kb"):
-            raise ValueError("backfill needs dev.split and a kb block")
+        if not self.cfg.get("kb"):
+            raise ValueError("backfill needs a kb block")
         k = self.cfg["kb"]; kb = KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
         srcs = k.get("read_sources", ["research"])
         res = kb.q(f"SELECT * FROM results WHERE kind='run' AND is_test=0 AND source IN ({','.join('?' * len(srcs))}) ORDER BY id", srcs)
-        venues = api.venues(self.datas[self.dk]); d = self.cfg["dev"]; at = to_ns(d["split"]["at"])
+        venues = api.venues(self.datas[self.dk]); d = self.cfg["dev"]; t0, t1 = to_ns(d["from"]), to_ns(d["to"]); day = 86400 * 10**9
         same_v = lambda vs: sorted(str(vs).split(",")) == sorted(venues)
-        whole = lambda vs, a, b: same_v(vs) and a < at < b and b <= to_ns(d["to"]) + 10 * 86400 * 10**9
-        first = {c for c, vs, a, b in zip(res["config"], res["venues"], res["t0"], res["t1"]) if same_v(vs) and b <= at}
-        todo = res[[whole(vs, a, b) and c not in first for c, vs, a, b in zip(res["config"], res["venues"], res["t0"], res["t1"])]]
-        todo = todo.drop_duplicates("config", keep="last")
+        inside = [same_v(vs) and a >= t0 - day and b <= t1 + day for vs, a, b in zip(res["venues"], res["t0"], res["t1"])]
+        full = {c for c, ok, b in zip(res["config"], inside, res["t1"]) if ok and abs(b - t1) <= day}
+        todo = res[[ok and c not in full for c, ok in zip(res["config"], inside)]].sort_values("t0").drop_duplicates("config", keep="first")
         reg = R.Registry(self.runs); dirs = {x["run_id"]: x.get("run_dir") for x in reg.lines() if x.get("kind") == "run"}
         sessions, done, failed = {}, 0, []
         for _, x in todo.iterrows():
@@ -538,7 +573,7 @@ class Pilot:
                 frm = inp["window"]["from"]
                 if s["signal"]["type"] == "model":
                     kw = dict(signal=se.model_signal(s, dk, si["refit"]), signal_inputs=si)
-                api.run(s, ds, ex, self.store, frm, d["split"]["at"], runs=self.runs, panel=se.panel(dk), campaign=x["campaign"], **kw)
+                api.run(s, ds, ex, self.store, frm, d["to"], runs=self.runs, panel=se.panel(dk), campaign=x["campaign"], **kw)
                 done += 1
             except GovernanceError:
                 raise
@@ -547,6 +582,34 @@ class Pilot:
             if done and done % 50 == 0:
                 self.log(f"backfill: {done} of {len(todo)}")
         kb.sync(k.get("sources", []), k.get("pilots", []))
-        out = {"earlier_strategies": len(todo), "run_on_first_part": done, "failed": failed}
+        out = {"earlier_strategies": len(todo), "run_on_the_development_window": done, "failed": failed}
         self.log(f"backfill: {json.dumps(out)[:2000]}")
         return out
+
+
+    # ---- after the campaign: the analyst
+    def analyst(self) -> dict | None:
+        """After each campaign an analyst model reads the knowledge base on the development window (this campaign
+        included) and writes notes for the next one (kb.analyst: false turns it off; kb.analyst_model picks the model,
+        else the config's model). The notes are scoped to the development window, so only a reader that may see it
+        gets them."""
+        k = self.cfg.get("kb") or {}
+        if not k or k.get("analyst") is False:
+            return None
+        from kb import KB, View, windows_for
+        from kb.analyst import analyze
+        model = k.get("analyst_model") or self.cfg.get("model")
+        if not model:
+            return None
+        try:
+            kb = self.kb or KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
+            vis, judge = windows_for(self.cfg)
+            r = analyze(View(kb, vis, judge, sources=k.get("read_sources", ["research"]), bar=self.datas[self.dk]["bar"]), dict(model, key_file=model.get("key_file") or (self.cfg.get("model") or {}).get("key_file")),
+                        self.campaign)
+            with open(self.p_calls, "a") as f:
+                f.write(json.dumps({"n": None, "attempt": 0, "role": "analyst", "purpose": "analyst", "cost": r.get("cost")}, default=str) + "\n")
+            self.log(f"analyst: notes {r.get('insight')} written (${(r.get('cost') or 0):.2f})")
+            return r
+        except Exception as e:                                                # noqa: BLE001  (the campaign's results stand without notes)
+            self.log(f"analyst failed: {type(e).__name__}: {str(e)[:300]}")
+            return None

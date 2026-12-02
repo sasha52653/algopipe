@@ -100,8 +100,8 @@ def test_pilot_uses_jobs_for_model_strategies(cfg):
     c = dict(cfg, ml=dict(ML, compute={"vps_workers": 1}), budget={"proposals": 1, "usd": 1.0})
     pl = LP.Pilot(c, PR.ScriptedProposer([ml_strat(params={"alpha": 2.0})]), log=lambda m: None)
     pl.run()
-    assert pl.rows[0]["status"] == "ok" and pl.rows[0].get("confirm")
-    assert {h["key"] for h in pl.jobs.history} == {"g"} and all(h["backend"] == "vps" for h in pl.jobs.history)
+    assert pl.rows[0]["status"] == "ok" and pl.rows[0].get("validation")
+    assert "g" in {h["key"] for h in pl.jobs.history} and all(h["backend"] == "vps" for h in pl.jobs.history)
 
 
 def test_runpod_pod_lifecycle_with_a_fake_api(cfg, tmp_path, monkeypatch):

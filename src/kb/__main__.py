@@ -21,7 +21,7 @@ def main(argv=None):
     if a.cmd == "stats":
         print(json.dumps(kb.stats(), indent=1)); return 0
     vis, judge = windows_for(cfg)
-    view = View(kb, vis, judge, sources=k.get("read_sources", ["research"]))
+    view = View(kb, vis, judge, sources=k.get("read_sources", ["research"]), bar=cfg["data"][cfg["dev"]["data"]]["bar"])
     if a.cmd == "digest":
         print(view.digest(a.chars, float(cfg.get("same_idea_corr", 0.7)))); return 0
     from .analyst import analyze

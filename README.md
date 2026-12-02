@@ -96,106 +96,70 @@ the 72 values that still differ are bars where the REST API disagrees with the a
 store follows (mostly the 2023-11-10 16:00 bar), plus the ALLUSDT listing bar. A strategy run
 on the repaired snapshot passes the independent recomputation from raw files (`verify_independent.py ...:positions`).
 
-## Pilot of the LLM strategy search (`src/pilot`)
+## Strategy search (`src/pilot`)
 
-One model proposes strategies in bt's language; bt measures them; a frozen validation judges the promising ones on
-data the model never sees. It is there to learn how the production setup (several models, debate, contrarian rounds,
-cheap helper models) should be built: whether a model writes valid strategies, how many survive later data, how much
-development results decay, how diverse the ideas are, and what it costs, against a random proposer run through the
-same gates.
+Models propose strategies in bt's language; bt measures them; each strategy goes through three periods, and passing
+the last one, which nobody sees, is success. Design of 2 Dec 2026 (configs `pilots/*.json`, schema `pilot/2`; the
+campaigns before it, with confirmation windows, a split development period, critics and audits, are in
+`pilots/legacy/`).
 
 ```bash
-# the holdout must be reserved first (done on the VPS for both venues from 2026-06-01)
-PYTHONPATH=src python3 -m pilot prompt --config pilots/hl_pilot_1.json      # what the model is told
-PYTHONPATH=src python3 -m pilot run --config pilots/hl_pilot_1.json --audit # needs the OpenRouter key (below)
-PYTHONPATH=src python3 -m pilot run --config pilots/hl_pilot_1.json --proposer random --seed 0 --audit \
-    --runs ~/algopipe-baselines --out ~/algopipe-baselines/pilot-1-random --campaign pilot-1-random
-PYTHONPATH=src python3 -m pilot report ~/algopipe-runs/pilots/pilot-1 ~/algopipe-baselines/pilot-1-random --md report.md
+PYTHONPATH=src python3 -m pilot fingerprint                                   # the backtester version a config pins
+PYTHONPATH=src python3 -m pilot backfill --config pilots/council_4.json       # earlier strategies on this development window
+PYTHONPATH=src python3 -m pilot council  --config pilots/council_4.json       # [--rounds N]; needs the OpenRouter key
+PYTHONPATH=src python3 -m pilot run      --config pilots/council_4.json --proposer random --runs ~/algopipe-baselines ...
 ```
 
-- Windows (`pilots/hl_pilot_1.json`, snapshot `research-2026-12-01`, costs `specs/exec/hl_measured.json`):
-  development on Binance June 2021 - July 2024, results shown to the model; confirmation on Binance August 2024 -
-  May 2026 and Hyperliquid March 2025 - May 2026, never shown; the holdout from 1 June 2026 is not touched (the loop
-  refuses to start unless the vault holds it, and no window or data spec may reach it).
-- Each proposal: one model call, one repair if the file is invalid, the backtest fails or it repeats an earlier one.
-  Every strategy run on the development window is a recorded trial of the campaign. One that passes the gate
-  (`net > 0 and sharpe >= 1` on development) goes to `bt validate` with the frozen scheme (development as the search
-  window, robustness: one bar late and doubled costs, deflated Sharpe at no fewer than the planned number of
-  proposals). Only the first strategy of each idea goes: same family (formula with the numbers left out), or
-  development daily returns correlated at 0.7 or more (`same_idea_corr`) with a strategy already sent; the model sees
-  the closest earlier strategy for each of its proposals. Pass rule: positive net and Sharpe >= 1 on both
-  confirmation windows with no coin and no month making more than 30% of the profit, positive net with one bar of
-  delay and with doubled costs, DSR >= 0.95.
-- `--audit` runs every valid proposal on the confirmation windows afterwards (recorded, never shown; model strategies
-  with their walk-forward signal), so the decay
-  from development to confirmation is measured on all of them, not only the gated ones. Those families count as seen
-  on the confirmation windows from then on.
-- Logs in the out folder: `calls.jsonl` (every model call: tokens, cost, reasoning), `proposals.jsonl` (every proposal,
-  with its development and confirmation results), `audit.jsonl`, `report.md` / `report.json`. A run resumes where it
-  stopped; it stops at the proposal or dollar budget, or after 5 invalid proposals in a row.
-- The random baseline keeps its own governance folder, so its trials do not raise the trial count of real research.
-  So do the edge tests (`scripts/edge_tests.py` refuses a folder that holds a reserved holdout).
-- Pilot 1 (1 Dec 2026, Sonnet 5.5, 100 proposals, $3.53, before the idea and concentration rules): every file valid;
-  development net positive for 76% (random 10%), 8 passed the gate (random 0), 5 of them held on both confirmation
-  windows with delay and doubled costs, none passed (DSR). The 8 were one idea in eight formulas (returns correlated
-  0.61-0.96), most of their Hyperliquid profit came from one coin, and the recorded DSR of 0.0 was an artefact of
-  test runs in the variance pool (from comparable trials the best was 0.56 at 141 trials), which led to the three rules above.
+1. Development (shown): each strategy runs on the development window, a recorded trial of the campaign. Gate:
+   `net > 0 and sharpe >= 1`.
+2. Validation (shown only as "passed" / "not passed"): a strategy that passes the gate and is not the same idea as one
+   already validated (same family, or development daily returns correlated 0.7 or more, within the campaign and
+   against the knowledge base) runs on the validation windows. Gate: `all(validation, net > 0 and sharpe >= 0.5)`.
+   An idea is validated once.
+3. Holdout (never shown): a strategy that passes validation is judged on the most recent data by a frozen validation
+   (development as the search window, the holdout windows as pass windows): positive net and Sharpe >= 1 on every
+   holdout window, no coin or month above 30% of the profit, positive net one bar late and with doubled costs, DSR >=
+   0.95 at the campaign's number of trials. The holdout is reserved in the vault; the pilot records a single-use
+   release for each judgement, noting the strategy that passed validation. Passing is success, logged as SUCCESS.
+
+Periods per timeframe (a 1-minute strategy's holdout is shorter and later than a 4-hour one's, inside the same vault
+reservation; the knowledge base hides any result that falls in a reader's validation or holdout windows):
+
+| | development | validation | holdout |
+|---|---|---|---|
+| 4h (`council_4.json`) | Binance Jun 2021 - Jul 2024 | Binance Aug 2024 - May 2026, Hyperliquid Mar 2025 - May 2026 | both, Jun - Nov 2026 |
+| 1m (planned) | Binance 2023 - 2024 | Binance Jan - May 2026 | Binance, the most recent ~2 months |
+
+- The backtester is frozen during a search: a config pins `bt_fingerprint` (a hash of every file in `src/bt`); the
+  loop refuses to start when the code differs and stops when it changes during the campaign. Changing bt is a new
+  version with a new pin, between campaigns.
+- Strategies pass the backtests or they do not: no critic scores them and the lead cannot hold one back. Every
+  proposal is logged (`calls.jsonl`, `proposals.jsonl`, `rounds.jsonl`, `report.md`); a run resumes where it stopped.
+- No after-run audit on hidden data: whether the pipeline works is tested on data with known answers
+  (`scripts/pipeline_tests.py`).
+- Tradability: before a strategy is run, its universe is counted on each validation window whose data differs from the
+  development data (never the holdout); a book that has enough coins on fewer than half of the bars goes back to its
+  author.
+- After each campaign an analyst model (`kb.analyst_model`, else the config's model) reads the knowledge base on the
+  development window and writes notes the next campaign reads.
 - The key: `OPENROUTER_API_KEY`, or a file only its owner can read (`~/.config/algopipe/openrouter.key`, chmod 600). It
   is never logged.
 
 ## Council (`src/pilot/council.py`)
 
-Several models working as one research team, through the same loop as the pilot (development runs as trials, the
-same-idea rule, the frozen validation, logs, the knowledge base). Config `pilots/council_1.json`; models chosen by the
-bake-off of 1 Dec 2026 (`~/algopipe-runs/pilots/bakeoff-report-50.md`: GPT-6.2 Sol found the most ideas no other model
-found, Sonnet 5.5's strategies held up best on the hidden windows, Gemini 4 Carbon cost 54 cents and 8 minutes a
-strategy).
-
-```bash
-PYTHONPATH=src python3 -m pilot council --config pilots/council_1.json --audit   # [--rounds N]
-```
-
-Each round:
+Several models working as one research team through the same loop. Each round:
 1. the orchestrator (Claude Opus 5.5) has given each member a task; the explorer (GPT-6.2 Sol) looks for untried ideas,
    the refiner (Claude Sonnet 5.5) makes promising ideas robust, the contrarian (Qwen4 Max) proposes ideas unrelated
    to the dominant ones. All read the knowledge base digest and the campaign's development results. The contrarian
    does not hold the round up: a late answer joins the next round.
 2. each answer is checked and run on the development window; Claude Haiku 5.5 repairs an invalid file once
-3. a critic from another lab reviews each strategy's development results; the author of a strategy that passed the
-   gate answers the critique
-4. the orchestrator decides which eligible strategies go to the frozen validation (it can only hold strategies back,
-   never send one the gate stopped; if its answer fails, the gate alone decides) and sets the next tasks
+3. every strategy that passes the gate and is a new idea goes to validation, and on to the holdout if it passes
+4. the orchestrator reads the round and sets the next tasks (a shorter context than the members: `lead_rows`,
+   `lead_digest_chars`)
 
-`rounds.jsonl` records each round's tasks, eligible, sent and held strategies and the orchestrator's notes;
-`calls.jsonl` every model call with its role and purpose. The report adds a table per member. No prompt to any model
-holds a confirmation result (tested).
-
-Council-1 (1 Dec 2026, 90 strategies, $9.61): 8 passed the gate, 3 sent, none passed; the critics said "hold" to all
-90, the development Sharpe ranked the hidden results poorly (rank correlation 0.19), two strategies had no coins on
-Hyperliquid, and the orchestrator cost half the money. Changes since (`pilots/council_2.json`):
-- Development in two parts (`dev.split`: `{"at": "2023-08-01 00:00", "gate": "net > 0 and sharpe >= 0.5"}`). Each
-  strategy is run on both parts (two recorded runs of one configuration: one trial). Proposers, critics and the lead
-  see the first part's results and, of the second, only "passed" or "not passed"; a strategy is eligible only when it
-  passes both gates. The frozen validation's development window is the first part. The knowledge base shows only
-  first-part results (the second part is one of the reader's judging windows), so `python -m pilot backfill --config
-  pilots/council_2.json` first runs every earlier campaign's strategy on the first part as well (under its own campaign
-  and configuration: no new trials). The report adds how many strategies passed the second part and how well the
-  second part ranks the hidden results.
-- Critics score each strategy 0-100 (how likely it passes the hidden judgement) instead of send / hold; the lead sees
-  the scores, and the report gives each member's median score and the rank correlation of scores with hidden results.
-- Tradability: before a strategy is run, the pilot counts the coins its universe holds on each confirmation window
-  whose data differs from the development data. If the book (n_long + n_short, and at least min_names) has enough
-  coins on fewer than half of the window's bars, the strategy goes back to its author (`tradable_check`, on by default).
-  This reads only how many coins pass the universe filters (dollar volume, history, activity), never a return, and the
-  author is told only "fewer than half" and the count on the day before the window. Checked on the earlier campaigns
-  (2 Dec, after the audit fix that ranks top_n_by_adv among Hyperliquid's own columns): of the 25 strategies that made
-  exactly nothing on Hyperliquid (16 of council-1's 90, 9 of council-ml-1's 40) it flags 22; of the other three, one is
-  a basket whose condition never fired there and two used winsor(x, q) with q above 0.5, which collapsed the signal to
-  a constant and is now refused as a formula. It also flags 65 that traded on a minority of Hyperliquid's bars, mostly
-  books of 40-60 coins on universes (top 50-60 with at least $5M a day) that held 26-33 coins there.
-- The lead reads a shorter context: a 5,000-character digest instead of 12,000, the 24 most relevant earlier
-  strategies instead of 60 (`lead_rows`, `lead_digest_chars`), and condensed critiques. In council-1 its prompts
-  averaged 20,600 tokens.
+Earlier campaigns (legacy design): council-1 (90 strategies, $9.61), council-2 ($7.63) and council-3 ($8.06) found
+nothing that passed; development results ranked hidden results poorly (rank correlation 0.2-0.4); 10 of 11 model
+strategies did well on the hidden periods but failed the development gate.
 
 ## Knowledge base (`src/kb`)
 
@@ -209,14 +173,14 @@ same content), and the pilot syncs it before and after every run.
 The store holds everything; models read it only through a View. A View shows a result only when every venue it read
 lies inside one of the reader's visible windows for its whole measured span, a validation only when all its windows
 do, an analyst note only when its scope does. It refuses visible windows that overlap the windows that will judge the
-reader (its confirmation windows and the holdout), so a search never sees results from the data that judges it. When
+reader (its validation windows and the holdout), so a search never sees results from the data that judges it. When
 a later holdout is opened and the next generation is judged on newer data, today's confirmation windows can become
 visible to it. Test runs (`bt registry mark-test`) and the random baselines are stored but not shown.
 
 ```bash
-PYTHONPATH=src python3 -m kb sync    --config pilots/hl_pilot_1.json
-PYTHONPATH=src python3 -m kb digest  --config pilots/hl_pilot_1.json    # what the next proposer reads
-PYTHONPATH=src python3 -m kb analyze --config pilots/hl_pilot_1.json    # an analyst model writes notes into the base
+PYTHONPATH=src python3 -m kb sync    --config pilots/council_4.json
+PYTHONPATH=src python3 -m kb digest  --config pilots/council_4.json    # what the next proposer reads
+PYTHONPATH=src python3 -m kb analyze --config pilots/council_4.json    # an analyst model writes notes into the base
 ```
 
 - The digest (about 12,000 characters, in every proposal prompt as "KNOWLEDGE BASE"): totals; the best ideas (an idea =
@@ -224,8 +188,8 @@ PYTHONPATH=src python3 -m kb analyze --config pilots/hl_pilot_1.json    # an ana
   year, concentration and the proposer's hypothesis; the worst ideas; results by feature, book, holding period and
   turnover; features rarely or never used; the latest analyst notes.
 - Same idea across campaigns: a new strategy whose development returns correlate 0.7 or more with an earlier
-  campaign's strategy that was already judged on the confirmation windows is not sent again, and earlier families of
-  the same idea count toward its trials.
+  campaign's strategy that was already validated (or run on a window that judges the reader) is not validated again,
+  and earlier families of the same idea count toward its trials.
 
 ## Model strategies and training jobs (`src/bt/train.py`, `src/bt/jobs.py`, `src/pilot/jobs.py`)
 

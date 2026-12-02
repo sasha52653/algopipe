@@ -22,22 +22,28 @@ def _win(w: dict) -> dict:
 
 
 def windows_for(cfg: dict) -> tuple[list[dict], list[dict]]:
-    """(visible, judging) windows of a pilot config: visible = kb.visible if given, else the development window (its
-    first part when dev.split is set); judging = the confirmation windows, the holdout and the development window's
-    second part (shown to the proposers only as passed or not), on every venue their data reads."""
-    ds = cfg["data"]; d = cfg["dev"]; sp = d.get("split")
+    """(visible, judging) windows of a pilot config: visible = kb.visible if given, else the development window;
+    judging = the validation windows (shown to the proposers only as passed or not), the holdout windows and the vault's
+    holdout start, on every venue their data reads."""
+    ds = cfg["data"]; d = cfg["dev"]
     exp = lambda w: [{"venue": v, "from": w["from"], "to": w.get("to")} for v in api.venues(ds[w["data"]])]
-    first = dict(d, to=sp["at"]) if sp else d
-    vis = (cfg.get("kb") or {}).get("visible") or exp(first)
-    judge = [x for c in cfg["confirm"] for x in exp(c)] + [{"venue": v, "from": cfg["holdout"]["from"], "to": None} for v in cfg["holdout"]["venues"]]
-    if sp:
-        judge += exp({"data": d["data"], "from": sp["at"], "to": d["to"]})
+    vis = (cfg.get("kb") or {}).get("visible") or exp(d)
+    judge = [x for w in cfg["validation"]["windows"] for x in exp(w)] + [x for w in cfg["holdout"]["windows"] for x in exp(w)]
+    venues = sorted({x["venue"] for w in cfg["holdout"]["windows"] for x in exp(w)})
+    start = min(cfg["holdout"]["windows"], key=lambda w: w["from"])["from"]
+    judge += [{"venue": v, "from": start, "to": None} for v in venues]
     return vis, judge
 
 
 class View:
-    def __init__(self, kb: KB, visible: list[dict], judge: list[dict] = (), sources=("research",), include_tests: bool = False, exclude_campaigns=()):
+    def __init__(self, kb: KB, visible: list[dict], judge: list[dict] = (), sources=("research",), include_tests: bool = False, exclude_campaigns=(),
+                 bar: str | None = None):
+        """bar: show only strategies on this bar (a 1-minute search reads 1-minute results, a 4-hour one 4-hour results)."""
         self.kb, self.sources, self.include_tests, self.exclude = kb, tuple(sources), include_tests, set(exclude_campaigns)
+        self.bar_configs = None
+        if bar:
+            st = kb.q("SELECT config, strategy FROM strategies")
+            self.bar_configs = {c for c, s in zip(st["config"], st["strategy"]) if (json.loads(s) if s else {}).get("bar") == bar}
         self.visible = [_win(w) for w in visible]
         self.judge = [_win(x) for x in judge]
         if any(v["t1"] is None for v in self.visible):
@@ -62,6 +68,8 @@ class View:
                        + ("" if self.include_tests else " AND is_test=0"), (*self.sources, *kinds))
         if self.exclude:
             df = df[~df["campaign"].isin(self.exclude)]
+        if self.bar_configs is not None:
+            df = df[df["config"].isin(self.bar_configs)]
         return df[[self.ok(v, a, b) for v, a, b in zip(df["venues"], df["t0"], df["t1"])]] if len(df) else df
 
     def validations(self) -> pd.DataFrame:
@@ -69,6 +77,8 @@ class View:
                        self.sources)
         if len(df) and self.exclude:
             df = df[~df["campaign"].isin(self.exclude)]
+        if len(df) and self.bar_configs is not None:
+            df = df[df["config"].isin(self.bar_configs)]
         keep = [bool(ws) and all(self.ok(",".join(w["venues"]), w["t0"], w["t1"]) for w in ws) for ws in (json.loads(x) for x in df["windows"])] if len(df) else []
         return df[keep] if len(df) else df
 
@@ -90,8 +100,11 @@ class View:
         first training period ends) but belong to the same period."""
         if res.empty:
             return res
-        key = res["venues"] + "|" + (res["t1"] // DAY).astype(str)
-        m = res[key == key.mode()[0]]
+        key = res["venues"].map(lambda v: ",".join(sorted(str(v).split(",")))) + "|" + (res["t1"] // DAY).astype(str)
+        vend = max((w["t1"] or 0) for w in self.visible)                       # the window that ends where the visible window ends
+        ends = {",".join(sorted({w["venue"] for w in self.visible})) + f"|{vend // DAY}"}
+        hit = [k for k in key.unique() if k in ends]
+        m = res[key == (max(hit, key=lambda k: (key == k).sum()) if hit else key.mode()[0])]
         return m.sort_values("id").drop_duplicates("config", keep="last")
 
     def judged_configs(self) -> set:

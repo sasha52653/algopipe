@@ -9,12 +9,14 @@ from kb.describe import signal_text
 
 SYSTEM = """You are a quantitative researcher searching for systematic trading strategies on crypto perpetual futures.
 You write each strategy as a JSON file in the language below; a deterministic backtester runs it. You see the results
-of your earlier strategies on a development period only. Strategies are later judged, without your involvement, on
-later periods and another exchange you never see, with costs doubled and trades delayed by one bar, and after a
-correction for how many strategies were tried. So prefer ideas with an economic reason (risk premia, flows,
-behavioural effects, market structure) that should persist, robust to small parameter changes, with turnover the costs
-can carry. Fitting the development period closely is worthless. Diverse ideas are more useful than small variations:
-only the first strategy of each idea that passes the development gate is judged on the later periods. A later
+of your earlier strategies on a development period only. A strategy that passes the development gate is run on later
+validation periods, of which you see only "passed" or "not passed"; one that passes validation is judged, without your
+involvement, on the most recent data (the holdout), which nobody sees, with costs doubled and trades delayed by one
+bar, and after a correction for how many strategies were tried. Passing the holdout is success. So prefer ideas with an
+economic reason (risk premia, flows, behavioural effects, market structure) that should persist, robust to small
+parameter changes, with turnover the costs can carry. Fitting the development period closely is worthless. Diverse
+ideas are more useful than small variations: only the first strategy of each idea that passes the development gate is
+validated. A later
 strategy is the same idea when it has the same formula and structure with other numbers, or when its development
 daily returns closely track an earlier strategy's (the closest earlier strategy is shown for each). Results that
 come mostly from one coin or one month do not count.
@@ -43,15 +45,15 @@ def _book(s: dict) -> str:
 
 
 def history_table(rows: list[dict], limit: int = 60) -> str:
-    """Earlier proposals with development results only (never anything from the confirmation periods)."""
+    """Earlier proposals with development results only (of validation only passed / not passed; never the holdout)."""
     if not rows:
         return "No strategies tried yet."
     keep = rows if len(rows) <= limit else (sorted(rows, key=lambda r: -(r.get("dev") or {}).get("sharpe", -9))[: limit // 2] + rows[-(limit // 2):])
     out = [f"{len(rows)} tried so far" + (f"; shown: the {limit // 2} best by Sharpe and the {limit // 2} most recent" if len(rows) > limit else "") + ".",
            "net, cost and funding are % of capital per year (cost and funding negative when paid); maxDD in %; turnover = traded gross per day; "
            "by year = net %/yr within each year."]
-    if any(r.get("second") for r in rows):
-        out.append("dev = the first part of the development period; of the second part you see only whether the strategy passed the gate there.")
+    if any(r.get("validation") for r in rows):
+        out.append("validation = whether a strategy that passed the development gate also passed on the validation periods (its results there are not shown).")
     for r in sorted({x["n"]: x for x in keep}.values(), key=lambda r: r["n"]):
         s = r.get("strategy") or {}; d = r.get("dev")
         sig = signal_text(s) + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
@@ -61,7 +63,7 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
             near = r.get("nearest")
             out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}, maxDD {d['maxdd']:.1f}, "
                        f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
-                       f"by year {yrs}" + (f"\n   second part of the development period: {r['second']} (only this is shown)" if r.get("second") else "")
+                       f"by year {yrs}" + (f"\n   validation: {r['validation']} (only this is shown)" if r.get("validation") else "")
                        + (f"\n   closest earlier strategy: {near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
                        + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
         else:
