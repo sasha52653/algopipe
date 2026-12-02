@@ -146,6 +146,8 @@ class FrozenSpecs:
         if gone:
             raise GovernanceError(f"{self.path} no longer holds {len(gone)} frozen spec(s) the registry records: the file was edited or removed")
         rec = {r["spec_id"]: r.get("spec_hash") for r in reg if r.get("kind") == "spec"}
+        out = [r for r in out if r["spec_id"] in rec]         # a row the registry never recorded (written by hand, or a crash
+                                                            # before the registry line) is not a registration: ignored
         bad = [r["spec_id"] for r in out if rec.get(r["spec_id"]) and rec[r["spec_id"]] != hash_obj(r)[:16]]
         if bad:
             raise GovernanceError(f"{self.path}: frozen spec(s) {', '.join(bad)} differ from what the registry recorded: the file was edited")

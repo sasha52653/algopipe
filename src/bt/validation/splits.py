@@ -43,12 +43,14 @@ def make(split: dict, bar: str) -> tuple[list[dict], dict, str]:
         elif kind == "walk_forward":
             a, z = to_ns(split["from"]), to_ns(split["to"])
             test = duration_ns(split["test"], bar); step = duration_ns(split.get("step", split["test"]), bar)
+            if test <= 0 or step <= 0:
+                raise ValueError("walk_forward: test and step must be positive durations")
             tr = split.get("train", "expanding")
             first = a + (duration_ns(split["min_train"], bar) if split.get("min_train") else (duration_ns(tr, bar) if tr != "expanding" else test))
             s, k = first, 1
             while s < z:
                 e = min(s + test, z)
-                t0 = a if tr == "expanding" else s - duration_ns(tr, bar)
+                t0 = a if tr == "expanding" else max(a, s - duration_ns(tr, bar))     # never before the split starts
                 out.append(_w(pre(d, f"train_{k}"), d, t0, s, ["trains", f"step_{k}"]))
                 out.append(_w(pre(d, f"test_{k}"), d, s, e, ["tests", f"step_{k}"]))
                 s += step; k += 1

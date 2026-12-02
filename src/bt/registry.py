@@ -341,7 +341,7 @@ class Registry:
 def import_trials(reg: "Registry", count: int, campaign: str, family: str, note: str) -> dict:
     """Record trials made outside the module (e.g. the research before it existed) so luck adjustments count them.
     Their Sharpes are unknown: they raise the trial count, not the variance estimate."""
-    if count < 1 or not note.strip():
+    if not isinstance(count, int) or count < 1 or not (note or "").strip():
         raise ValueError("import-trials needs a positive --count and a --note saying where the trials come from")
     tag = hash_obj({"campaign": campaign, "family": family, "note": note, "count": count})[:10]
     if any(r.get("kind") == "prior_trial" and r.get("import_id") == tag for r in reg.lines()):

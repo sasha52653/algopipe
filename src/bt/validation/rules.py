@@ -141,11 +141,11 @@ class Group(list):
 
 
 def _mean(g: Group, metric: str) -> float:
+    """A metric over a group: every window must have it (a missing value is an error, never skipped)."""
     vals = [w.get(metric) for w in g]
-    vals = [float(x) for x in vals if x is not None]
-    if not vals:
-        raise RuleError(f"metric {metric!r} is not available")
-    return float(np.mean(vals))
+    if not vals or any(x is None or (isinstance(x, float) and np.isnan(x)) for x in vals):
+        raise RuleError(f"metric {metric!r} is not available in every window")
+    return float(np.mean([float(x) for x in vals]))
 
 
 def _num(v, node):
@@ -172,7 +172,7 @@ def evaluate(tree, env: dict, scope: dict | None = None):
     if k == "num":
         return tree[1]
     if k == "neg":
-        return -evaluate(tree[1], env, scope)
+        return -_num(evaluate(tree[1], env, scope), tree[1])
     if k == "not":
         return not bool(evaluate(tree[1], env, scope))
     if k == "and":
@@ -232,8 +232,8 @@ def evaluate(tree, env: dict, scope: dict | None = None):
             if name == "any": return any(bool(v) for v in vals)
             if name == "share": return float(np.mean([bool(v) for v in vals])) if vals else 0.0
             if name == "count": return float(sum(bool(v) for v in vals))
-            nums = [float(v) for v in vals if v is not None]
-            return float({"mean": np.mean, "min": np.min, "max": np.max, "sum": np.sum}[name](nums)) if nums else float("nan")
+            nums = [float(_num(v, args[1])) for v in vals]              # a missing value in any window is an error
+            return float({"mean": np.mean, "min": np.min, "max": np.max, "sum": np.sum}[name](nums))
         raise RuleError(f"unknown function {name!r}")
     raise RuleError(f"cannot evaluate {k}")
 

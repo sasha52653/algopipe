@@ -223,6 +223,28 @@ def select(cands: list[dict], scored: list[dict], sel: dict):
     return (cands[bi], bi) if bi is not None else (None, None)
 
 
+def pool_daily(series: list) -> np.ndarray:
+    """Daily returns of several windows as one sample for the deflated Sharpe: windows on different days are joined,
+    and on a day that several windows share (another venue over the same period) their returns are averaged, so a
+    calendar day is one observation, never two."""
+    series = [x for x in series if len(x)]
+    if not series:
+        return np.array([])
+    return pd.concat(series, axis=1).mean(axis=1, skipna=True).sort_index().to_numpy()
+
+
+def model_data_windows(s: dict, datas: dict, keys) -> list[dict]:
+    """For a model_spec strategy, the whole span of every data spec its walk-forward reads (training sources, and the
+    test data, whose refit blocks run to the end of its panel), so a holdout inside them is caught by the vault check
+    like a measured window. Empty for other strategies."""
+    ms = (s.get("signal") or {}).get("model_spec")
+    if not ms:
+        return []
+    ks = set(keys) | {src["data"] for src in ms.get("train") or [] if src.get("data") in datas}
+    return [{"venue": v, "t0": to_ns(datas[k]["from"]), "t1": to_ns(datas[k]["to"]) if datas[k].get("to") else None}
+            for k in sorted(ks) for v in api.venues(datas[k])]
+
+
 def ref_windows(sch: dict, datas: dict, bar: str) -> list[dict]:
     """The windows whose trials are comparable with a validation under this scheme: the search windows (where the
     choice among trials is made), or the pass windows when there is no search or the search runs per step; one entry
@@ -231,7 +253,8 @@ def ref_windows(sch: dict, datas: dict, bar: str) -> list[dict]:
     search = sch.get("search")
     per_step = bool(search) and search["on"] == "trains" and any(g.startswith("step_") for w in windows for g in w["groups"])
     names = set(groups.get(search["on"], [])) if search and not per_step else set(groups.get(primary, []))
-    return [{"venue": v, "t0": w["t0"], "t1": w["t1"]} for w in windows if w["name"] in names for v in api.venues(datas[w["data"]])]
+    end = lambda w: w["t1"] if w["t1"] is not None else (to_ns(datas[w["data"]]["to"]) if datas[w["data"]].get("to") else None)   # never the clock
+    return [{"venue": v, "t0": w["t0"], "t1": end(w)} for w in windows if w["name"] in names for v in api.venues(datas[w["data"]])]
 
 
 def trial_sharpes(reg, campaign: str | None, fams, ref: list[dict]) -> tuple[list[float], str, int]:
@@ -272,6 +295,8 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     trials count as this family's and their results on pass windows make the spec unfrozen, like the family's own."""
     log = log or (lambda m: None)
     base = ST.load(_obj(strategy)); ex = EX.load(_obj(execution)); sch = load_scheme(scheme)
+    if sch.get("baseline"):                                  # baseline files are part of the spec: hashed by content, not by path
+        sch = dict(sch, baseline={k: (_obj(v) if k in ("strategy", "execution") else v) for k, v in sch["baseline"].items()})
     datas = {k: _obj(v) for k, v in data.items()}
     from ..schemas import validate as vs
     for k, d in datas.items():
@@ -281,6 +306,19 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
         if w["data"] not in datas:
             raise ValueError(f"window {w['name']} uses data {w['data']!r}, which was not given (--data {w['data']}=spec.json)")
         w["venue"] = datas[w["data"]]["venue"]
+    if sch["split"]["type"] == "purged_kfold":              # a training segment after a fold builds its book before it starts
+        emb = splits.duration_ns(sch["split"].get("embargo", "0d"), base["bar"])
+        cs = candidates(sch["search"]) if sch.get("search") else [{}]
+        need = max(api.to_ns("2000-01-01") - api.build_start(apply_overrides(base, c), ex, api.to_ns("2000-01-01")) for c in cs)
+        if emb < need:
+            raise ValueError(f"purged_kfold: embargo {sch['split'].get('embargo', '0d')} is shorter than the {need // BAR_NS[base['bar']]} bars a training "
+                             "segment builds its book over (hold_bars + delay + 1): that segment would trade on the held-out fold")
+    if sch["split"]["type"] == "dev_confirm":                # the development window may not overlap a confirmation window on a venue
+        for a in windows:
+            for b in windows:
+                if "dev" in a["groups"] and "confirm" in b["groups"] and set(api.venues(datas[a["data"]])) & set(api.venues(datas[b["data"]])) \
+                        and a["t0"] < (b["t1"] or float("inf")) and b["t0"] < (a["t1"] or float("inf")):
+                    raise ValueError(f"window {a['name']} overlaps confirmation window {b['name']} on the same venue")
     search = sch.get("search"); on = search["on"] if search else None
     if search and on not in groups:
         raise ValueError(f"search.on {on!r} is not a window group of this split ({sorted(groups)})")
@@ -307,8 +345,9 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     lines = reg.lines()
     xw = lambda ws: [dict(w, venue=v) for w in ws for v in api.venues(datas[w["data"]])]     # every venue a window's data reads
     prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(pass_windows))
+    vw = xw(windows) + model_data_windows(base, datas, [w["data"] for w in windows])
     try:
-        releases = GV.Vault(runs).check(xw(windows), consume_for=vid)
+        releases = GV.Vault(runs).check(vw, consume_for=None)        # consumed once the first result is recorded
     except GV.GovernanceError as e:
         reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "refused", "trial": False, "detail": str(e)})
         return {"run_id": vid, "verdict": "refused", "exit_code": 3, "reasons": [str(e)]}
@@ -317,7 +356,11 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     sess = session or Session(store, datas, log); refit = sch.get("refit")
     wres, cand_out, selected, main_fits = {}, [], {}, {}
 
+    consumed = []
+
     def record(s, exs, ws, ms, trial, kind, family=None):
+        if releases and not consumed:                       # a result now exists: the single-use releases are spent
+            consumed.append(GV.Vault(runs).check(vw, consume_for=vid))
         f0 = family or fam
         reg.append({"run_id": vid, "family": f0, "families": sorted({f0, R.family_id(s)}), "config": R.config_id(s, exs), "kind": kind, "status": "ok",
                     "trial": trial, "campaign": campaign, "dev": code["dev"], "sharpe_daily": ms.get("sharpe_daily"), "net": ms.get("net"), "strategy": s.get("name"),
@@ -400,7 +443,7 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
         base_out = {"windows": [{"window": w["name"], "metrics": m} for w, m in zip(prim, grp)], "vs_baseline": env["vs_baseline"]}
     # ---- deflated Sharpe, pass rule, verdict
     tr = reg.trials_union(fams, campaign)
-    pooled = np.concatenate([daily(wres[w["name"]]["bars"]).to_numpy() for w in prim]) if prim else np.array([])
+    pooled = pool_daily([daily(wres[w["name"]]["bars"]) for w in prim])
     # every trial in the registry counts, whatever campaign it was filed under: a new campaign name is not a clean slate
     n_tr = max(tr["this_strategy_family"] or 1, tr["campaign"] or 1, tr["registry_total"] or 1, int(planned_trials or 1))
     sh, sh_from, sh_tests = trial_sharpes(reg, campaign, fams, ref_windows(sch, datas, base["bar"]))

@@ -139,7 +139,7 @@ def campaign_summary(reg, campaign: str) -> dict:
     """Every validation in a campaign, with its deflated Sharpe recomputed at the campaign's final trial count
     (a strategy validated early in a search was judged against fewer trials than it now faces)."""
     import numpy as np, pandas as pd
-    from .validation import stats, daily, trial_sharpes, ref_windows
+    from .validation import stats, daily, trial_sharpes, ref_windows, pool_daily
     tr = reg.trials_union(set(), campaign)
     n = max(tr["campaign"] or 1, tr["registry_total"] or 1)             # the count validate itself uses: every trial in the registry
     rows, elsewhere = [], []
@@ -151,7 +151,7 @@ def campaign_summary(reg, campaign: str) -> dict:
             elsewhere.append(r["run_id"]); continue
         res = json.load(open(os.path.join(d, "result.json")))
         prim = [w["name"] for w in res["windows"] if any(g in w["groups"] for g in ("confirm", "test", "tests", "folds", "regimes"))]
-        x = np.concatenate([daily(pd.read_parquet(os.path.join(d, "ledger", f"{w.replace(':', '_')}.parquet"))).to_numpy() for w in prim]) if prim else np.array([])
+        x = pool_daily([daily(pd.read_parquet(os.path.join(d, "ledger", f"{w.replace(':', '_')}.parquet"))) for w in prim])
         inp = json.load(open(os.path.join(d, "manifest.json")))["inputs"]
         name = res.get("strategy_name") or inp["strategy"].get("name")
         sh, src, _ = trial_sharpes(reg, campaign, {res.get("family")}, ref_windows(inp["scheme"], inp["data"], inp["strategy"]["bar"]))
