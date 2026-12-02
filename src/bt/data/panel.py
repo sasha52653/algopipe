@@ -236,10 +236,16 @@ def _first_times(store: Store, man: dict, sources: list, table: str, bar: str, i
     rels = [snap.frozen(store, man, r) for r in sel]
     if not rels:
         return np.full(len(insts), -1, np.int64), -1
-    t = apply_relistings(store.read(rels, columns=["time", "instrument"], absolute=True), relistings(store, man))
-    pre = ":".join(insts[0].split(":")[:2]) + ":" if insts else ""
-    t = t[t["instrument"].str.startswith(pre)]
-    first = t.groupby("instrument")["time"].min(); start = int(t["time"].min())
+    rel = relistings(store, man); pre = ":".join(insts[0].split(":")[:2]) + ":" if insts else ""
+    mins = []                                                        # file by file: a 1m snapshot has hundreds of millions of rows
+    for r in rels:
+        t = apply_relistings(store.read([r], columns=["time", "instrument"], absolute=True), rel)
+        t = t[t["instrument"].str.startswith(pre)]
+        if len(t):
+            mins.append(t.groupby("instrument")["time"].min())
+    if not mins:
+        return np.full(len(insts), -1, np.int64), -1
+    first = pd.concat(mins).groupby(level=0).min(); start = int(first.min())
     ft = np.array([int(first.get(i, -1)) for i in insts], np.int64)
     ft[ft == start] = -1
     return ft, start
