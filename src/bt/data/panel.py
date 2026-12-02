@@ -259,7 +259,7 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     t0 = -(-t0 // bar_ns) * bar_ns; t1 = t1 // bar_ns * bar_ns          # align to the bar grid
     times = t0 + bar_ns * np.arange((t1 - t0) // bar_ns + 1, dtype=np.int64)     # not np.arange(t0, t1, step): it sizes via float64 and drops a bar
     months = _months(t0 - bar_ns, t1)
-    df, _ = _read(store, man, sources, table, bar, months, verify)
+    df, _ = _read(store, man, sources, table, bar, months, verify, instruments=spec.get("instruments"))   # listed instruments: filtered while reading
     if not len(df):
         raise ValueError(f"no bars for {spec['venue']} {bar} in snapshot {man['id']} between {spec['from']} and {spec['to']}")
     df = df[(df["time"] >= t0) & (df["time"] <= t1)]
