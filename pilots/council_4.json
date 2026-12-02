@@ -5,7 +5,7 @@
  "store": "~/algopipe-research/btstore",
  "runs": "~/algopipe-runs",
  "out": "~/algopipe-runs/pilots/council-4",
- "bt_fingerprint": "4d5c71c9541ea204",
+ "bt_fingerprint": "ca672608be99d830",
  "model": {
   "id": "anthropic/claude-sonnet-5.5",
   "key_file": "~/.config/algopipe/openrouter.key",
@@ -167,7 +167,7 @@
    "cost_multiplier": 2
   }
  ],
- "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3 and top_tenth_share < 1) and robust(delay_bars=1).net > 0 and robust(cost_multiplier=2).net > 0 and dsr >= 0.95",
+ "pass": "all(confirm, net > 0 and sharpe >= 1 and top_instrument_share <= 0.3 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0) and dsr >= 0.95",
  "same_idea_corr": 0.7,
  "kb": {
   "path": "~/algopipe-kb/kb.sqlite",

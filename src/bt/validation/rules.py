@@ -165,6 +165,13 @@ def _show(node) -> str:
     return "a value"
 
 
+def _truth(v, node) -> bool:
+    """A value used as a condition: a missing or NaN value is an error, never true or false."""
+    if v is None or (isinstance(v, float) and v != v):
+        raise RuleError(f"{_show(node)} is missing (None or NaN): a condition cannot be unknown")
+    return bool(v)
+
+
 def evaluate(tree, env: dict, scope: dict | None = None):
     """env: {"windows": {name: metrics}, "groups": {name: [window names]}, "primary": name, "robust": {key: Group},
     "baseline": Group, "vs_baseline": {...}}"""
@@ -174,11 +181,11 @@ def evaluate(tree, env: dict, scope: dict | None = None):
     if k == "neg":
         return -_num(evaluate(tree[1], env, scope), tree[1])
     if k == "not":
-        return not bool(evaluate(tree[1], env, scope))
+        return not _truth(evaluate(tree[1], env, scope), tree[1])
     if k == "and":
-        return bool(evaluate(tree[1], env, scope)) and bool(evaluate(tree[2], env, scope))
+        return _truth(evaluate(tree[1], env, scope), tree[1]) and _truth(evaluate(tree[2], env, scope), tree[2])
     if k == "or":
-        return bool(evaluate(tree[1], env, scope)) or bool(evaluate(tree[2], env, scope))
+        return _truth(evaluate(tree[1], env, scope), tree[1]) or _truth(evaluate(tree[2], env, scope), tree[2])
     if k == "bin":
         a, b = _num(evaluate(tree[2], env, scope), tree[2]), _num(evaluate(tree[3], env, scope), tree[3])
         return {"+": a + b, "-": a - b, "*": a * b, "/": a / b if b else float("nan")}[tree[1]]
@@ -228,10 +235,9 @@ def evaluate(tree, env: dict, scope: dict | None = None):
             if not len(g):
                 raise RuleError(f"{name}(): the window group is empty")
             vals = [evaluate(args[1], env, w) for w in g]
-            if name == "all": return all(bool(v) for v in vals)
-            if name == "any": return any(bool(v) for v in vals)
-            if name == "share": return float(np.mean([bool(v) for v in vals])) if vals else 0.0
-            if name == "count": return float(sum(bool(v) for v in vals))
+            if name in ("all", "any", "share", "count"):
+                bs = [_truth(v, args[1]) for v in vals]                   # a missing value in any window is an error
+                return {"all": all(bs), "any": any(bs), "share": float(np.mean(bs)), "count": float(sum(bs))}[name]
             nums = [float(_num(v, args[1])) for v in vals]              # a missing value in any window is an error
             return float({"mean": np.mean, "min": np.min, "max": np.max, "sum": np.sum}[name](nums))
         raise RuleError(f"unknown function {name!r}")

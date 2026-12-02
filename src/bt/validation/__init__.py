@@ -337,6 +337,10 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     popped = apply_overrides(base, {p: None for p in (search.get("grid") or {}) or {}}) if search else base
     fam = R.family_id(popped)
     fams = R.family_ids(popped) | R.family_ids(base) | {f for c in cands for f in R.family_ids(apply_overrides(base, c))} | set(also_families or ())
+    for w in windows:                                         # a window's own strategy overrides evaluate another strategy there
+        ov = {k: v for k, v in (w.get("overrides") or {}).items() if not k.startswith("execution.")}
+        if ov:
+            fams |= {f for c in cands for f in R.family_ids(apply_overrides(apply_overrides(base, c), ov))}
     snaps = {k: snap.load(store, d["snapshot"])["content_hash"] for k, d in datas.items()}
     hashes = {"strategy": hash_obj(base), "execution": hash_obj(ex), "scheme": hash_obj(sch), "data": {k: hash_obj(d) for k, d in datas.items()}}
     spec_id = hash_obj(hashes)[:16]
@@ -344,7 +348,8 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     reasons, verdict = [], None
     frozen = GV.FrozenSpecs(runs).register(spec_id, fam, hashes)
     lines = reg.lines()
-    xw = lambda ws: [dict(w, venue=v) for w in ws for v in api.venues(datas[w["data"]])]     # every venue a window's data reads
+    wend = lambda w: w["t1"] if w["t1"] is not None else (to_ns(datas[w["data"]]["to"]) if datas[w["data"]].get("to") else None)   # never the clock
+    xw = lambda ws: [dict(w, venue=v, t1=wend(w)) for w in ws for v in api.venues(datas[w["data"]])]     # every venue a window's data reads
     prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(pass_windows))
     exl = copy.deepcopy(ex); exl.setdefault("fill", {})                 # the longest build period any evaluation here uses
     exl["fill"]["delay_bars"] = int(exl["fill"].get("delay_bars") or 0) + max([int(v.get("delay_bars", 0)) for v in sch.get("robustness", [])] + [0])

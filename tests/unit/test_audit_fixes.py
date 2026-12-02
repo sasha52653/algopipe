@@ -185,3 +185,22 @@ def test_funding_from_two_sources_a_few_ms_apart_is_one_settlement(tmp_path):
     snap.create(st, "two", "test")
     df, _ = P._read(st, snap.load(st, "two"), ["binance_archive", "binance_api"], "funding", None, {"2026-01"}, False)
     assert len(df) == 3
+
+
+def test_rules_stress_each_venue_and_never_read_a_missing_value_as_a_condition():
+    g = RL.Group(); g.append({"net": 40.0}); g.append({"net": -30.0})
+    env = {"windows": {"a": {"net": 5.0, "share": None}, "b": {"net": 3.0, "share": 0.1}}, "groups": {"confirm": ["a", "b"]}, "primary": "confirm",
+           "robust": {"cost_multiplier=2": g}}
+    assert RL.evaluate(RL.parse("robust(cost_multiplier=2).net > 0"), env) is True          # the mean of the two venues
+    assert RL.evaluate(RL.parse("all(robust(cost_multiplier=2), net > 0)"), env) is False   # each venue: what the configs use
+    for rule in ("not a.share", "a.share and b.net > 0", "any(confirm, share)"):
+        with pytest.raises(RL.RuleError):
+            RL.evaluate(RL.parse(rule), env)
+    import glob as _g
+    for f in _g.glob(os.path.join(HERE, "..", "..", "pilots", "*.json")):
+        txt = open(f).read()
+        assert "robust(cost_multiplier=2).net" not in txt and "robust(delay_bars=1).net" not in txt, f
+
+
+def test_a_run_without_an_end_stops_at_its_data_for_the_vault():
+    assert api._end(None, {"to": "2024-08-01 00:00"}) == api.to_ns("2024-08-01 00:00") and api._end(None, {}) is None
