@@ -275,13 +275,11 @@ class Pilot:
         from kb import KB, View, windows_for
         k = self.cfg["kb"]; self.kb = KB(k["path"])
         r = self.kb.sync(k.get("sources", []), k.get("pilots", []))
-        digests, cur = [], self.bar
+        views, cur = {}, self.bar
         for bar in self.bars:
             self.use(bar)
             vis, judge = windows_for(self.tcfg)
-            view = self.view = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign], bar=bar)
-            dg = view.digest(int(k.get("digest_chars", 12000)) // len(self.bars), self.idea_corr)
-            digests.append(dg if len(self.bars) == 1 else f"--- {bar} strategies ---\n{dg}")
+            view = views[bar] = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign], bar=bar)
             dw = dev_window(self.tcfg)
             dev = [{"venue": v, "from": dw["from"], "to": dw["to"]} for v in api.venues(self.datas[self.dk])]
             more = []
@@ -290,6 +288,13 @@ class Pilot:
                 more.append([{"venue": v, "from": pm["from"], "to": pm["to"]} for v in api.venues(self.datas[self.dk])])
             self.T[bar]["prior"] = view.prior(dev, *more)
             self.log(f"knowledge base {bar}: {len(self.T[bar]['prior'][1])} earlier strategies on the development window")
+        total = int(k.get("digest_chars", 12000)); n = {b: len(self.T[b]["prior"][1]) for b in self.bars}
+        digests = []
+        for bar in self.bars:                                                 # the digest's space, by how much each timeframe has
+            share = total if len(self.bars) == 1 else max(400, int(total * n[bar] / max(1, sum(n.values()))))
+            dg = views[bar].digest(share, self.idea_corr)
+            digests.append(dg if len(self.bars) == 1 else f"--- {bar} strategies ---\n{dg}")
+        self.view = views[self.bars[0]]
         self.use(cur)
         if hasattr(self.proposer, "knowledge"):
             self.proposer.knowledge = "\n\n".join(digests)
