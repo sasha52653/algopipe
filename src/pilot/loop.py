@@ -309,7 +309,11 @@ class Pilot:
         return f"#{k}" if isinstance(k, int) else str(self.prior_meta.loc[k[2:], "label"])
 
     def judged(self, k) -> bool:
-        return k in self.validated_n if isinstance(k, int) else bool(self.prior_meta.loc[k[2:], "judged"])
+        """k (a proposal number, or 'c:<config>' from earlier campaigns) was validated, or its family was."""
+        if k in self.validated_n if isinstance(k, int) else bool(self.prior_meta.loc[k[2:], "judged"]):
+            return True
+        f = self.family_of(k)
+        return bool(f) and (f in self.validated or f in self.judged_fams.get(self.bar, set()))
 
     def family_of(self, k):
         return self.rows[k - 1].get("family") if isinstance(k, int) else self.prior_meta.loc[k[2:], "family"]
@@ -465,6 +469,11 @@ class Pilot:
                     return f"column {c[0]}: the formula is invalid: {e}"
             elif c[1] not in FEATURES or c[1] in HIDDEN:
                 return f"column {c[0]}: unknown feature {c[1]!r}"
+            else:
+                try:
+                    E.parse(f"{c[1]}(" + ", ".join(f"{k}={v}" for k, v in c[2].items()) + ")", 86400 * 10**9 // BAR_NS[s["bar"]])
+                except Exception as e:                                        # noqa: BLE001
+                    return f"column {c[0]}: {e}"
         lab = ms.get("label") or {}
         if lab.get("name") not in LABELS_SHOWN or set(lab) - {"name", "bars", "vol_scaled", "clip"}:
             return f"label must be {{\"name\": {' | '.join(LABELS_SHOWN)}, \"bars\": H, \"vol_scaled\": true|false, \"clip\": c}}"
@@ -553,8 +562,10 @@ class Pilot:
                 self.jobs.ensure([(s, w["data"], self.refit) for w in ws])
             res = {}
             for w in ws:
-                sw = ST.load(apply_overrides(s, {k: v for k, v in (w.get("overrides") or {}).items() if not k.startswith("execution.")}))
-                o = api.run(sw, self.datas[w["data"]], self.ex, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
+                ov = w.get("overrides") or {}
+                sw = ST.load(apply_overrides(s, {k: v for k, v in ov.items() if not k.startswith("execution.")}))
+                exw = EX.load(apply_overrides(self.ex, {k[len("execution."):]: v for k, v in ov.items() if k.startswith("execution.")}))
+                o = api.run(sw, self.datas[w["data"]], exw, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
                             campaign=self.campaign, **self._signal_kw(sw, w["data"]))
                 res[w["name"]] = {k: o["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day",
                                                                    "top_instrument_share", "top_month_share", "top_tenth_share")} | {"run_id": o["run_id"]}

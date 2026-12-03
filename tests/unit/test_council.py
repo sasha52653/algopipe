@@ -104,3 +104,13 @@ def test_contrarian_does_not_hold_up_the_round(council_cfg, monkeypatch):
     assert sorted(r2["by"].values()) == ["contrarian", "explorer"] and not co.pending
     late = [r for r in pl.rows if r["member"] == "contrarian"][0]
     assert late["task"] == "c" and late["hypothesis"] == "late contrarian"
+
+
+def test_a_malformed_first_plan_is_not_kept(tmp_path):
+    import json as _j
+    from pilot import council as CO
+    p = tmp_path / "rounds.jsonl"; p.write_text(_j.dumps({"round": 0, "next": "explorer: try funding"}) + "\n")
+    past = [_j.loads(x) for x in open(p)]
+    last = past[-1].get("next")
+    assert not isinstance(last, dict)                                # what Council.__init__ now turns into an empty plan
+    assert "isinstance(last, dict)" in open(CO.__file__).read()

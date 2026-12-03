@@ -191,3 +191,11 @@ def test_a_family_judged_in_an_earlier_campaign_or_a_lost_round_is_not_validated
     v = _c.deepcopy(TP.C); v["portfolio"]["hold_bars"] = 4; v["name"] = "C again"
     p3b = LP.Pilot(c3b, PR.ScriptedProposer([v]), log=lambda m: None); p3b.run()
     assert not p3b.rows[0].get("validation") and "earlier campaign" in p3b.rows[0]["stage"]
+
+
+def test_an_idea_correlated_with_a_validated_familys_sibling_is_not_validated(cfg):
+    from pilot import loop as LP, proposers as PR
+    import test_pilot as TP
+    pl = LP.Pilot(dict(cfg, budget={"proposals": 1, "usd": 1.0}), PR.ScriptedProposer([TP.A]), log=lambda m: None); pl.run()
+    pl.rows.append({"n": 2, "status": "ok", "family": pl.rows[0]["family"]})                # a sibling never validated itself
+    assert pl.judged(2) and not pl.judged(1) is False

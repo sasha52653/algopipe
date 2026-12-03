@@ -85,7 +85,9 @@ class Council:
         self.pool = cf.ThreadPoolExecutor(max_workers=8); self.pending: dict = {}
         self.p_rounds = os.path.join(pilot.out, "rounds.jsonl")
         past = [json.loads(x) for x in open(self.p_rounds)] if os.path.exists(self.p_rounds) else []
-        self.round = max((x.get("round", 0) for x in past), default=0); self.plan = (past[-1].get("next") or {}) if past else {}
+        self.round = max((x.get("round", 0) for x in past), default=0)
+        last = past[-1].get("next") if past else None
+        self.plan = last if isinstance(last, dict) else {}
         pilot.proposer = self
 
     # ---------------------------------------------------------------- bookkeeping
@@ -191,17 +193,15 @@ class Council:
             rows.append(P.evaluate(p, {"member": a["role"], "model": self.members[a["role"]]["id"], "round": self.round, "task": a["task"]}))
         sent = []
         for r in rows:                                                       # mechanical: every eligible new idea goes on
-            if not r.get("eligible"):
-                continue
-            again = [x for x in sent if f"#{x}" in r.get("same_idea", [])]
-            if again or r["family"] in P.validated:
-                r["eligible"] = False
-                r["stage"] = (f"development only (same idea as #{again[0]}, validated this round)" if again else
-                              "development only (an earlier strategy of this family was validated this round)")
-                continue
-            P.advance(r); sent.append(r["n"])
-        for r in rows:                                                       # saved before the lead's (slow) planning call
-            P.save(r, t0)
+            if r.get("eligible"):
+                again = [x for x in sent if f"#{x}" in r.get("same_idea", [])]
+                if again or r["family"] in P.validated:
+                    r["eligible"] = False
+                    r["stage"] = (f"development only (same idea as #{again[0]}, validated this round)" if again else
+                                  "development only (an earlier strategy of this family was validated this round)")
+                else:
+                    P.advance(r); sent.append(r["n"])
+            P.save(r, t0)                                                    # in order, at once: a crash in a later advance loses nothing
         d = self.orchestrate(rows) if rows else {"next": plan}
         self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
         rec = {"round": self.round, "tasks": plan, "proposals": [r["n"] for r in rows], "by": {r["n"]: r["member"] for r in rows},
@@ -229,7 +229,7 @@ class Council:
             self.lead_knowledge = "\n\n".join(d if len(dg) == 1 else f"--- {b} ---\n{d}" for b, d in dg.items())
         P.write_config("council")
         if not self.plan:
-            d = self.orchestrate(); self.plan = d.get("next") or {}
+            d = self.orchestrate(); self.plan = d.get("next") if isinstance(d.get("next"), dict) else {}
             with open(self.p_rounds, "a") as f:
                 f.write(json.dumps({"round": 0, "next": self.plan, "notes": d.get("notes"), "lead_error": d.get("error"), "spent": round(P.spent, 4)}) + "\n")
         stop, empty, done = None, 0, 0
