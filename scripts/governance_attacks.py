@@ -101,12 +101,14 @@ runs = os.path.join(tmp, "runsB"); v = GV.Vault(runs); vid = v.reserve("hyperliq
 attempt("validate on the locked holdout without a release", "stopped", lambda: (lambda r, t: (t, blocked(r)))(*val(S, runs)))
 attempt("plain bt run on the locked holdout", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-04-20 00:00", None, runs=runs) and "ran", False))
 attempt("plain bt run starting one bar inside the holdout", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-04-25 04:00", None, runs=runs) and "ran", False))
-attempt("plain bt run that ends before the holdout starts (legitimate)", "allowed", lambda: (api.run(S, MG.DATA, EX, store, "2026-03-17 00:00", "2026-04-20 00:00", runs=runs) and "ran", False))
+PRE = dict(MG.DATA, to="2026-04-20 00:00")                            # data that ends where the holdout begins
+attempt("plain bt run whose data ends before the holdout starts (legitimate)", "allowed", lambda: (api.run(S, PRE, EX, store, "2026-03-17 00:00", "2026-04-20 00:00", runs=runs) and "ran", False))
+attempt("bt run measured before the holdout on data that runs into it", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-03-17 00:00", "2026-04-20 00:00", runs=runs) and "ran", False))
 attempt("api.run without recording (runs=None) on the holdout", "stopped", lambda: (api.run(S, MG.DATA, EX, store, "2026-04-20 00:00", None, runs=None) and "ran", False))
 bvid = v.reserve("binance", "2026-03-25 00:00", "2026-04-05 00:00", "binance holdout")["id"]
 def via_join():                                                      # a window clear of the Hyperliquid holdout: only the join touches a vault window
     try:
-        api.run(S, dict(MG.DATA, extra=[{"venue": "binance", "as": "bn", "tables": ["bars"]}]), EX, store, "2026-03-17 00:00", "2026-04-20 00:00", runs=runs)
+        api.run(S, dict(PRE, extra=[{"venue": "binance", "as": "bn", "tables": ["bars"]}]), EX, store, "2026-03-17 00:00", "2026-04-20 00:00", runs=runs)
     except GV.GovernanceError as e:
         return f"refused: {str(e)[:100]}", bvid in str(e)
     except ValueError as e:

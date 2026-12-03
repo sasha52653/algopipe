@@ -302,7 +302,7 @@ lines are chained by hash, and the vault and spec files are tied to the registry
 file is refused (`bt registry verify`); a deliberate manual repair is recorded with `bt registry reseal --note`. With
 `BT_GOVERNANCE` set, the Python API refuses unrecorded backtests on a reserved holdout. None of this stops a person who
 rewrites the files and the chain by hand: keep the folder writable only by the account that runs bt.
-`scripts/governance_attacks.py` tries 31 ways around these rules (a crash counts as a failure, not a block); all hold.
+`scripts/governance_attacks.py` tries 32 ways around these rules (a crash counts as a failure, not a block); all hold.
 
 `scripts/accept_phase4.py`: the listing study from one strategy file and one scheme selects the research setting
 (age 1-30 days, BTC hedge, 40% guard) and gives 76.8 / 58.2 / 123.4 %/yr; the training rows equal the research rows

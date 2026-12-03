@@ -373,7 +373,8 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     if session is not None and session.datas != datas:
         raise ValueError("a shared session must use the same data specs")
     frozen = GV.FrozenSpecs(runs).register(spec_id, fam, hashes)      # frozen only once the checks let it run
-    prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(pass_windows))
+    judged_w = [w for w in pass_windows if w["name"] in set(groups.get(primary, []))] or pass_windows   # what the pass rule judges,
+    prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(judged_w))      # not a development window one may look at
     sess = session or Session(store, datas, log); refit = sch.get("refit")
     wres, cand_out, selected, main_fits = {}, [], {}, {}
 
