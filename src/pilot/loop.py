@@ -707,56 +707,54 @@ class Pilot:
         return out if len(out) > 1 else out[self.bars[0]]
 
     def backfill_tf(self) -> dict:
-        """Earlier strategies that were run only on parts of this config's development window (council-2 and -3 split it
-        in two) are run on the whole window: a recorded run under their own campaign, with the data and execution they
-        were run with (the same configuration: no new trial), so the knowledge base digest and the same-idea rule see
-        every earlier strategy on the same window."""
+        """Earlier campaigns' strategies of this timeframe that have no run on this config's whole development window are
+        run on it, the way a new proposal is: on the config's development data (not the data they were run with, which
+        may end before the window does), model strategies retrained walk-forward on that data, recorded under their own
+        campaign so this campaign's knowledge base digest and same-idea rule see them. Strategies on another venue are
+        left out."""
         from kb import KB
         if not self.cfg.get("kb"):
             raise ValueError("backfill needs a kb block")
         k = self.cfg["kb"]; kb = KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
         srcs = k.get("read_sources", ["research"])
         res = kb.q(f"SELECT * FROM results WHERE kind='run' AND is_test=0 AND source IN ({','.join('?' * len(srcs))}) ORDER BY id", srcs)
-        venues = api.venues(self.datas[self.dk]); d = self.tcfg["dev"]; t0, t1 = to_ns(d["from"]), to_ns(d["to"]); day = 86400 * 10**9
-        same_v = lambda vs: sorted(str(vs).split(",")) == sorted(venues)
-        inside = [same_v(vs) and a >= t0 - day and b <= t1 + day for vs, a, b in zip(res["venues"], res["t0"], res["t1"])]
-        starts = [t0] + ([to_ns(self.refit["from"])] if self.refit else [])        # model strategies start at the first refit
-        full = {c for c, ok, a, b in zip(res["config"], inside, res["t0"], res["t1"]) if ok and abs(b - t1) <= day and min(abs(a - x) for x in starts) <= day}
-        todo = res[[ok and c not in full for c, ok in zip(res["config"], inside)]].sort_values("t0").drop_duplicates("config", keep="first")
+        ds = self.datas[self.dk]; venues = api.venues(ds); day = 86400 * 10**9
+        same_v = [sorted(str(vs).split(",")) == sorted(venues) for vs in res["venues"]]
+        wins = {m: dev_window(self.tcfg, m) for m in (False, True)}
+        full = set()
+        for c, ok, a, b in zip(res["config"], same_v, res["t0"], res["t1"]):
+            if ok and any(abs(a - to_ns(w["from"])) <= day and abs(b - to_ns(w["to"])) <= day for w in wins.values()):
+                full.add(c)
+        todo = res[[ok and c not in full for c, ok in zip(res["config"], same_v)]].drop_duplicates("config", keep="last")
         reg = R.Registry(self.runs); dirs = {x["run_id"]: x.get("run_dir") for x in reg.lines() if x.get("kind") == "run"}
-        sessions, done, failed = {}, 0, []
+        done, skipped, failed = 0, 0, []
+        panel = self.sess.panel(self.dk)
         for _, x in todo.iterrows():
             try:
-                man = json.load(open(os.path.join(dirs[x["run_id"]], "manifest.json")))
-                inp = man["inputs"]; s, ds, ex = inp["strategy"], inp["data"], inp["execution"]
-                if s.get("bar") != self.bar:                                  # another timeframe's strategy on an overlapping window
-                    continue
-                si = inp.get("signal_inputs") or {}
-                tr = si.get("train") or {}
-                dk = next((k for k, v in tr.items() if v == ds), "d")        # the data key the model was run on: the prediction cache key holds it
-                datas = {**tr, dk: ds}
-                key = json.dumps(datas, sort_keys=True)
-                if key not in sessions:
-                    sessions[key] = Session(self.store, datas, lambda m: self.log("  " + m))
-                    for o in list(sessions.values()):                         # one panel per data spec
-                        for a, sa in datas.items():
-                            for b, sb in o.datas.items():
-                                if sa == sb and b in o.panels and a not in sessions[key].panels:
-                                    sessions[key].panels[a] = o.panels[b]
-                se = sessions[key]; kw = {}
-                frm = self.refit["from"] if s["signal"]["type"] == "model" and self.refit else d["from"]   # the whole window
-                if s["signal"]["type"] == "model":
-                    kw = dict(signal=se.model_signal(s, dk, si["refit"]), signal_inputs=si)
-                api.run(s, ds, ex, self.store, frm, d["to"], runs=self.runs, panel=se.panel(dk), campaign=x["campaign"], **kw)
+                rd = dirs.get(x["run_id"])
+                if not rd:
+                    skipped += 1; continue
+                inp = json.load(open(os.path.join(rd, "manifest.json")))["inputs"]; s, ex = inp["strategy"], inp["execution"]
+                if s.get("bar") != self.bar or (s.get("universe") or {}).get("venue") != ds["venue"]:
+                    skipped += 1; continue                                    # another timeframe's or venue's strategy
+                model = s["signal"]["type"] == "model"
+                if model and not self.T[self.bar]["ml"]:
+                    skipped += 1; continue
+                kw = dict(runs=self.runs, panel=panel, campaign=x["campaign"])
+                if model:
+                    kw.update(signal=self.ml_signal(s), signal_inputs={"refit": self.refit, "train": {self.dk: ds}})
+                w = wins[model]
+                api.run(s, ds, ex, self.store, w["from"], w["to"], **kw)
                 done += 1
             except GovernanceError:
                 raise
             except Exception as e:                                            # noqa: BLE001
                 failed.append({"config": x["config"], "error": f"{type(e).__name__}: {str(e)[:200]}"})
             if done and done % 50 == 0:
-                self.log(f"backfill: {done} of {len(todo)}")
+                self.log(f"backfill {self.bar}: {done} of {len(todo)}")
         kb.sync(k.get("sources", []), k.get("pilots", []))
-        out = {"earlier_strategies": len(todo), "run_on_the_development_window": done, "failed": failed}
+        out = {"bar": self.bar, "earlier_strategies": len(todo), "run_on_the_development_window": done, "skipped": skipped,
+               "failed": len(failed), "failures": failed[:20]}
         self.log(f"backfill: {json.dumps(out)[:2000]}")
         return out
 

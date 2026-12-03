@@ -79,7 +79,8 @@ def test_analyst_writes_notes_after_each_campaign(cfg, monkeypatch):
 
 
 def test_backfill_runs_earlier_strategies_on_the_whole_development_window(cfg):
-    old = dict(cfg, campaign="old", budget={"proposals": 2, "usd": 1.0}, dev=dict(cfg["dev"], to="2026-04-05 00:00"))
+    old = dict(cfg, campaign="old", budget={"proposals": 2, "usd": 1.0}, dev=dict(cfg["dev"], to="2026-04-05 00:00"),
+               data=dict(cfg["data"], g=dict(cfg["data"]["g"], to="2026-04-05 00:00")))   # its data ended with its window
     # (a run that ends where the window ends but starts later, like council-2's second part, does not count as the whole window)
     LP.Pilot(old, PR.ScriptedProposer([A, C]), log=lambda m: None).run()
     total = R.Registry(cfg["runs"]).trials()["registry_total"]
@@ -94,6 +95,8 @@ def test_backfill_runs_earlier_strategies_on_the_whole_development_window(cfg):
     assert R.Registry(cfg["runs"]).trials()["registry_total"] == total        # the same configurations: no new trial
     pl.knowledge()
     assert set(pl.prior_meta["label"]) == {"old #1", "old #2"}
+    ends = {x["windows"][0]["t1"] for x in R.Registry(cfg["runs"]).lines() if x.get("kind") == "run" and x.get("campaign") == "old"}
+    assert LP.to_ns(c["dev"]["to"]) - 4 * 3600 * 10**9 + 1 in ends               # run to the new end (its last 4h bar), on the current data
     assert pl.backfill()["run_on_the_development_window"] == 0
 
 
