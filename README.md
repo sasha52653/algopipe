@@ -399,6 +399,25 @@ changes.
   lot larger than the net position when a staggered book holds offsetting lots (an edge case; the reference
   simulator shares the logic), and it keeps per-bar decision records that cost memory on 1-minute bars with risk
   rules; analyst notes are scoped by period, so timeframes with the same development window share them.
+- 3 Dec 2026 (afternoon), 8 passes after council-tf-2/3 (two re-run at medium effort after running out of tokens),
+  46 findings, about $17. Fixed with tests:
+  - Vault: a run's check stopped at its measured window while the panel read the data spec to its end, so holdout
+    prices could be loaded (and shape the filling of missing bars before the window) without a release; the vault now
+    checks everything a panel reads, in api.run, api.backtest, validate() and bt.jobs (which had no check), and the
+    pilot records its release before any holdout job. Specs are frozen only after the vault and session checks (a
+    refused validation could pre-register a spec, so later peeks were not seen); a release is spent by the first
+    result on reserved data, not by the development search; model data of every candidate, window override and
+    baseline is checked.
+  - Engine and language: vol_target scaled sub-books past max_weight/max_gross (caps now re-applied after scaling);
+    a hedged basket with a stop cool-off could leave the hedge alone and a basket on a model score ignored the score
+    (both refused); not(inf) read as true; registered feature columns skipped the lookback limit (bt and the
+    pilot's model menu); the cross-source funding dedupe rounded down instead of to the nearest minute.
+  - Pilot: an idea correlated with a validated family's sibling was not counted as judged; a crash mid-round lost
+    the round's earlier rows (now saved one by one, in order); a malformed first plan or model column crashed every
+    resume; validation windows dropped execution overrides; remote job commands were unquoted and remote result
+    paths unchecked (now quoted, and confined to the store's caches); the kb CLI skipped the period checks; the
+    report and the campaign summary used the old stress and deflation rules.
+  After the fixes: pipeline tests 4/4 on the new vault rule, 210 unit tests.
 
 ## Agreed decisions for version 1
 
