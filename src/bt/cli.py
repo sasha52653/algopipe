@@ -144,7 +144,8 @@ def campaign_summary(reg, campaign: str) -> dict:
     """Every validation in a campaign, with its deflated Sharpe recomputed at the campaign's final trial count
     (a strategy validated early in a search was judged against fewer trials than it now faces)."""
     import numpy as np, pandas as pd
-    from .validation import stats, daily, trial_sharpes, ref_windows, pool_daily
+    from .validation import stats, daily, trial_sharpes, ref_windows, pool_daily, holdout_judgements
+    from . import api
     tr = reg.trials_union(set(), campaign)
     n = max(tr["campaign"] or 1, tr["registry_total"] or 1)             # the count validate itself uses: every trial in the registry
     rows, elsewhere = [], []
@@ -159,10 +160,16 @@ def campaign_summary(reg, campaign: str) -> dict:
         x = pool_daily([daily(pd.read_parquet(os.path.join(d, "ledger", f"{w.replace(':', '_')}.parquet"))) for w in prim])
         inp = json.load(open(os.path.join(d, "manifest.json")))["inputs"]
         name = res.get("strategy_name") or inp["strategy"].get("name")
-        sh, src, _ = trial_sharpes(reg, campaign, {res.get("family")}, ref_windows(inp["scheme"], inp["data"], inp["strategy"]["bar"]))
+        df = (inp["scheme"] or {}).get("deflate") or {}                   # the scheme's own way of counting, as validate used it
+        if df.get("variance") == "null":
+            sh, src = [], "null"
+        else:
+            sh, src, _ = trial_sharpes(reg, campaign, {res.get("family")}, ref_windows(inp["scheme"], inp["data"], inp["strategy"]["bar"]))
+        n_now = holdout_judgements(reg.root,
+                                   [x for d in inp["data"].values() for x in api.vault_windows(d, *api.read_span(d))]) if df.get("trials") == "holdout_judgements" else n
         rows.append({"run_id": r["run_id"], "strategy": name, "verdict": res["verdict"], "dsr_at_validation": res["deflated_sharpe"].get("dsr"),
-                     "trials_at_validation": res["deflated_sharpe"].get("trials"),
-                     "dsr_now": stats.deflated_sharpe(x, n, [v / np.sqrt(365) for v in sh]).get("dsr"), "variance_from": src})
+                     "trials_at_validation": res["deflated_sharpe"].get("trials"), "trials_now": n_now,
+                     "dsr_now": stats.deflated_sharpe(x, n_now, [v / np.sqrt(365) for v in sh]).get("dsr"), "variance_from": src})
     return {"campaign": campaign, "trials": tr, "trials_used": n, "validations": rows, "not_in_this_runs_folder": elsewhere}
 
 

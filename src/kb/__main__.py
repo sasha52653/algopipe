@@ -11,7 +11,7 @@ def main(argv=None):
     ap.add_argument("--config", required=True); ap.add_argument("--chars", type=int, default=12000)
     ap.add_argument("--bar", help="the timeframe to read, for a config with several (default: its first)")
     a = ap.parse_args(argv)
-    from pilot.loop import load_config, tf_configs
+    from pilot.loop import load_config, tf_configs, check_periods
     from . import KB, View, windows_for
     cfg = load_config(a.config); k = cfg.get("kb") or {}
     if not k:
@@ -21,6 +21,7 @@ def main(argv=None):
         print(json.dumps(kb.sync(k.get("sources", []), k.get("pilots", [])), indent=1)); return 0
     if a.cmd == "stats":
         print(json.dumps(kb.stats(), indent=1)); return 0
+    check_periods(cfg)                                                  # as a campaign does
     tfs = tf_configs(cfg); bar = a.bar or next(iter(tfs))
     if bar not in tfs:
         sys.exit(f"--bar must be one of {', '.join(tfs)}")

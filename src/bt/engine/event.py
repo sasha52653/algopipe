@@ -63,6 +63,7 @@ class Rules:
     stops: list = field(default_factory=list)
     vol_target: dict | None = None
     kill_switch: dict | None = None
+    caps: list = field(default_factory=list)          # max_weight / max_gross, re-applied after the vol target scales a sub-book
 
 
 def parse_rules(risk: list | None, hold_bars: int) -> Rules:
@@ -92,6 +93,8 @@ def parse_rules(risk: list | None, hold_bars: int) -> Rules:
             if not float(x.get("lookback_days", 60)) > 0 or not float(x.get("max_scale", 2.0)) > 0:
                 raise ValueError("vol_target lookback_days and max_scale must be positive")
             r.vol_target = {"annual_vol": float(x["annual_vol"]), "lookback_days": float(x.get("lookback_days", 60)), "max_scale": float(x.get("max_scale", 2.0))}
+        elif x["rule"] in ("max_weight", "max_gross"):
+            r.caps.append(dict(x))
         elif x["rule"] == "kill_switch":
             if not 0 < x["drawdown_pct"] <= 1:
                 raise ValueError(f"kill_switch drawdown_pct is a fraction of starting capital (0.2 = 20%), got {x['drawdown_pct']}")
@@ -308,6 +311,12 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                                 row[i] = 0.0
             if scale is not None:
                 row = row * scale[t]
+                for c in rules.caps:                                   # a scale above 1 may not lift a sub-book past its caps
+                    if c["rule"] == "max_weight":
+                        row = np.clip(row, -c["per_instrument"], c["per_instrument"])
+                    else:
+                        g = float(np.abs(row).sum())
+                        row = row * (c["gross"] / g) if g > c["gross"] else row
             if np.any(row):
                 queue[t + delay] = queue[t + delay] + row if t + delay in queue else row
                 for i in np.flatnonzero(row):

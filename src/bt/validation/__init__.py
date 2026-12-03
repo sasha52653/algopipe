@@ -354,30 +354,34 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     spec_id = hash_obj(hashes)[:16]
     vid = hash_obj({"spec": spec_id, "snapshots": snaps, "commit": code["commit"]})[:16]
     reasons, verdict = [], None
-    frozen = GV.FrozenSpecs(runs).register(spec_id, fam, hashes)
     lines = reg.lines()
     wend = lambda w: w["t1"] if w["t1"] is not None else (to_ns(datas[w["data"]]["to"]) if datas[w["data"]].get("to") else None)   # never the clock
     xw = lambda ws: [dict(w, venue=v, t1=wend(w)) for w in ws for v in api.venues(datas[w["data"]])]     # every venue a window's data reads
-    prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(pass_windows))
-    exl = copy.deepcopy(ex); exl.setdefault("fill", {})                 # the longest build period any evaluation here uses
-    exl["fill"]["delay_bars"] = int(exl["fill"].get("delay_bars") or 0) + max([int(v.get("delay_bars", 0)) for v in sch.get("robustness", [])] + [0])
-    t_ref = api.to_ns("2000-01-01")
-    lead = max(t_ref - api.build_start(apply_overrides(base, c), exl, t_ref) for c in cands)
-    vw = [dict(w, t0=w["t0"] - lead) for w in xw(windows)] + model_data_windows(base, datas, [w["data"] for w in windows])
+    variants = [apply_overrides(base, c) for c in cands]               # every strategy this validation may evaluate
+    variants += [apply_overrides(v, {k: x for k, x in (w.get("overrides") or {}).items() if not k.startswith("execution.")})
+                 for v in list(variants) for w in windows if w.get("overrides")]
+    if sch.get("baseline"):
+        variants.append(sch["baseline"]["strategy"])
+    span = lambda d: [{"venue": v, "t0": t0, "t1": t1} for v in api.venues(datas[d]) for t0, t1 in [api.read_span(datas[d])]]
+    vw = [x for d in sorted({w["data"] for w in windows}) for x in span(d)]      # what the panels read
+    vw += [x for v in variants for x in model_data_windows(v, datas, [w["data"] for w in windows])]
     try:
-        releases = GV.Vault(runs).check(vw, consume_for=None)        # consumed once the first result is recorded
+        releases = GV.Vault(runs).check(vw, consume_for=None)        # spent by the first result recorded on reserved data
     except GV.GovernanceError as e:
         reg.append({"run_id": vid, "family": fam, "kind": "validate", "status": "refused", "trial": False, "detail": str(e)})
         return {"run_id": vid, "verdict": "refused", "exit_code": 3, "reasons": [str(e)]}
     if session is not None and session.datas != datas:
         raise ValueError("a shared session must use the same data specs")
+    frozen = GV.FrozenSpecs(runs).register(spec_id, fam, hashes)      # frozen only once the checks let it run
+    prior = GV.prior_results(lines, fams, frozen["registry_line"], xw(pass_windows))
     sess = session or Session(store, datas, log); refit = sch.get("refit")
     wres, cand_out, selected, main_fits = {}, [], {}, {}
 
     consumed = []
 
     def record(s, exs, ws, ms, trial, kind, family=None):
-        if releases and not consumed:                       # a result now exists: the single-use releases are spent
+        reads = [x for d in sorted({w["data"] for w in ws}) for x in span(d)]
+        if releases and not consumed and (GV.Vault(runs).touches(reads) or kind == "validate_eval"):   # a result after reading reserved data: spent
             consumed.append(GV.Vault(runs).check(vw, consume_for=vid))
         f0 = family or fam
         reg.append({"run_id": vid, "family": f0, "families": sorted({f0, R.family_id(s)}), "config": R.config_id(s, exs), "kind": kind, "status": "ok",

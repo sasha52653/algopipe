@@ -214,7 +214,7 @@ def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, m
         df["instrument"] = df["instrument"].astype("category")       # sources with different coin sets
     if len(parts) > 1:
         if table == "funding":                                       # the REST API and the archive stamp a settlement ms apart
-            df = df.assign(_m=df["time"] // 60_000_000_000).drop_duplicates(["_m", "instrument"], keep="first").drop(columns="_m")
+            df = df.assign(_m=(df["time"] + 30_000_000_000) // 60_000_000_000).drop_duplicates(["_m", "instrument"], keep="first").drop(columns="_m")
         else:
             df = df.drop_duplicates(list(key), keep="first")
     df = apply_relistings(df, rel)

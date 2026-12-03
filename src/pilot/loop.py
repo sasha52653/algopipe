@@ -460,7 +460,7 @@ class Pilot:
             names.add(c[0])
             if c[1] == "expr":
                 try:
-                    E.parse(str(c[2].get("expr", "")))
+                    E.parse(str(c[2].get("expr", "")), 86400 * 10**9 // BAR_NS[s["bar"]])
                 except Exception as e:                                        # noqa: BLE001
                     return f"column {c[0]}: the formula is invalid: {e}"
             elif c[1] not in FEATURES or c[1] in HIDDEN:
@@ -596,8 +596,6 @@ class Pilot:
         try:
             model = row["strategy"]["signal"]["type"] == "model"
             sch = self.scheme_ml if model else self.scheme
-            if model and getattr(self, "jobs", None) is not None:
-                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.tcfg["dev"]] + self.tcfg["holdout"]["windows"]])
             hw = [{"venue": v, "t0": to_ns(w["from"]), "t1": to_ns(w["to"]) if w.get("to") else None}
                   for w in self.tcfg["holdout"]["windows"] for v in api.venues(self.datas[w["data"]])]
             hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in self.tcfg["holdout"]["windows"]] + [self.dk])
@@ -606,6 +604,8 @@ class Pilot:
             for r in vault.touches(hw):
                 if r["id"] not in unused:
                     vault.release(r["id"], f"{self.campaign} #{row['n']} passed development and validation: holdout judgement")
+            if model and getattr(self, "jobs", None) is not None:                # holdout predictions only once the release exists
+                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.tcfg["dev"]] + self.tcfg["holdout"]["windows"]])
             res = validate(row["strategy"], self.datas, self.ex, sch, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
                            campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=set(row.get("_also") or []))
             row["holdout"] = summarize(res)

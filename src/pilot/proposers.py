@@ -58,7 +58,7 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
         s = r.get("strategy") if isinstance(r.get("strategy"), dict) else {}; d = r.get("dev")
         try:
             sig = signal_text(s) + ("".join(f" | post {x.get('op')}" for x in (s.get("signal") or {}).get("post") or []))
-        except (AttributeError, TypeError):                                  # an invalid answer with a malformed signal
+        except Exception:                                                    # noqa: BLE001  an invalid answer with a malformed signal
             sig = str(s.get("signal"))[:200]
         head = f"#{r['n']} {s.get('name', '')!s}"[:70] + (f" (by the {r['member']})" if r.get("member") else "")
         if d:

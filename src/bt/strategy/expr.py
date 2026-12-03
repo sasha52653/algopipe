@@ -339,7 +339,7 @@ def _ev(node, cx: Context):
     if name == "max": return np.fmax(v[0], v[1])
     if name == "not":                                        # not(NaN) stays false: unknown is not true
         a = np.asarray(v[0])
-        return ~truth(a) if a.dtype == bool else (~truth(a) & ~np.isnan(a.astype(float)))
+        return ~truth(a) if a.dtype == bool else (~truth(a) & np.isfinite(a.astype(float)))   # x / 0 is unknown too
     if name in ("and", "or"):
         out = truth(v[0])
         for w in v[1:]:

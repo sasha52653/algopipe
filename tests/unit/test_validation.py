@@ -199,7 +199,7 @@ def test_registry_chain_vault_and_shared_governance_folder(gstore, tmp_path, mon
     s = golden_strategy()
     with pytest.raises(R.GovernanceError, match="unrecorded"):                         # no peeking through the Python API
         api.backtest(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-20 00:00", None)
-    api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-03-17 00:00", "2026-04-20 00:00", runs=str(tmp_path / "runs2"))   # ends where the holdout begins
+    api.run(s, dict(MG.DATA, to="2026-04-20 00:00"), MG.EXEC["research"], gstore, "2026-03-17 00:00", "2026-04-20 00:00", runs=str(tmp_path / "runs2"))   # its data ends where the holdout begins
     with pytest.raises(R.GovernanceError):                                             # a new runs folder still sees the vault
         api.run(s, MG.DATA, MG.EXEC["research"], gstore, "2026-04-20 00:00", None, runs=str(tmp_path / "runs3"))
     vp = os.path.join(gov, "vault.json"); d = json.load(open(vp)); d["reserved"] = []; json.dump(d, open(vp, "w"))

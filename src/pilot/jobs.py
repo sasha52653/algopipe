@@ -13,7 +13,7 @@ pod. A remote failure falls back to the VPS. Results land in the store's predict
 Session reads them as if it had trained the models itself; the registry, frozen specs and holdout stay on the VPS.
 """
 from __future__ import annotations
-import concurrent.futures as cf, json, os, shlex, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import concurrent.futures as cf, json, os, re, shlex, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from bt import jobs as J
 from bt.data.store import Store
 
@@ -92,11 +92,16 @@ class SSH:
             libs = sp.get("libs") or {}
             want = " ".join(f"{k}=={v}" for k, v in sorted(libs.items()) if v) + " jsonschema"
             if self.ready != want:
-                self.ssh(f"mkdir -p {self.repo} {self.rstore} && (command -v rsync >/dev/null || (apt-get update -qq && apt-get install -y -qq rsync >/dev/null))")
+                q = shlex.quote
+                self.ssh(f"mkdir -p {q(self.repo)} {q(self.rstore)} && (command -v rsync >/dev/null || (apt-get update -qq && apt-get install -y -qq rsync >/dev/null))")
                 venv = f"{os.path.dirname(self.repo.rstrip('/'))}/algopipe-venv"
+                bad = [x for x in want.split() if not re.fullmatch(r"[A-Za-z0-9_.\-]+(==[A-Za-z0-9_.+\-]+)?", x)]
+                if bad:
+                    raise RuntimeError(f"refusing library specs that are not plain name==version: {bad}")
                 log(f"  {self.name}: preparing the Python environment ({want})")
-                self.ssh(f"test -x {venv}/bin/python || {self.base_python} -m venv {venv}; "
-                         f"{venv}/bin/python -m pip install -q --upgrade pip >/dev/null; {venv}/bin/python -m pip install -q {want}", timeout=1800)
+                vp = q(f"{venv}/bin/python")
+                self.ssh(f"(test -x {vp} || {q(self.base_python)} -m venv {q(venv)}) && "
+                         f"{vp} -m pip install -q --upgrade pip >/dev/null && {vp} -m pip install -q {want}", timeout=1800)
                 self.python = f"{venv}/bin/python"; self.ready = want
             self.rsync(os.path.join(REPO, "src") + "/", self.remote(f"{self.repo}/src/"), extra=("--delete", "--exclude", "__pycache__"))
             for rel in J.snapshot_files(self.store, sp):
@@ -117,8 +122,15 @@ class SSH:
             self.rsync(local, self.remote(f"/tmp/{name}"))
         finally:
             os.unlink(local)
-        out = self.ssh(f"cd {self.repo} && PYTHONPATH=src {self.python} -m bt.jobs run /tmp/{name} --store {self.rstore}", timeout=self.timeout)
+        q = shlex.quote
+        out = self.ssh(f"cd {q(self.repo)} && PYTHONPATH=src {q(self.python)} -m bt.jobs run {q('/tmp/' + name)} --store {q(self.rstore)}", timeout=self.timeout)
         res = _last_json(out)
+        root = os.path.realpath(self.store.root)
+        for rel in res.get("files") or []:                                    # what a remote reports may only land inside the store
+            if not isinstance(rel, str) or os.path.isabs(rel) or ".." in rel.split("/") or \
+                    not os.path.realpath(os.path.join(root, rel)).startswith(root + os.sep) or \
+                    not rel.startswith(("cache" + os.sep, "models" + os.sep, "scores" + os.sep)):      # what bt.jobs.files() lists
+                raise RuntimeError(f"the remote job reported a file outside the store's caches: {rel!r}")
         for rel in res["files"]:                                              # the cache entry last, so it never points at missing files
             if rel.startswith(os.path.join("cache", "predictions")):
                 continue

@@ -142,6 +142,10 @@ def decisions(spec: dict, cx: Context, store, full=None, signal=None, with_reboo
     if not with_rebook:
         return Wt
     rebook = None
+    pf0 = spec["portfolio"]
+    if pf0["type"] == "basket" and pf0.get("hedge") and any(r.get("rule") == "stop" and int(r.get("cooloff_bars", 0) or 0) > 0 for r in spec.get("risk") or []):
+        raise ValueError("a hedged basket cannot use a stop with cooloff_bars: banned members would leave the hedge unbalanced "
+                         "(use a stop without a cool-off, or no hedge)")
     if spec["portfolio"]["type"] == "top_bottom":
         pf = spec["portfolio"]; nl, ns = int(pf.get("n_long", 5)), int(pf.get("n_short", 5)); gross = float(pf.get("gross", 1.0))
         need = max(int(pf.get("min_names", 15)), nl + ns)
@@ -179,7 +183,10 @@ def _decisions(spec: dict, cx: Context, x, full) -> np.ndarray:
         if pf.get("when"):
             mem &= E.truth(E.evaluate(E.parse(pf["when"], cx.bpd), cx))
         if x is not None:                                     # an expression signal on a basket is its membership condition
-            mem &= E.truth(x) if spec["signal"].get("type") == "expression" else np.isfinite(x)
+            if spec["signal"].get("type") != "expression":
+                raise ValueError("a basket's signal is its membership condition (a formula); a model or external score has no "
+                                 "true/false: use top_bottom or bucket_neutral with it, or a formula in portfolio.when")
+            mem &= E.truth(x)
         from ..data.universe import adv_usd
         hu = cx.universe
         if (pf.get("hedge") or {}).get("universe"):          # majors are ranked in their own universe, not the basket's

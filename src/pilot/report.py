@@ -121,12 +121,13 @@ def summarize(out: str, first: int | None = None) -> dict:
         c = r["confirm"]; ws = c.get("windows") or {}
         if not ws:
             continue
-        rob = {k: float(np.mean([x["net"] for x in v if x.get("net") is not None])) if v else None for k, v in (c.get("robustness") or {}).items()}
+        rob = {k: float(np.min([x["net"] for x in v if x.get("net") is not None])) if v and any(x.get("net") is not None for x in v) else None
+               for k, v in (c.get("robustness") or {}).items()}                    # each venue must stay positive, as the pass rule asks
         parts.append({"n": r["n"], "name": r["strategy"].get("name"), "verdict": c["verdict"], "dev_sharpe": r["dev"]["sharpe"], "dev_net": r["dev"]["net"],
                       **{f"{w}_net": m.get("net") for w, m in ws.items() if w != "dev"}, **{f"{w}_sharpe": m.get("sharpe") for w, m in ws.items() if w != "dev"},
                       "confirm_ok": all((m.get("net") or -1) > 0 and (m.get("sharpe") or 0) >= 1 for w, m in ws.items() if w != "dev"),
-                      "top_instrument_share": max((m.get("top_instrument_share") or 0) for w, m in ws.items() if w != "dev"),
-                      "top_month_share": max((m.get("top_month_share") or 0) for w, m in ws.items() if w != "dev"),
+                      "top_instrument_share": max([(m.get("top_instrument_share") or 0) for w, m in ws.items() if w != "dev"] or [0]),
+                      "top_month_share": max([(m.get("top_month_share") or 0) for w, m in ws.items() if w != "dev"] or [0]),
                       "robust_ok": all(v is not None and v > 0 for v in rob.values()) if rob else None,
                       "dsr": (c.get("dsr") or {}).get("dsr"), "trials": (c.get("dsr") or {}).get("trials")})
     s["confirmation"]["strategies"] = parts

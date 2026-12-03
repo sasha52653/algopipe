@@ -77,10 +77,15 @@ def columns(features: dict, bpd: int = 6) -> list:
     if "set" in features:
         return SETS[features["set"]](**features.get("params", {}))
     out = [tuple(c) for c in features["columns"]]
-    for name, f, p in out:
+    from .strategy import expr as E
+    for c in out:
+        if len(c) != 3 or not isinstance(c[2], dict):
+            raise ValueError(f"a feature column is [name, feature, {{params}}], got {list(c)!r}")
+        name, f, p = c
         if f == "expr":
-            from .strategy import expr as E
             E.parse(p["expr"], bpd)                                # refuse a bad formula before any training
+        else:                                                      # a registered feature: its signature and lookback limits
+            E.parse(f"{f}(" + ", ".join(f"{k}={v!r}" if isinstance(v, str) else f"{k}={v}" for k, v in p.items()) + ")", bpd)
     return out
 
 

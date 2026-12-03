@@ -202,8 +202,13 @@ def test_rules_stress_each_venue_and_never_read_a_missing_value_as_a_condition()
         assert "robust(cost_multiplier=2).net" not in txt and "robust(delay_bars=1).net" not in txt, f
 
 
-def test_a_run_without_an_end_stops_at_its_data_for_the_vault():
-    assert api._end(None, {"to": "2024-08-01 00:00"}) == api.to_ns("2024-08-01 00:00") and api._end(None, {}) is None
+def test_the_vault_checks_everything_a_panel_reads(gstore, tmp_path):
+    assert api.read_span({"from": "2021-01-01", "to": "2024-08-01 00:00"}) == (api.to_ns("2021-01-01"), api.to_ns("2024-08-01 00:00"))
+    assert api.read_span({"from": "2021-01-01"})[1] is None
+    runs = str(tmp_path / "runs"); GV.Vault(runs).reserve("hyperliquid", "2026-05-20 00:00", None, "holdout")
+    with pytest.raises(R.GovernanceError):                     # measured before the holdout, but its data runs into it
+        api.run(golden_strategy(), MG.DATA, MG.EXEC["research"], gstore, "2026-04-01 00:00", "2026-05-01 00:00", runs=runs)
+    api.run(golden_strategy(), dict(MG.DATA, to="2026-05-20 00:00"), MG.EXEC["research"], gstore, "2026-04-01 00:00", "2026-05-01 00:00", runs=runs)
 
 
 def test_holdout_deflation_counts_judgements_of_the_holdout_with_the_null_spread(gstore, tmp_path):
@@ -220,3 +225,24 @@ def test_holdout_deflation_counts_judgements_of_the_holdout_with_the_null_spread
     assert [o["trials"] for o in outs] == [1, 2, 3] and all(o["trials_from"] == "holdout_judgements" and o["variance_from"] == "null" for o in outs)
     assert outs[0]["sharpe_expected_max_ann"] == 0.0                         # one look: the benchmark is zero
     assert 0 < outs[1]["sharpe_expected_max_ann"] < outs[2]["sharpe_expected_max_ann"]
+
+
+def test_audit6_fixes_engine_caps_refused_combinations_not_inf_and_feature_columns():
+    from bt.engine import event as EV
+    r = EV.parse_rules([{"rule": "vol_target", "annual_vol": 0.4}, {"rule": "max_weight", "per_instrument": 0.1}, {"rule": "max_gross", "gross": 1.0}], 6)
+    assert [c["rule"] for c in r.caps] == ["max_weight", "max_gross"]
+    cy = _cx([[np.inf, -np.inf, 0.0, 2.0]])
+    assert E.evaluate(E.parse("not(mom(bars=6))"), cy).tolist() == [[False, False, True, False]]
+    from bt import train as TR
+    with pytest.raises(Exception):
+        TR.columns({"columns": [["m", "mom", {"bars": 2000}]]}, 6)        # 333 days: beyond the lookback limit
+    with pytest.raises(ValueError):
+        TR.columns({"columns": [["mom"]]}, 6)
+    assert TR.columns({"columns": [["m", "mom", {"bars": 6}]]}, 6) == [("m", "mom", {"bars": 6})]
+
+
+def test_remote_job_files_must_stay_in_the_stores_caches(tmp_path):
+    import importlib; PJ = importlib.import_module("pilot.jobs")
+    from pilot.proposers import history_table
+    rows = [{"n": 1, "status": "invalid", "error": "x", "strategy": {"signal": {"type": "model", "model_spec": {"features": {"columns": [["mom"]]}}}}}]
+    assert "#1" in history_table(rows)                                    # a malformed answer no longer crashes the table

@@ -8,7 +8,7 @@ Inference: one row per (bar, universe member); features as float64 with non-fini
 mean over boosters. Training (walk-forward refits from a model_spec) comes with validation in phase 4.
 """
 from __future__ import annotations
-import json, os, shutil
+import json, os, shutil, uuid
 import numpy as np
 from .util import canonical_json, sha256_bytes, sha256_file
 from .features import Context
@@ -25,12 +25,16 @@ def put(store, booster_files: list[str], features: dict, note: str = "", trained
     h = sha256_bytes((canonical_json(bundle) + "".join(sha256_file(f) for f in booster_files)).encode())[:16]
     d = os.path.join(store.root, "models", h)
     if not os.path.exists(d):
-        os.makedirs(d + ".tmp", exist_ok=True)
+        tmp = f"{d}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"            # concurrent writers never share a directory
+        os.makedirs(tmp)
         for src, n in zip(booster_files, names):
-            shutil.copyfile(src, os.path.join(d + ".tmp", n))
-        with open(os.path.join(d + ".tmp", "bundle.json"), "w") as f:
+            shutil.copyfile(src, os.path.join(tmp, n))
+        with open(os.path.join(tmp, "bundle.json"), "w") as f:
             f.write(json.dumps(bundle, sort_keys=True, indent=1))
-        os.replace(d + ".tmp", d)
+        try:
+            os.replace(tmp, d)
+        except OSError:                                                   # another writer made the same bundle first
+            shutil.rmtree(tmp, ignore_errors=True)
     return h
 
 

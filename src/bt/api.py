@@ -32,9 +32,12 @@ def vault_windows(ds: dict, t0: int, t1: int | None, **kw) -> list[dict]:
     return [dict(kw, venue=v, t0=t0, t1=t1) for v in venues(ds)]
 
 
-def _end(to, ds: dict):
-    """Where a run ends: its --to, else the end of its data (a panel never reads past it), else open."""
-    return to_ns(to) if to else (to_ns(ds["to"]) if ds.get("to") else None)
+def read_span(ds: dict, s: dict | None = None, ex: dict | None = None, frm: str | None = None) -> tuple:
+    """What a run on this data spec loads, for the vault: the panel reads the spec's whole span [from, to] whatever the
+    measured window (its rows also shape how missing bars before the window are filled), so a run whose window stops
+    before a holdout still needs a release when its data runs into one. An open-ended spec is open."""
+    t0 = to_ns(ds["from"]) if ds.get("from") else build_start(s, ex, to_ns(frm))
+    return t0, (to_ns(ds["to"]) if ds.get("to") else None)
 
 
 def build_start(s: dict, ex: dict, frm_ns: int) -> int:
@@ -60,7 +63,7 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
     validate(ds, "data")
     if not _recorded and os.environ.get("BT_GOVERNANCE"):      # an unrecorded backtest may not look at a reserved holdout
         from .validation import governance as GV
-        hit = GV.Vault(os.environ["BT_GOVERNANCE"]).touches(vault_windows(ds, build_start(s, ex, to_ns(frm)), _end(to, ds)))
+        hit = GV.Vault(os.environ["BT_GOVERNANCE"]).touches(vault_windows(ds, *read_span(ds, s, ex, frm)))
         if hit:
             raise GovernanceError(f"window touches the holdout vault {hit[0]['id']}; an unrecorded backtest cannot use it (bt validate with a release can)")
     if s["bar"] != ds["bar"]:
@@ -155,7 +158,7 @@ def run(strategy, data, execution, store: Store, frm: str, to: str | None = None
     if runs is None:
         return backtest(s, ds, ex, store, frm, to, panel, signal=signal, engine=engine, _recorded=False)
     from .validation import governance as GV
-    vw = vault_windows(ds, build_start(s, ex, to_ns(frm)), _end(to, ds))
+    vw = vault_windows(ds, *read_span(ds, s, ex, frm))
     GV.Vault(runs).check(vw, consume_for=None)
     out = backtest(s, ds, ex, store, frm, to, panel, signal=signal, engine=engine, _recorded=True)
     met, al, window, led = out["metrics"], out["alarms"], out["window"], out["ledger"]
