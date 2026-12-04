@@ -79,3 +79,29 @@ def test_the_added_bar_is_a_flat_copy(paper):
     e = extended(pn)
     assert len(e.times) == len(pn.times) + 1 and e.times[-1] - e.times[-2] == 4 * 3600 * 10**9
     assert np.array_equal(e["close"][-1], pn["close"][-1], equal_nan=True)
+
+
+def test_a_panel_row_reads_the_same_with_later_data_loaded(paper):
+    """Prefix invariance: every field at or before bar T is the same whether the panel ends at T or later (a fill that
+    looks forward, like funding between settlements decided from the next settlement, would differ at the live edge)."""
+    paper.step(NS("2026-04-20 00:05"), sync=False)
+    sid = paper.decisions()[-1]["snapshot"]; st = Store(paper.store.root)
+    full = P.build(st, dict(paper.cfg["data"], snapshot=sid, **{"from": "2026-03-01 00:00", "to": "2026-05-20 00:00"}))
+    for T in ("2026-04-10 04:00", "2026-04-20 00:00", "2026-04-20 12:00"):
+        cut = P.build(st, dict(paper.cfg["data"], snapshot=sid, **{"from": "2026-03-01 00:00", "to": T}))
+        n = len(cut.times); assert full.times[n - 1] == NS(T)
+        for k, v in cut.fields.items():
+            a, b = v, full.fields[k][:n]
+            if a.dtype.kind == "f":
+                assert np.array_equal(a, b[:, [full.instruments.index(i) for i in cut.instruments]], equal_nan=True), (k, T)
+
+
+def test_funding_between_settlements_is_zero_at_the_live_edge():
+    times = np.arange(10, dtype=np.int64) * 4 * 3600 * 10**9
+    df = pd.DataFrame({"instrument": ["a", "a"], "time": [times[2], times[4]], "rate": [0.001, 0.002]})   # 8h settlements
+    f = P._funding(df, times, ["a"], 4 * 3600 * 10**9)[:, 0]
+    assert np.isnan(f[:2]).all() and f[2] == 0.001 and f[3] == 0.0 and f[4] == 0.002
+    assert (f[5:] == 0.0).all()                                               # within a day of the last payment: nothing due
+    long = np.arange(20, dtype=np.int64) * 4 * 3600 * 10**9
+    g = P._funding(df, long, ["a"], 4 * 3600 * 10**9)[:, 0]
+    assert (g[5:11] == 0.0).all() and np.isnan(g[11:]).all()                  # more than a day without one: missing

@@ -120,8 +120,9 @@ def test_funding_window(tmp_path):
     f = pd.DataFrame({"time": T0 + H4 + np.array([0, 1, 2, 3, 4, 5]) * 3600 * 10**9, "instrument": "hl:perp:AAA", "rate": [1e-4] * 6})
     st = make_store(tmp_path, [bars("hl:perp:AAA", 6)], f)
     fd = P.build(st, spec(6))["funding"][:, 0]
-    # payment at exactly T1 belongs to bar 1; the next four (T1+1h..T1+4h) to bar 2; T1+5h to bar 3; later bars have no data
-    assert np.allclose(fd[:3], [1e-4, 4e-4, 1e-4]) and np.isnan(fd[3:]).all()
+    # payment at exactly T1 belongs to bar 1; the next four (T1+1h..T1+4h) to bar 2; T1+5h to bar 3; the bars after it
+    # (within a day of that payment) pay nothing, whether or not later data exists (decided from earlier payments only)
+    assert np.allclose(fd[:4], [1e-4, 4e-4, 1e-4, 0.0]) and (fd[3:] == 0).all()
 
 
 def test_universe(tmp_path):

@@ -21,6 +21,8 @@ from ..util import BAR_NS, to_ns, month_of, hash_obj
 from . import snapshot as snap
 from .store import Store
 
+DAY_NS = 86400 * 10**9
+
 SOURCE_OF = {"hyperliquid": ("hyperliquid_api",), "binance": ("binance_repair", "binance_archive", "binance_api", "binance_from_1m")}     # first wins
 VENUE_CODE = {"hyperliquid": "hl", "binance": "binance"}
 PRICE = ("open", "high", "low", "close")
@@ -131,10 +133,16 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
         if ok.any():
             agg = np.bincount(b[ok], weights=rj[ok], minlength=len(times))
             lo, hi = b[ok].min(), b[ok].max()
+            # bars after a settlement pay nothing until the next one, for up to a day: after that, without a settlement,
+            # the data is missing (funding coverage sees it). Decided from earlier settlements only, so a bar reads the
+            # same whether or not later data is loaded (the last bars of live data are not 'missing' between payments)
+            end = int(np.searchsorted(times, times[hi] + DAY_NS, side="right"))
+            out[lo:end, j] = 0.0
             out[lo:hi + 1, j] = agg[lo:hi + 1]
-            bs = np.unique(b[ok])                                   # bars between settlements pay nothing; a gap longer than a day
-            for k in np.flatnonzero(np.diff(times[bs]) > 86400 * 10**9):   # is missing data, not zero funding (funding coverage sees it)
-                out[bs[k] + 1:bs[k + 1], j] = np.nan
+            bs = np.unique(b[ok])
+            for k in np.flatnonzero(np.diff(times[bs]) > DAY_NS):
+                first = int(np.searchsorted(times, times[bs[k]] + DAY_NS, side="right"))
+                out[first:bs[k + 1], j] = np.nan
     return out
 
 
