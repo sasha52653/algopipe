@@ -2,7 +2,7 @@
  "name": "Hyperliquid research books (frozen model C)",
  "store": "~/algopipe-paper/store",
  "state": "~/algopipe-paper/state",
- "start": "2026-12-04 16:00",
+ "start": "2026-12-04 12:00",
  "warmup_days": 200,
  "keep_snapshots": 12,
  "data": "../specs/data/hl_4h_paper.json",

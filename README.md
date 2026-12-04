@@ -3,7 +3,7 @@
 Strategy research pipeline. The first module is `bt`, a deterministic backtester that runs strategies given as JSON files,
 for both historical tests and paper trading.
 
-Status: phases 1 (data), 2 (core engine), 3 (strategy JSON), 4 (validation) and 5 (event engine) built and accepted on 2026-11-30. Phase 6 (paper, portfolio) is not started. A pilot of the LLM strategy search (`src/pilot`) is built (1 Dec 2026).
+Status: phases 1 (data), 2 (core engine), 3 (strategy JSON), 4 (validation) and 5 (event engine) built and accepted on 2026-11-30. Phase 6: the paper step (`src/paper`) runs on the VPS from 4 Dec 2026; the portfolio layer is not started. A pilot of the LLM strategy search (`src/pilot`) is built (1 Dec 2026).
 
 ## Quick start
 
@@ -95,6 +95,32 @@ instruments a repair touched finds no bar and no funding payment on one side onl
 the 72 values that still differ are bars where the REST API disagrees with the archive's 1-minute data, which the
 store follows (mostly the 2023-11-10 16:00 bar), plus the ALLUSDT listing bar. A strategy run
 on the repaired snapshot passes the independent recomputation from raw files (`verify_independent.py ...:positions`).
+
+## Paper trading (`src/paper`, phase 6)
+
+`python -m paper step --config papers/hl_research_books.json`, by cron on the VPS two minutes after each 4h close:
+
+1. sync the paper store (`~/algopipe-paper/store`): Hyperliquid perps (4h bars, funding) through bt's adapter; Binance
+   USD-M perps of the mapped assets (4h bars with taker flow, funding) and Binance spot BTC/ETH through the REST API
+   (source `binance_api`); only rows newer than the store holds;
+2. freeze it as a snapshot `paper-YYYYMMDD-HHMM` (the newest 12 are kept);
+3. each book (a frozen strategy file and an execution file) runs through `api.backtest` on the data up to the last
+   closed bar T, with one flat bar added after T, so the engine books the position it holds over (T, T + 4h]: that is
+   the decision at T, logged to `state/decisions.jsonl` with its snapshot and content hash (`live`, or `backfilled`
+   when a missed run is caught up);
+4. replay: every logged decision must equal the position the same run gives at that bar on the latest data (a
+   difference means the data changed after the decision, or a lookahead) -> `state/replay.json`;
+5. the ledger is the run's measured rows since the start (`state/ledger/<book>.csv`), summarized in
+   `state/summary.json` and `state/README.md`; any problem (failed step, missing bar, replay mismatch, sync failures)
+   goes to `state/ALERT.json` and the step exits 1.
+
+Books (from 2026-12-04 12:00 UTC): `top5` and `top5_stop` (frozen model C, top/bottom 5, 72h staggered; the second
+closes shorts after a 2.5-sigma move), `neutral` (model C, volatility-bucket neutral, inverse volatility), `listing`
+(short perps listed 1-30 days ago, BTC hedge, 40%/3-day guard) and `carry` (short BTC/ETH HL perps, long Binance spot).
+Model C was trained on labels up to 2026-11-22, so everything from the start is out of sample. Costs: 4.5 bps fee and
+5.9 bps slippage per side (carry: 4.5 / 10 bps fees). The book is taken as built at the start (no entry cost).
+`python -m paper seed` makes a new store (symbol map, relistings and model bundles from the research store, Hyperliquid
+history from the collector); `python -m paper status` prints the last summary and any alert.
 
 ## Strategy search (`src/pilot`)
 
