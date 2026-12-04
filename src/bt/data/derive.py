@@ -38,8 +38,13 @@ def derive(store: Store, bars=("5m", "15m", "1h"), months=None, log=lambda m: No
         t0 = pd.Timestamp(mo + "-01", tz="UTC"); t1 = t0 + pd.offsets.MonthBegin(1)
         near = [f"{t0 - pd.Timedelta(days=1):%Y-%m-%d}", f"{t1:%Y-%m-%d}"]      # a bar crossing midnight takes minutes from both days
         m = store.read([day[d] for d in sorted(set(by[mo]) | {d for d in near if d in day})])
+        # bars closing in the month. The bar closing at the month's end takes its last minute from the next day's file:
+        # without that file it would be written short a minute (and the store keeps the first value), so it is left to
+        # the next month's run, which writes it (a bar at its own start, when this month's last day is there)
+        lo = t0.value if near[0] in day else t0.value + 1
+        hi = t1.value if near[1] in day else t1.value - 1
         for b in bars:
-            a = aggregate(m, b); a = a[(a["time"] > t0.value) & (a["time"] <= t1.value)]   # bars closing in the month
+            a = aggregate(m, b); a = a[(a["time"] >= lo) & (a["time"] <= hi)]
             r = store.write(SOURCE, "bars", b, a.assign(avail_time=lambda d: d["time"]))
             out[b]["added"] += r["added"]; out[b]["conflicts"] += r["conflicts"]
         log(f"{mo}: {len(m)} minutes -> " + ", ".join(f"{b} +{out[b]['added']}" for b in bars))

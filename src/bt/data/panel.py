@@ -191,7 +191,7 @@ def _relist_codes(df: pd.DataFrame, rel: pd.DataFrame) -> pd.DataFrame:
 
 
 def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, months: set, verify: bool, key=("time", "instrument"), instruments=None,
-          lean: bool = False) -> tuple:
+          lean: bool = False, span: tuple | None = None) -> tuple:
     """Rows of one table from several sources; a key present in an earlier source wins; relisted symbols split into
     their listings (relistings.csv). Returns (df, rows per source)."""
     rel = relistings(store, man)
@@ -201,7 +201,8 @@ def _read(store: Store, man: dict, sources: list, table: str, bar: str | None, m
         instruments = sorted(want | {back[i] for i in want if i in back})
     parts, counts = [], {}
     for src in sources:
-        rels = snap.select(man, src, table, bar, months)
+        days = None if span is None else tuple(pd.Timestamp(t, unit="ns").strftime("%Y-%m-%d") for t in span)   # daily files: only the days read
+        rels = snap.select(man, src, table, bar, months, days)
         if verify:
             snap.verify(store, man, rels)
         if rels:
@@ -296,7 +297,7 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     times = t0 + bar_ns * np.arange((t1 - t0) // bar_ns + 1, dtype=np.int64)     # not np.arange(t0, t1, step): it sizes via float64 and drops a bar
     months = _months(t0 - bar_ns, t1)
     f32 = spec.get("precision", "float64") == "float32"
-    df, _ = _read(store, man, sources, table, bar, months, verify, instruments=spec.get("instruments"), lean=f32)   # listed instruments: filtered while reading
+    df, _ = _read(store, man, sources, table, bar, months, verify, instruments=spec.get("instruments"), lean=f32, span=(t0 - bar_ns, t1))   # listed instruments: filtered while reading
     if not len(df):
         raise ValueError(f"no bars for {spec['venue']} {bar} in snapshot {man['id']} between {spec['from']} and {spec['to']}")
     df = df[(df["time"] >= t0) & (df["time"] <= t1)]
@@ -335,7 +336,7 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
         etables = ex.get("tables", ["bars"])
         bt_ = TABLE_OF_KIND[ekind]
         if bt_ in etables or "bars" in etables:
-            ed, _ = _read(store, man, esrc, bt_, bar, months, verify, instruments=partners or ["-"])
+            ed, _ = _read(store, man, esrc, bt_, bar, months, verify, instruments=partners or ["-"], span=(t0 - bar_ns, t1))
             ed = ed[ed["instrument"].isin(partners) & (ed["time"] >= t0) & (ed["time"] <= t1)] if len(ed) else ed
             eix = _index(ed, times, partners) if len(ed) else None
             eraw = {k: _wide(ed, k, times, partners, eix) if len(ed) else np.full((len(times), len(partners)), np.nan) for k in PRICE + FLOW}

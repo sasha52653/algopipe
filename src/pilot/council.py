@@ -70,6 +70,25 @@ def _obj(text: str) -> dict:
         return {}
 
 
+def advance_round(rows: list, P, save=lambda r: None) -> list:
+    """Validation for a round's rows, in order (mechanical: every eligible new idea goes on). A row is held back when it
+    is the same idea (development returns correlated) as a strategy judged this round: one validated, or one of a family
+    validated (as Pilot.judged), or when its own family was validated this round. Returns the numbers validated."""
+    sent = []
+    for r in rows:
+        if r.get("eligible"):
+            done = sent + [x["n"] for x in rows if x is not r and x.get("family") in P.validated and x["n"] not in sent]
+            again = [x for x in done if f"#{x}" in r.get("same_idea", [])]
+            if again or r["family"] in P.validated:
+                r["eligible"] = False
+                r["stage"] = (f"development only (same idea as #{again[0]}, validated this round)" if again else
+                              "development only (an earlier strategy of this family was validated this round)")
+            else:
+                P.advance(r); sent.append(r["n"])
+        save(r)
+    return sent
+
+
 class Council:
     kind = "council"
 
@@ -130,6 +149,8 @@ class Council:
                           f"{REPAIR}\n\nERROR: {err}\n\nTHE ANSWER:\n{a['call'].get('text', '')[:20000]}")
             calls.append(c)
             ans2, s2, err = _parse(c.get("text") or "")
+            if c.get("error"):
+                err = f"repair call failed: {c['error']}"                     # not 'no JSON object'
             if err is None:
                 err = P.check(s2)
             if err is None:
@@ -191,17 +212,7 @@ class Council:
         for a in answers:                                                    # backtests one at a time (they share the panels)
             p = self.vet(a)
             rows.append(P.evaluate(p, {"member": a["role"], "model": self.members[a["role"]]["id"], "round": self.round, "task": a["task"]}))
-        sent = []
-        for r in rows:                                                       # mechanical: every eligible new idea goes on
-            if r.get("eligible"):
-                again = [x for x in sent if f"#{x}" in r.get("same_idea", [])]
-                if again or r["family"] in P.validated:
-                    r["eligible"] = False
-                    r["stage"] = (f"development only (same idea as #{again[0]}, validated this round)" if again else
-                                  "development only (an earlier strategy of this family was validated this round)")
-                else:
-                    P.advance(r); sent.append(r["n"])
-            P.save(r, t0)                                                    # in order, at once: a crash in a later advance loses nothing
+        sent = advance_round(rows, P, lambda r: P.save(r, t0))              # in order, at once: a crash in a later advance loses nothing
         d = self.orchestrate(rows) if rows else {"next": plan}
         self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
         rec = {"round": self.round, "tasks": plan, "proposals": [r["n"] for r in rows], "by": {r["n"]: r["member"] for r in rows},

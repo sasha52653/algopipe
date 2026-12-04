@@ -7,6 +7,7 @@ ledger with plain numpy. Never touches a holdout. Model strategies are skipped (
 import json, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "src"))
+from bt.validation import apply_overrides
 from bt import api
 from bt.data.store import Store
 from bt.execution import load as EXL
@@ -25,7 +26,10 @@ def main(out: str) -> int:
             continue
         t = tfs[r["strategy"]["bar"]]
         for w in t["validation"]["windows"]:
-            o = api.run(r["strategy"], cfg["data"][w["data"]], ex, st, w["from"], w["to"], runs=None)
+            ov = w.get("overrides") or {}                                    # as Pilot.validate_row applies them
+            sw = apply_overrides(r["strategy"], {k: v for k, v in ov.items() if not k.startswith("execution.")})
+            exw = EXL(apply_overrides(ex, {k[len("execution."):]: v for k, v in ov.items() if k.startswith("execution.")}))
+            o = api.run(sw, cfg["data"][w["data"]], exw, st, w["from"], w["to"], runs=None)
             m, rec = o["metrics"], r["validation_metrics"][w["name"]]
             b = o["ledger"].bars; b = b[b["phase"] == "measure"]
             per_year = 86400 * 10**9 // BAR_NS[r["strategy"]["bar"]] * 365

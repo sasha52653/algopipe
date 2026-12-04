@@ -23,6 +23,15 @@ class InvalidSpec(ValueError):
     pass
 
 
+PORTFOLIO_KEYS = {"top_bottom": {"n_long", "n_short", "gross", "weight", "min_names"},
+                  "bucket_neutral": {"share_per_side", "weight", "neutral_to", "gross", "min_names", "min_per_bucket", "min_held", "buckets"},
+                  "basket": {"side", "gross", "weight", "exclude_after_rise", "hedge", "when"},
+                  "pair": {"join", "main_side", "partner_side", "size", "when"},
+                  "fixed_weights": {"weights"}}
+REQUIRED = {"pair": ("join",), "fixed_weights": ("weights",)}
+RISK_KEYS = {"max_weight": ("per_instrument",), "max_gross": ("gross",), "vol_target": ("annual_vol",), "kill_switch": ("drawdown_pct",)}
+
+
 def load(path_or_obj) -> dict:
     s = json.load(open(path_or_obj)) if isinstance(path_or_obj, str) else path_or_obj
     from ..schemas import validate
@@ -32,10 +41,24 @@ def load(path_or_obj) -> dict:
         raise InvalidSpec(f"signal type {sig!r} is not available yet")
     if pf in ("top_bottom", "bucket_neutral") and sig == "none":
         raise InvalidSpec(f"portfolio {pf} needs a signal")
+    extra = sorted(set(s["portfolio"]) - PORTFOLIO_KEYS.get(pf, set()) - {"type", "hold_bars"})
+    if extra:                                                   # a builder would drop it silently (**_)
+        raise InvalidSpec(f"portfolio {pf} has no {', '.join(extra)} (it takes: {', '.join(sorted(PORTFOLIO_KEYS.get(pf, set()) | {'hold_bars'}))})")
+    for k in REQUIRED.get(pf, ()):
+        if k not in s["portfolio"]:
+            raise InvalidSpec(f"portfolio {pf} needs {k}")
+    for r in s.get("risk") or []:
+        for k in RISK_KEYS.get(r.get("rule"), ()):
+            if k not in r:
+                raise InvalidSpec(f"risk rule {r['rule']} needs {k}")
+    if pf in ("basket", "pair") and (pf == "pair" or s["portfolio"].get("hedge") is not None) and any(
+            r.get("rule") == "stop" and int(r.get("cooloff_bars", 0) or 0) > 0 for r in s.get("risk") or []):
+        raise InvalidSpec(f"a {'pair' if pf == 'pair' else 'hedged basket'} cannot use a stop with cooloff_bars: a banned member would "
+                          "leave its hedge or partner leg unbalanced (use a stop without a cool-off, or no hedge)")
     from ..engine.event import parse_rules
     try:
         parse_rules(s.get("risk"), int(s["portfolio"].get("hold_bars", 1)))
-    except ValueError as e:
+    except (ValueError, KeyError) as e:
         raise InvalidSpec(str(e)) from None
     if any(r["rule"] == "stop" for r in s.get("risk", [])) and int(s["portfolio"].get("hold_bars", 1)) < 2:
         raise InvalidSpec("a stop rule acts on lots, and with hold_bars 1 every lot is replaced at the next close before a stop can act; "
@@ -43,6 +66,9 @@ def load(path_or_obj) -> dict:
     for st in s["signal"].get("post", []):
         if st["op"] not in ("demean_within", "demean", "rank", "zscore", "clip"):
             raise InvalidSpec(f"post step {st['op']!r} is not available yet")
+        for k in {"clip": ("lo", "hi"), "demean_within": ("by",)}.get(st["op"], ()):
+            if k not in st:
+                raise InvalidSpec(f"post step {st['op']} needs {k}")
     want_w = {"top_bottom": "equal", "bucket_neutral": "inverse_vol", "basket": "equal"}.get(pf)
     if want_w and s["portfolio"].get("weight", want_w) != want_w:
         raise InvalidSpec(f"portfolio {pf}: only weight {want_w!r} in this version")
@@ -191,7 +217,8 @@ def _decisions(spec: dict, cx: Context, x, full) -> np.ndarray:
         hu = cx.universe
         if (pf.get("hedge") or {}).get("universe"):          # majors are ranked in their own universe, not the basket's
             hu = universe_mask({"universe": pf["hedge"]["universe"]}, pn)
-        hedge = {k: v for k, v in (pf.pop("hedge", None) or {}).items() if k != "universe"} or None
+        h = pf.pop("hedge", None)                              # {} is the default hedge (1x the factor), as family_id reads it
+        hedge = None if h is None else {"instrument": "factor", **{k: v for k, v in h.items() if k != "universe"}}
         Wt = PF.basket(mem, pn["close"], factor_index=cx.fi, adv=adv_usd(pn, 7), universe=hu, hedge=hedge, **pf)
     elif kind == "pair":
         join = pf["join"]

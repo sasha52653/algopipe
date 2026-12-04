@@ -158,6 +158,8 @@ class RunPod(SSH):
                          remote_repo=cfg.get("remote_repo", f"{base}/algopipe"), workers=cfg.get("workers", 1), **kw)
         self.cfg = cfg; self.pod_id = None; self.started_here = False
         kf = os.path.expanduser(cfg.get("api_key_file", "~/.config/algopipe/runpod.key"))
+        if not os.environ.get("RUNPOD_API_KEY") and os.path.exists(kf) and os.stat(kf).st_mode & 0o077:
+            raise RuntimeError(f"{kf} is readable by others: chmod 600 {kf}")
         self.api_key = os.environ.get("RUNPOD_API_KEY") or (open(kf).read().strip() if os.path.exists(kf) else None)
 
     def available(self) -> bool:
@@ -273,35 +275,48 @@ class Runner:
                 seen.add(p); specs.append(sp)
         if not specs:
             return []
-        slots = [b for b in self.backends for _ in range(max(1, b.workers))]
-        free = list(slots); lock = threading.Lock(); out = []
+        for sp in specs:
+            J.vault_check(sp)                                                 # before anything is sent to a machine without the vault
+        local = self.backends[0]; vps = threading.BoundedSemaphore(max(1, local.workers))
+        remote = [b for b in self.backends[1:] if getattr(b, "failures", 0) < 2 for _ in range(max(1, b.workers))]
+        lock = threading.Lock(); out = []
+
+        def on_vps(sp):
+            with vps:                                                         # never more VPS jobs at once than its workers
+                return local.run(sp, self.log)
 
         def work(sp):
-            with lock:
-                b = free.pop(0) if free else None
-            b = b or self.backends[0]
             t = time.time()
-            try:
-                r = b.run(sp, self.log)
-            except Exception as e:                                            # noqa: BLE001
-                if b is self.backends[0]:
-                    with lock:
-                        free.append(b)
-                    raise
-                b.failures = getattr(b, "failures", 0) + 1
-                self.log(f"  {b.name} failed ({str(e)[:200]}); running the job on the VPS" + ("; not using it again in this campaign" if b.failures >= 2 else ""))
-                with lock:
-                    if b.failures < 2:                                        # a backend that failed twice is dropped
-                        free.append(b)
-                r = self.backends[0].run(sp, self.log)
+            if vps.acquire(blocking=False):
+                try:
+                    r = local.run(sp, self.log)
+                finally:
+                    vps.release()
             else:
                 with lock:
-                    free.append(b)
+                    b = remote.pop(0) if remote else None
+                if b is None:
+                    r = on_vps(sp)
+                else:
+                    try:
+                        r = b.run(sp, self.log)
+                    except Exception as e:                                    # noqa: BLE001
+                        with lock:
+                            b.failures = getattr(b, "failures", 0) + 1; dropped = b.failures >= 2
+                            if not dropped:
+                                remote.append(b)
+                        self.log(f"  {b.name} failed ({str(e)[:200]}); running the job on the VPS" + ("; not using it again in this campaign" if dropped else ""))
+                        if dropped and hasattr(b, "close"):
+                            b.close(self.log)                                 # a dropped pod is stopped now, not at the end
+                        r = on_vps(sp)
+                    else:
+                        with lock:
+                            remote.append(b)
             r = dict(r, key=sp["key"], seconds=round(time.time() - t, 1)); self.history.append(r)
             self.log(f"  predictions for {sp['key']} on {r['backend']} in {r['seconds']} s")
             return r
 
-        with cf.ThreadPoolExecutor(max_workers=len(slots)) as ex:
+        with cf.ThreadPoolExecutor(max_workers=max(1, local.workers) + len(remote)) as ex:
             for r in ex.map(work, specs):
                 out.append(r)
         return out

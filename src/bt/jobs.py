@@ -54,6 +54,21 @@ def snapshot_files(store: Store, sp: dict) -> list[str]:
     return out
 
 
+def vault_check(sp: dict):
+    """With BT_GOVERNANCE set, a job may read reserved data only under a recorded, unused release (checked where the job
+    is made too, before it is sent to another machine, which has no vault)."""
+    gov = os.environ.get("BT_GOVERNANCE")
+    if not gov:
+        return
+    from .validation import governance as GV
+    from . import api
+    V = GV.Vault(gov); w = [x for d in sp["datas"].values() for x in api.vault_windows(d, *api.read_span(d))]
+    open_ = {x["vault_id"] for x in V.list()["releases"] if x["used_by"] is None}
+    miss = [h for h in V.touches(w) if h["id"] not in open_]
+    if miss:
+        raise R.GovernanceError(f"the job's data touches the holdout vault {miss[0]['id']} and no release is recorded")
+
+
 def run(store: Store, sp: dict, log=None) -> dict:
     if sp["code"] != TR.code_fingerprint():
         raise RuntimeError(f"training code differs from the job's ({TR.code_fingerprint()} here, {sp['code']} in the job): "
@@ -62,15 +77,7 @@ def run(store: Store, sp: dict, log=None) -> dict:
         diff = {k: (TR.lib_versions().get(k), v) for k, v in sp["libs"].items() if TR.lib_versions().get(k) != v}
         raise RuntimeError(f"library versions differ from the job's (here, job): {diff}: floating-point results could differ")
     from .validation import Session
-    gov = os.environ.get("BT_GOVERNANCE")
-    if gov:                                                              # a job may read reserved data only under a recorded release
-        from .validation import governance as GV
-        from . import api
-        V = GV.Vault(gov); w = [x for d in sp["datas"].values() for x in api.vault_windows(d, *api.read_span(d))]
-        open_ = {x["vault_id"] for x in V.list()["releases"] if x["used_by"] is None}
-        miss = [h for h in V.touches(w) if h["id"] not in open_]
-        if miss:
-            raise R.GovernanceError(f"the job's data touches the holdout vault {miss[0]['id']} and no release is recorded")
+    vault_check(sp)
     for d in sp["datas"].values():
         snap.load(store, d["snapshot"])                                  # the snapshot must be here
     Session(store, sp["datas"], log or (lambda m: None)).model_signal(sp["strategy"], sp["key"], sp["refit"])

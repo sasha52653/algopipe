@@ -97,7 +97,7 @@ def test_same_idea_across_campaigns(campaign1):
     pl2.run()
     r = pl2.rows[0]
     assert "KNOWLEDGE BASE" in p.knowledge and "t1 #1" in p.knowledge
-    assert "same idea as t1 #1" in r["stage"] and "confirm" not in r and r["nearest"][0] == "t1 #1"
+    assert "same idea as t1 #1" in r["stage"] and "validation" not in r and "holdout" not in r and r["nearest"][0] == "t1 #1"
     assert "t2" in set(KB(k.path).q("SELECT DISTINCT campaign FROM results")["campaign"])            # the campaign joined the base
 
 

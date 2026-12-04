@@ -7,7 +7,7 @@ T_MIN, T_MAX = pd.Timestamp("2015-01-01").value, pd.Timestamp("2100-01-01").valu
 
 
 def check_bars(df: pd.DataFrame, bar: str, source: str = "", table: str = "bars", stale_bars: int = 42) -> list[dict]:
-    out = []; step = BAR_NS[bar]
+    out = []; step = BAR_NS[bar]; df = df if "instrument" in df else pd.DataFrame({"instrument": pd.Series(dtype=object), "time": pd.Series(dtype="int64")})   # no files: nothing to check
     f = lambda check, inst, detail: out.append({"check": check, "source": source, "table": table, "instrument": inst, "detail": detail})
     for inst, g in df.groupby("instrument", sort=True):
         t = g["time"].to_numpy()
@@ -38,7 +38,7 @@ def check_bars(df: pd.DataFrame, bar: str, source: str = "", table: str = "bars"
 
 
 def check_funding(df: pd.DataFrame, source: str = "") -> list[dict]:
-    out = []
+    out = []; df = df if "instrument" in df else pd.DataFrame({"instrument": pd.Series(dtype=object), "time": pd.Series(dtype="int64")})
     for inst, g in df.groupby("instrument", sort=True):
         t = np.sort(g["time"].to_numpy())
         if len(t) < 3:
@@ -57,6 +57,7 @@ def check_funding(df: pd.DataFrame, source: str = "") -> list[dict]:
 def check_coverage(bars: pd.DataFrame, funding: pd.DataFrame, source: str = "", min_share: float = 0.9) -> list[dict]:
     """Funding should span most of each instrument's bar history (HL BTC funding was once half-downloaded)."""
     out = []
+    bars = bars if "instrument" in bars else pd.DataFrame({"instrument": pd.Series(dtype=object), "time": pd.Series(dtype="int64")}); funding = funding if "instrument" in funding else pd.DataFrame({"instrument": pd.Series(dtype=object), "time": pd.Series(dtype="int64")})
     b = bars.groupby("instrument")["time"].agg(["min", "max"]); fu = funding.groupby("instrument")["time"].agg(["min", "max"])
     for inst, r in b.iterrows():
         span = r["max"] - r["min"]

@@ -218,9 +218,18 @@ def test_shipped_configs_load():
         assert "{n_max}" in c0["brief"]
         assert c0["bt_fingerprint"] == LP.bt_fingerprint(), f"{f} pins bt {c0['bt_fingerprint']}, the code is {LP.bt_fingerprint()}: bt changed (a new version needs a new pin)"
         LP.system_for(c0)
+        from bt import execution as EX
+        from bt.schemas import validate as SV
+        from bt.validation import rules as RU
+        EX.load(c0["execution"])
+        for d in c0["data"].values():
+            SV(d, "data")
+        if os.path.basename(f).startswith("council_tf_"):
+            LP.check_periods(c0)                                               # no development window on a judging one, 180 days of lead
         for c in LP.tf_configs(c0).values():
             assert c["holdout"]["windows"] and c["validation"]["windows"]
-            LP.scheme(c)
+            RU.parse(c["gate"]); RU.parse(c["validation"]["gate"])
+            sc = LP.scheme(c); RU.parse(sc["pass"])
             if c.get("ml"):
                 assert LP.ml_refit(c)["from"] == c["ml"]["refit"]["from"]
                 assert LP.scheme_ml(c)["split"]["dev"]["from"] == c["ml"]["refit"]["from"]

@@ -31,7 +31,8 @@ def _proposer(cfg, a):
     from . import proposers as PR
     from .loop import system_for
     if a.proposer == "random":
-        return PR.RandomProposer(a.seed)
+        from .loop import tf_configs
+        return PR.RandomProposer(a.seed, bar=next(iter(tf_configs(cfg))))      # the config's (first) timeframe
     p = PR.LLMProposer(cfg["model"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), cfg["budget"]["proposals"])
     p.system = system_for(cfg)
     return p

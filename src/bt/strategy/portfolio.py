@@ -38,7 +38,11 @@ def bucket_neutral(score: np.ndarray, bucket: np.ndarray, sigma: np.ndarray, exp
     T, N = score.shape; Wt = np.zeros((T, N))
     if not 0 < share_per_side <= 0.5:
         raise ValueError("bucket_neutral: share_per_side must be in (0, 0.5]")
-    nb = int(np.nanmax(bucket)) + 1 if np.isfinite(bucket).any() else 0
+    fin = bucket[np.isfinite(bucket)]
+    if len(fin) and (fin.min() < 0 or fin.max() >= 64 or (fin != np.round(fin)).any()):
+        raise ValueError("bucket_neutral: buckets must be a bucket feature (whole numbers 0..63, e.g. vol_bucket), "
+                         f"got values from {fin.min():g} to {fin.max():g}")
+    nb = int(fin.max()) + 1 if len(fin) else 0
     E = [np.ones((T, N)) if k == "dollar" else np.nan_to_num(exposures[k]) for k in neutral_to]
     for t in range(T):
         ok = np.isfinite(score[t]) & np.isfinite(bucket[t]) & np.isfinite(sigma[t]) & (sigma[t] > 0)

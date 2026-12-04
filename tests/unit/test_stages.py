@@ -29,13 +29,13 @@ def test_validation_not_passed_stops_before_the_holdout(cfg):
     assert s["validation"]["validated"] == 2 and s["validation"]["passed"] == 0
 
 
-def test_success_is_passing_the_holdout(cfg):
+def test_success_is_passing_the_holdout(cfg, monkeypatch):
+    real = R.code_state                                                        # as from committed code, so it runs while editing
+    monkeypatch.setattr(R, "code_state", lambda *a, **k: dict(real(*a, **k), dev=False))
     c = dict(cfg, budget={"proposals": 1, "usd": 1.0})
     pl = LP.Pilot(c, PR.ScriptedProposer([A]), log=lambda m: None)
     r = pl.run()
     row = pl.rows[0]
-    if any("uncommitted" in x for x in row["holdout"].get("reasons") or []):
-        pytest.skip("the working tree has uncommitted changes: a validation from it cannot pass")
     assert row["validation"] == "passed" and row["holdout"]["verdict"] == "pass" and row["success"] and r["successes"] == [1]
     assert RP.summarize(c["out"])["validation"]["successes"] == [1]
     strict = dict(cfg, campaign="t2", out=cfg["out"] + "2", budget={"proposals": 1, "usd": 1.0},

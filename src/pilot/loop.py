@@ -224,9 +224,14 @@ def by_year(bars: pd.DataFrame, bar: str) -> dict:
     return {str(y): round(float(s.sum() / (len(s) / ann) * 100), 1) for y, s in g}
 
 
+def _true(v) -> bool:
+    """A rule's verdict: true only for a boolean true (NaN, which bool() calls true, or a number is not a pass)."""
+    return isinstance(v, (bool, np.bool_)) and bool(v)
+
+
 def gate_ok(tree, m: dict) -> bool:
     try:
-        return bool(rules.evaluate(tree, {"windows": {}, "groups": {}}, m))
+        return _true(rules.evaluate(tree, {"windows": {}, "groups": {}}, m))
     except rules.RuleError:
         return False
 
@@ -327,7 +332,7 @@ class Pilot:
         views, cur = {}, self.bar
         for bar in self.bars:
             self.use(bar)
-            vis, judge = windows_for(self.tcfg)
+            vis, judge = windows_for(self.tcfg, [self.T[b]["cfg"] for b in self.bars])
             view = views[bar] = View(self.kb, vis, judge, sources=k.get("read_sources", ["research"]), exclude_campaigns=[self.campaign], bar=bar)
             dw = dev_window(self.tcfg)
             dev = [{"venue": v, "from": dw["from"], "to": dw["to"]} for v in api.venues(self.datas[self.dk])]
@@ -571,7 +576,7 @@ class Pilot:
                                                                    "top_instrument_share", "top_month_share", "top_tenth_share")} | {"run_id": o["run_id"]}
             env = {"windows": res, "groups": {"validation": [w["name"] for w in ws]}, "primary": "validation"}
             try:
-                ok = bool(rules.evaluate(self.vgate, env))
+                ok = _true(rules.evaluate(self.vgate, env))
             except rules.RuleError:
                 ok = False
             row["validation_metrics"] = res
@@ -607,8 +612,8 @@ class Pilot:
         try:
             model = row["strategy"]["signal"]["type"] == "model"
             sch = self.scheme_ml if model else self.scheme
-            hw = [{"venue": v, "t0": to_ns(w["from"]), "t1": to_ns(w["to"]) if w.get("to") else None}
-                  for w in self.tcfg["holdout"]["windows"] for v in api.venues(self.datas[w["data"]])]
+            # what validate() checks: the whole span each holdout data spec reads (its lead-in too), not only the measured window
+            hw = [x for d in sorted({w["data"] for w in self.tcfg["holdout"]["windows"]}) for x in api.vault_windows(self.datas[d], *api.read_span(self.datas[d]))]
             hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in self.tcfg["holdout"]["windows"]] + [self.dk])
             vault = GV.Vault(self.runs)
             unused = {x["vault_id"] for x in vault.list()["releases"] if x["used_by"] is None}   # left by a judgement that failed before its result
@@ -702,8 +707,12 @@ class Pilot:
     def backfill(self) -> dict:
         """backfill_tf for every timeframe."""
         out = {}
-        for bar in self.bars:
-            self.use(bar); self.keep_panels(set()); out[bar] = self.backfill_tf()   # a 1-minute panel next to the others does not fit
+        try:
+            for bar in self.bars:
+                self.use(bar); self.keep_panels(set()); out[bar] = self.backfill_tf()   # a 1-minute panel next to the others does not fit
+        finally:
+            if getattr(self, "jobs", None) is not None:
+                self.jobs.close()                                                 # a started pod is stopped
         return out if len(out) > 1 else out[self.bars[0]]
 
     def backfill_tf(self) -> dict:
@@ -738,11 +747,15 @@ class Pilot:
                 if s.get("bar") != self.bar or (s.get("universe") or {}).get("venue") != ds["venue"]:
                     skipped += 1; continue                                    # another timeframe's or venue's strategy
                 model = s["signal"]["type"] == "model"
-                if model and not self.T[self.bar]["ml"]:
-                    skipped += 1; continue
+                if model and (not self.T[self.bar]["ml"] or not isinstance(s["signal"].get("model_spec"), dict)):
+                    skipped += 1; continue                                    # no models on this timeframe, or a stored model
                 kw = dict(runs=self.runs, panel=panel, campaign=x["campaign"])
                 if model:
-                    kw.update(signal=self.ml_signal(s), signal_inputs={"refit": self.refit, "train": {self.dk: ds}})
+                    # its training block was the earlier campaign's (data key, rows_to = its development end): filled again
+                    # for this window, so it is retrained walk-forward through it like a new proposal. That is a new
+                    # configuration; the knowledge base files the result under the earlier one (backfill_of)
+                    s = self.ml_fill(s)
+                    kw.update(signal=self.ml_signal(s), signal_inputs={"refit": self.refit, "train": {self.dk: ds}, "backfill_of": x["config"]})
                 w = wins[model]
                 api.run(s, ds, ex, self.store, w["from"], w["to"], **kw)
                 done += 1
@@ -779,7 +792,7 @@ class Pilot:
             self.use(bar)
             try:
                 kb = self.kb or KB(k["path"]); kb.sync(k.get("sources", []), k.get("pilots", []))
-                vis, judge = windows_for(self.tcfg)
+                vis, judge = windows_for(self.tcfg, [self.T[b]["cfg"] for b in self.bars])
                 r = analyze(View(kb, vis, judge, sources=k.get("read_sources", ["research"]), bar=bar), dict(model, key_file=model.get("key_file") or (self.cfg.get("model") or {}).get("key_file")),
                             self.campaign)
                 with open(self.p_calls, "a") as f:

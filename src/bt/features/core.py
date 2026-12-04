@@ -83,7 +83,7 @@ def alt_ret(cx: Context) -> np.ndarray:
 def sigma(cx: Context, days: int = 14, min_days: int = 7, floor_of_median: float = 0.25) -> np.ndarray:
     """Rolling std of log returns, floored at a share of the universe median at the same bar."""
     b = cx.bpd
-    s = cx.df(cx.get("lret")).rolling(days * b, min_periods=min_days * b).std()
+    s = cx.df(cx.get("lret")).rolling(days * b, min_periods=min(min_days, days) * b).std()   # sigma(days=3): 3 days needed
     med = s.where(cx.universe).median(axis=1)
     return s.clip(lower=floor_of_median * med, axis=0).to_numpy()
 

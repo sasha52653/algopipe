@@ -165,8 +165,9 @@ def campaign_summary(reg, campaign: str) -> dict:
             sh, src = [], "null"
         else:
             sh, src, _ = trial_sharpes(reg, campaign, {res.get("family")}, ref_windows(inp["scheme"], inp["data"], inp["strategy"]["bar"]))
-        n_now = holdout_judgements(reg.root,
-                                   [x for d in inp["data"].values() for x in api.vault_windows(d, *api.read_span(d))]) if df.get("trials") == "holdout_judgements" else n
+        used = {w.get("data") for g in ((inp["scheme"] or {}).get("split") or {}).values() if isinstance(g, list) for w in g if isinstance(w, dict)} - {None}
+        dss = [inp["data"][k] for k in sorted(used) if k in inp["data"]] or list(inp["data"].values())   # the data its windows read, as validate counts
+        n_now = holdout_judgements(reg.root, [x for d in dss for x in api.vault_windows(d, *api.read_span(d))]) if df.get("trials") == "holdout_judgements" else n
         rows.append({"run_id": r["run_id"], "strategy": name, "verdict": res["verdict"], "dsr_at_validation": res["deflated_sharpe"].get("dsr"),
                      "trials_at_validation": res["deflated_sharpe"].get("trials"), "trials_now": n_now,
                      "dsr_now": stats.deflated_sharpe(x, n_now, [v / np.sqrt(365) for v in sh]).get("dsr"), "variance_from": src})

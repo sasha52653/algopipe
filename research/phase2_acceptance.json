@@ -116,7 +116,7 @@
     }
    }
   },
-  "seconds": 14.5
+  "seconds": 11.5
  },
  "binance_2024_2026": {
   "measured_window": [
@@ -235,7 +235,7 @@
     }
    }
   },
-  "seconds": 25.9
+  "seconds": 21.6
  },
  "hyperliquid_2025_2026": {
   "measured_window": [
@@ -354,7 +354,7 @@
     }
    }
   },
-  "seconds": 10.5
+  "seconds": 9.6
  },
  "passed": true,
  "checks": "6/6"

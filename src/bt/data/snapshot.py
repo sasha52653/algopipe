@@ -5,6 +5,7 @@ link to every file as it was: <store>/snapshots/<id>/<relative path>. A hard lin
 content after the store moves on. Where hard links are impossible (another file system) the file is copied.
 A run names its snapshot; that is what makes it reproducible."""
 from __future__ import annotations
+import re
 import json, os
 import pyarrow.parquet as pq
 from ..util import canonical_json, sha256_bytes, sha256_file
@@ -102,12 +103,20 @@ def load(store: Store, snapshot_id: str) -> dict:
     return json.load(open(path))
 
 
-def select(man: dict, source: str, table: str, bar: str | None, months: set[str] | None = None) -> list[str]:
-    """Files of a snapshot for one source/table/bar, optionally limited to months. Sorted."""
+def select(man: dict, source: str, table: str, bar: str | None, months: set[str] | None = None, days: tuple | None = None) -> list[str]:
+    """Files of a snapshot for one source/table/bar, optionally limited to months, and daily files (YYYY-MM-DD) to the
+    days (first, last) as 'YYYY-MM-DD' strings. Sorted."""
     pre = f"raw/{source}/{table}/{bar or '-'}/"
-    return sorted(r for r in man["files"] if r.startswith(pre) and (months is None or r.split("/")[4][:7] in months))
+
+    def ok(r):
+        n = r.split("/")[4]
+        if months is not None and n[:7] not in months:
+            return False
+        return days is None or not _DAILY.match(n) or days[0] <= n[:10] <= days[1]
+    return sorted(r for r in man["files"] if r.startswith(pre) and ok(r))
 
 
+_DAILY = re.compile(r"^\d{4}-\d{2}-\d{2}")
 _VERIFIED: dict = {}
 
 

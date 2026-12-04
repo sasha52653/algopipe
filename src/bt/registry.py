@@ -61,24 +61,28 @@ def family_id_v1(strategy: dict) -> str:
 _UNARY_BEFORE = {"(", ",", "+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!=", "="}
 
 
-def canonical_formula(f: str) -> str:
-    """A formula re-spelled from its tokens with numbers (and a sign written on a number) replaced by '#'."""
+def canonical_formula(f: str, empty_calls: bool = False) -> str:
+    """A formula re-spelled from its tokens with numbers (and a sign written on a number) replaced by '#', and a feature
+    called with empty brackets written as its bare name (sigma() and sigma are the same feature). empty_calls=True keeps
+    the brackets: the spelling older registry lines used (family_ids matches both)."""
     from .strategy.expr import tokenize, ExprError
     try:
         toks = tokenize(f)
     except ExprError:
         return _NUM.sub("#", " ".join(f.split()))
-    out = []
+    out, kinds = [], []
     for k, v in toks:
         if k == "num":
             if out and out[-1] == "-" and (len(out) == 1 or out[-2] in _UNARY_BEFORE):
-                out[-1] = "#"
+                out[-1] = "#"; kinds[-1] = "num"
             else:
-                out.append("#")
+                out.append("#"); kinds.append("num")
         elif k == "str":
-            out.append("'" + v + "'")
+            out.append("'" + v + "'"); kinds.append(k)
+        elif not empty_calls and v == ")" and len(out) >= 2 and out[-1] == "(" and kinds[-2] not in ("num", "str", "op") and out[-2] not in _UNARY_BEFORE and out[-2] != ")":
+            out.pop(); kinds.pop()                                          # name() -> name
         else:
-            out.append(v)
+            out.append(v); kinds.append(k)
     return " ".join(out)
 
 
@@ -102,20 +106,20 @@ def _defaults(s: dict) -> dict:
 _DROP = object()
 
 
-def _blank2(o, key=None):
+def _blank2(o, key=None, empty_calls=False):
     if isinstance(o, str) and key in ("expr", "when"):
-        return canonical_formula(o)
+        return canonical_formula(o, empty_calls)
     if isinstance(o, dict):
         out = {}
         for k, v in o.items():
             if k == "name":
                 continue
-            b = _blank2(v, k)
+            b = _blank2(v, k, empty_calls)
             if b is not _DROP:
                 out[k] = b
         return out
     if isinstance(o, list):
-        return [None if (b := _blank2(v)) is _DROP else b for v in o]
+        return [None if (b := _blank2(v, None, empty_calls)) is _DROP else b for v in o]
     if isinstance(o, bool) or not isinstance(o, (int, float)):
         return o
     return _DROP
@@ -127,7 +131,8 @@ def family_id(strategy: dict) -> str:
 
 def family_ids(strategy: dict) -> set:
     """Every id this strategy's family has had (current and v1), for matching registry lines of any age."""
-    return {family_id(strategy), family_id_v1(strategy)}
+    return {family_id(strategy), family_id_v1(strategy),
+            hash_obj({"family": 2, "s": _blank2(_defaults(strategy), None, True)})[:16]}   # before name() == name
 
 
 def line_families(r: dict) -> set:

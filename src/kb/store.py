@@ -49,6 +49,24 @@ def _governance(runs: str):
             os.environ["BT_GOVERNANCE"] = old
 
 
+def stale_fit(s: dict, t0: int, t1: int) -> bool:
+    """A model strategy measured from before its training end (rows_to) to well after it: walk-forward refits stop at
+    rows_to, so the later part is scored by a frozen model. Such a run (an earlier model strategy run on a longer window
+    without retraining) is neither a development result nor a judgement; validation and holdout runs start at the
+    training end and are not stale."""
+    e = trained_to(s)
+    return e is not None and t0 < e and t1 > e + DAY
+
+
+def trained_to(s: dict) -> int | None:
+    """The latest rows_to of a model strategy's training sources (None for other strategies)."""
+    ms = (s.get("signal") or {}).get("model_spec") if isinstance(s.get("signal"), dict) else None
+    if not isinstance(ms, dict) or not ms.get("train"):
+        return None
+    ends = [to_ns(t["rows_to"]) for t in ms["train"] if isinstance(t, dict) and t.get("rows_to")]
+    return max(ends) if ends else None
+
+
 def _num(x):
     return float(x) if isinstance(x, (int, float)) and x is not None and np.isfinite(x) else None
 
@@ -57,6 +75,8 @@ class KB:
     def __init__(self, path: str):
         self.path = os.path.abspath(os.path.expanduser(path)); os.makedirs(os.path.dirname(self.path), exist_ok=True)
         self.db = sqlite3.connect(self.path); self.db.executescript(SCHEMA)
+        if "trained_to" not in set(self.q("PRAGMA table_info(results)")["name"]):
+            self.db.execute("ALTER TABLE results ADD COLUMN trained_to INTEGER")   # a model run's training end (rows_to)
 
     def q(self, sql: str, args=()) -> pd.DataFrame:
         return pd.read_sql_query(sql, self.db, params=args)
@@ -89,8 +109,21 @@ class KB:
                     self.db.execute("UPDATE results SET is_test=1 WHERE source=? AND run_id=?", (name, rid))
                     self.db.execute("UPDATE validations SET is_test=1 WHERE source=? AND run_id=?", (name, rid))
             self.db.commit(); out[name] = n
-        out["proposals"] = self._pilots(pilots); self.db.commit()
+        out["proposals"] = self._pilots(pilots); self._drop_stale(); self.db.commit()
         return out
+
+    def _drop_stale(self):
+        """Results ingested before stale_fit was checked at ingest (the same content a rebuild gives)."""
+        st = self.q("SELECT s.config, s.strategy FROM strategies s WHERE s.strategy LIKE '%\"model_spec\"%'")
+        if st.empty:
+            return
+        specs = {c: json.loads(j) for c, j in zip(st["config"], st["strategy"])}
+        r = self.q("SELECT id, config, t0, t1, trained_to FROM results WHERE kind='run' AND config IN (" + ",".join("?" * len(specs)) + ")", list(specs))
+        e = lambda c, tt: int(tt) if pd.notna(tt) else trained_to(specs[c])      # the run's own training end when recorded
+        bad = [int(i) for i, c, a, b, tt in zip(r["id"], r["config"], r["t0"], r["t1"], r["trained_to"])
+               if pd.notna(b) and (x := e(c, tt)) is not None and int(a) < x and int(b) > x + DAY]
+        for i in bad:
+            self.db.execute("DELETE FROM daily WHERE result_id=?", (i,)); self.db.execute("DELETE FROM results WHERE id=?", (i,))
 
     def _strategy(self, s: dict, ex: dict, config: str, campaign: str | None, recorded: str | None):
         sig = signal_text(s)
@@ -112,18 +145,33 @@ class KB:
     def _run(self, source: str, r: dict, d: str):
         res = json.load(open(os.path.join(d, "result.json"))); man = json.load(open(os.path.join(d, "manifest.json")))
         s, ex = man["inputs"]["strategy"], man["inputs"]["execution"]
-        cfg = r.get("config") or R.config_id(s, ex); w = res["window"]
-        self._strategy(s, ex, cfg, r.get("campaign", "default"), r.get("recorded"))
+        cfg = r.get("config") or R.config_id(s, ex); w = res["window"]; fam = r.get("family")
+        if stale_fit(s, w["t0"], w["t1"] + 1):
+            return                                    # a model measured past its training end from inside it: not a development result
+        orig = (man["inputs"].get("signal_inputs") or {}).get("backfill_of")
+        known = self.q("SELECT family FROM strategies WHERE config=?", (orig,)) if orig else None
+        if known is not None and len(known):
+            cfg, fam = orig, known["family"].iloc[0]  # an earlier model strategy retrained on a later window: filed under it
+        else:
+            self._strategy(s, ex, cfg, r.get("campaign", "default"), r.get("recorded"))
+        tt = trained_to(s)
         venues = sorted({x["venue"] for x in r.get("windows") or []}) or api.venues(man["inputs"]["data"])
         bars = pd.read_parquet(os.path.join(d, "ledger", "bars.parquet")) if os.path.exists(os.path.join(d, "ledger", "bars.parquet")) else None
-        self._result(source, r["run_id"], "run", f"{w['first_measured'][:10]}..{w['last_measured'][:10]}", cfg, r.get("family"), r.get("campaign", "default"),
+        self._result(source, r["run_id"], "run", f"{w['first_measured'][:10]}..{w['last_measured'][:10]}", cfg, fam, r.get("campaign", "default"),
                      venues, w["t0"], w["t1"] + 1, res["metrics"], res.get("alarms"), r.get("recorded"), bars)
+        if tt is not None:
+            self.db.execute("UPDATE results SET trained_to=? WHERE source=? AND run_id=? AND kind='run'", (tt, source, r["run_id"]))
 
     def _validation(self, source: str, r: dict, d: str):
         res = json.load(open(os.path.join(d, "result.json"))); man = json.load(open(os.path.join(d, "manifest.json")))
         inp = man["inputs"]; base, ex = inp["strategy"], inp["execution"]
         sel = res.get("selected")
-        s = ST.load(apply_overrides(base, sel)) if isinstance(sel, dict) and not any(str(k).startswith("step_") for k in sel) else base
+        s = base
+        if isinstance(sel, dict) and not any(str(k).startswith("step_") for k in sel):
+            try:
+                s = ST.load(apply_overrides(base, sel))
+            except ValueError:                        # a spec written under older rules (checks only grow): as recorded
+                s = apply_overrides(base, sel)
         cfg = R.config_id(s, EX.load(ex)); fam = res.get("family")
         self._strategy(s, ex, cfg, res.get("campaign"), r.get("recorded"))
         wins = []

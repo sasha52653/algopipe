@@ -382,6 +382,7 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
 
     def record(s, exs, ws, ms, trial, kind, family=None):
         reads = [x for d in sorted({w["data"] for w in ws}) for x in span(d)]
+        reads += model_data_windows(s, datas, [w["data"] for w in ws])           # a model trained on reserved data read it too
         if releases and not consumed and (GV.Vault(runs).touches(reads) or kind == "validate_eval"):   # a result after reading reserved data: spent
             consumed.append(GV.Vault(runs).check(vw, consume_for=vid))
         f0 = family or fam
@@ -435,7 +436,12 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
             if "bootstrap" in var:
                 m = stats.block_bootstrap_sharpe(daily(wres[w["name"]]["bars"]).to_numpy(), int(var["bootstrap"]), int(var.get("seed", 0)))
             else:
-                exv = copy.deepcopy(ex); sv = copy.deepcopy(sp)
+                # the window's own execution overrides first, then the stress on top (evaluate would otherwise apply
+                # them after the stress and undo it)
+                ov = w["overrides"] or {}
+                exv = EX.load(apply_overrides(ex, {k[len("execution."):]: v for k, v in ov.items() if k.startswith("execution.")}))
+                exv = copy.deepcopy(exv); sv = copy.deepcopy(sp)
+                w = dict(w, overrides={k: v for k, v in ov.items() if not k.startswith("execution.")})
                 if "delay_bars" in var:
                     exv["fill"]["delay_bars"] = int(exv["fill"].get("delay_bars", 0)) + int(var["delay_bars"])
                 if "cost_multiplier" in var:
@@ -459,9 +465,11 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
             r = evaluate(sess, bs, bex, w, refit); grp.append(r["metrics"])
             record(bs, bex, [w], r["metrics"], False, "validate_baseline", family=R.family_id(bs))
             for d, v in daily(r["bars"]).items():
-                db[(w["name"], d)] = v
+                db.setdefault(d, []).append(v)
             for d, v in daily(wres[w["name"]]["bars"]).items():
-                da[(w["name"], d)] = v
+                da.setdefault(d, []).append(v)
+        # a calendar day is one observation: windows on other venues over the same days are averaged (as pool_daily)
+        da = {d: float(np.mean(v)) for d, v in da.items()}; db = {d: float(np.mean(v)) for d, v in db.items()}
         env["baseline"] = grp; env["vs_baseline"] = stats.paired(da, db)
         base_out = {"windows": [{"window": w["name"], "metrics": m} for w, m in zip(prim, grp)], "vs_baseline": env["vs_baseline"]}
     # ---- deflated Sharpe, pass rule, verdict
@@ -483,7 +491,10 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
     pass_value = None
     if not reasons:
         try:
-            pass_value = bool(rules.evaluate(rules.parse(sch["pass"]), env))
+            pv = rules.evaluate(rules.parse(sch["pass"]), env)
+            if not isinstance(pv, (bool, np.bool_)):                 # a number (or NaN, which bool() calls true) is not a verdict
+                raise rules.RuleError(f"the pass rule gives {pv!r}, not true or false")
+            pass_value = bool(pv)
         except rules.RuleError as e:
             reasons.append(f"pass rule could not be evaluated: {e}")
     alarms = sorted({f"{w['name']}: {a}" for w in done for a in wres[w["name"]]["alarms"]})

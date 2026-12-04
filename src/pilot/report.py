@@ -107,7 +107,8 @@ def summarize(out: str, first: int | None = None) -> dict:
         s["validation"] = {"validated": len(val), "passed": len(vp), "judged_on_holdout": sum(bool(r.get("holdout")) for r in val),
                            "successes": [r["n"] for r in val if r.get("success")],
                            "sharpe_mean": {c: _q(vs[c].mean()) for c in vs.columns if c != "dev"},
-                           "rank_corr_dev_validation": {c: _q(vs["dev"].corr(vs[c], method="spearman")) for c in vs.columns if c != "dev"} if len(vs) >= 5 else None}
+                           "rank_corr_dev_validation": {c: (_q(vs["dev"].corr(vs[c], method="spearman")) if vs[c].notna().sum() >= 5 else None)
+                                                        for c in vs.columns if c != "dev"}}   # each window needs 5 strategies of its own
     bars = sorted({(r.get("strategy") or {}).get("bar") for r in ok} - {None})
     if len(bars) > 1:                                                         # a campaign over several timeframes
         s["by_timeframe"] = {b: {"proposals": len(x), "passed_gate": sum(bool(r.get("gate")) for r in x), "validated": sum(bool(r.get("validation")) for r in x),
@@ -121,8 +122,8 @@ def summarize(out: str, first: int | None = None) -> dict:
         c = r["confirm"]; ws = c.get("windows") or {}
         if not ws:
             continue
-        rob = {k: float(np.min([x["net"] for x in v if x.get("net") is not None])) if v and any(x.get("net") is not None for x in v) else None
-               for k, v in (c.get("robustness") or {}).items()}                    # each venue must stay positive, as the pass rule asks
+        rob = {k: float(np.min([x["net"] for x in v])) if v and all(x.get("net") is not None for x in v) else None
+               for k, v in (c.get("robustness") or {}).items()}                    # each venue must stay positive (a missing one fails), as the pass rule asks
         parts.append({"n": r["n"], "name": r["strategy"].get("name"), "verdict": c["verdict"], "dev_sharpe": r["dev"]["sharpe"], "dev_net": r["dev"]["net"],
                       **{f"{w}_net": m.get("net") for w, m in ws.items() if w != "dev"}, **{f"{w}_sharpe": m.get("sharpe") for w, m in ws.items() if w != "dev"},
                       "confirm_ok": all((m.get("net") or -1) > 0 and (m.get("sharpe") or 0) >= 1 for w, m in ws.items() if w != "dev"),

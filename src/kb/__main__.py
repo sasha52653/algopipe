@@ -25,7 +25,7 @@ def main(argv=None):
     tfs = tf_configs(cfg); bar = a.bar or next(iter(tfs))
     if bar not in tfs:
         sys.exit(f"--bar must be one of {', '.join(tfs)}")
-    vis, judge = windows_for(tfs[bar])
+    vis, judge = windows_for(tfs[bar], list(tfs.values()))
     view = View(kb, vis, judge, sources=k.get("read_sources", ["research"]), bar=bar)
     if a.cmd == "digest":
         print(view.digest(a.chars, float(cfg.get("same_idea_corr", 0.7)))); return 0

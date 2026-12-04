@@ -89,7 +89,9 @@ def test_a_development_window_may_not_overlap_any_timeframes_judging_windows(cfg
         LP.check_periods(bad); assert False
     except ValueError as e:
         assert "1h development window" in str(e) and "4h validation window v1" in str(e)
-    LP.check_periods(LP.load_config("pilots/council_tf_1.json"))
+    import glob
+    for f in sorted(glob.glob(os.path.join(HERE, "..", "..", "pilots", "council_tf_*.json"))):   # every shipped multi-timeframe config
+        LP.check_periods(LP.load_config(f))
 
 
 def test_judging_windows_need_the_longest_lookback_of_data_before_them(cfg):

@@ -21,17 +21,22 @@ def _win(w: dict) -> dict:
     return {"venue": w["venue"], "t0": int(t0), "t1": None if t1 is None else int(t1)}
 
 
-def windows_for(cfg: dict) -> tuple[list[dict], list[dict]]:
+def windows_for(cfg: dict, others=()) -> tuple[list[dict], list[dict]]:
     """(visible, judging) windows of a pilot config: visible = kb.visible if given, else the development window;
     judging = the validation windows (shown to the proposers only as passed or not), the holdout windows and the vault's
-    holdout start, on every venue their data reads."""
-    ds = cfg["data"]; d = cfg["dev"]
-    exp = lambda w: [{"venue": v, "from": w["from"], "to": w.get("to")} for v in api.venues(ds[w["data"]])]
-    vis = (cfg.get("kb") or {}).get("visible") or exp(d)
-    judge = [x for w in cfg["validation"]["windows"] for x in exp(w)] + [x for w in cfg["holdout"]["windows"] for x in exp(w)]
-    venues = sorted({x["venue"] for w in cfg["holdout"]["windows"] for x in exp(w)})
-    start = min(cfg["holdout"]["windows"], key=lambda w: w["from"])["from"]
-    judge += [{"venue": v, "from": start, "to": None} for v in venues]
+    holdout start, on every venue their data reads. others: the campaign's other timeframes' configs, whose judging
+    windows judge this reader too (every member sees every timeframe's development results)."""
+    vis = None
+    judge = []
+    for c in (cfg, *others):
+        ds = c["data"]
+        exp = lambda w: [{"venue": v, "from": w["from"], "to": w.get("to")} for v in api.venues(ds[w["data"]])]
+        if vis is None:
+            vis = (c.get("kb") or {}).get("visible") or exp(c["dev"])
+        judge += [x for w in c["validation"]["windows"] for x in exp(w)] + [x for w in c["holdout"]["windows"] for x in exp(w)]
+        venues = sorted({x["venue"] for w in c["holdout"]["windows"] for x in exp(w)})
+        start = min(c["holdout"]["windows"], key=lambda w: to_ns(w["from"]))["from"]
+        judge += [{"venue": v, "from": start, "to": None} for v in venues]
     return vis, judge
 
 
@@ -109,7 +114,11 @@ class View:
         else:
             key = ven + "|" + (res["t1"] // DAY).astype(str)
             m = res[key == key.mode()[0]]
-        return m.sort_values("id").drop_duplicates("config", keep="last")
+        # one per configuration: its longest run (then the latest); a run much shorter than the visible window (a tail
+        # sub-window that ends on the same day) does not stand for the development window
+        span = max((w["t1"] or 0) - w["t0"] for w in self.visible)
+        m = m[(m["t1"] - m["t0"]) >= span / 2] if near.any() else m
+        return m.sort_values(["t0", "id"], ascending=[True, False]).drop_duplicates("config", keep="first").sort_values("id")
 
     def judged_configs(self) -> set:
         """Configurations already judged: validated, or run on a window that judges this reader (an audit). Governance
@@ -131,8 +140,8 @@ class View:
         m = self.main_window(self.results())
         if m.empty:
             return m, []
-        st = self.kb.q("SELECT * FROM strategies"); pr = self.kb.q("SELECT config, campaign AS p_campaign, n, proposer, model, hypothesis FROM proposals")
-        pr = pr.dropna(subset=["config"]).drop_duplicates("config")
+        st = self.kb.q("SELECT * FROM strategies"); pr = self.kb.q("SELECT config, campaign AS p_campaign, n, proposer, model, hypothesis FROM proposals ORDER BY campaign, n")
+        pr = pr.dropna(subset=["config"]); pr = pr[pr["p_campaign"].isin(set(m["campaign"]))].drop_duplicates("config")   # not a baseline's proposal
         t = m.merge(st[["config", "name", "signal", "features", "book", "portfolio", "hold_bars"]], on="config", how="left").merge(pr, on="config", how="left")
         t = t.sort_values("sharpe", ascending=False).reset_index(drop=True)
         D = self.daily(t["id"]); D.columns = [t.set_index("id").loc[c, "config"] for c in D.columns] if len(D.columns) else D.columns
@@ -242,7 +251,8 @@ class View:
         D = self.daily(res["id"]); ix = res.set_index("id")
         D.columns = [ix.loc[c, "config"] for c in D.columns]
         judged = self.judged_configs()
-        pr = self.kb.q("SELECT config, campaign, n FROM proposals").dropna(subset=["config"]).drop_duplicates("config").set_index("config")
+        pr = self.kb.q("SELECT config, campaign, n FROM proposals ORDER BY campaign, n").dropna(subset=["config"])
+        pr = pr[pr["campaign"].isin(set(res["campaign"]))].drop_duplicates("config").set_index("config")   # the campaign that recorded it, not a baseline
         st = self.kb.q("SELECT config, name FROM strategies").set_index("config")
         meta = pd.DataFrame({"config": res["config"], "family": res["family"], "campaign": res["campaign"],
                              "label": [f"{pr.loc[c, 'campaign']} #{int(pr.loc[c, 'n'])}" if c in pr.index else f"{cp} '{st.loc[c, 'name'] if c in st.index else c}'"
