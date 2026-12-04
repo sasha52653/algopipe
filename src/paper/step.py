@@ -123,7 +123,10 @@ class Paper:
                 SY.hyperliquid(self.store, self.bar, since, now, self.log)
             extra = sorted({i.split(":")[2] for b in books_all for i in ((b.get("data") or {}).get("instruments") or []) if i.startswith("binance:perp:")})
             for k, bar in enumerate(sorted(({self.bar} if hl else set()) | {bar_of(b) for b, _ in due if venue(b) == "binance"})):
-                r = SY.binance(self.store, bar, since, c.get("spot", []) if bar == self.bar else [], now, self.log, extra=extra, funding=k == 0)
+                # the main bar: every mapped symbol (the research books, enrolled whole-market books); faster bars: the
+                # enrolled books' own coins only
+                r = SY.binance(self.store, bar, since, c.get("spot", []) if bar == self.bar else [], now, self.log, extra=extra, funding=k == 0,
+                               mapped=bar == self.bar)
                 if len(r["failed"]) > 10:
                     notes.append(f"binance {bar} sync: {len(r['failed'])} symbols failed (first: {r['failed'][0]})")
         T0 = max(T for _, T in due)

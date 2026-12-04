@@ -42,12 +42,14 @@ def spot_klines(symbol: str, bar: str, start_ms: int, now_ms: int) -> pd.DataFra
                          "taker_buy_volume": d[:, 9]}).drop_duplicates("time")
 
 
-def binance(store: Store, bar: str, since: str, spot: list[str], now_ns: int, log=print, pause: float = 0.12, extra=(), funding: bool = True) -> dict:
-    """Perp bars at `bar` (and funding, when asked) for the mapped symbols and `extra`, and spot bars for `spot`."""
+def binance(store: Store, bar: str, since: str, spot: list[str], now_ns: int, log=print, pause: float = 0.12, extra=(), funding: bool = True,
+            mapped: bool = True) -> dict:
+    """Perp bars at `bar` (and funding, when asked) for `extra` and, with mapped, every symbol mapped to a Hyperliquid
+    perp; spot bars for `spot`."""
     out = {"bars": 0, "funding": 0, "spot": 0, "failed": []}
     s0 = to_ns(since); now_ms = now_ns // 10**6
     lb, lf, ls = store.last_times(BA.SOURCE, "bars", bar), store.last_times(BA.SOURCE, "funding", None), store.last_times(BA.SOURCE, "spot", bar)
-    for sym in sorted(set(perp_symbols(store)) | set(extra)):
+    for sym in sorted((set(perp_symbols(store)) if mapped else set()) | set(extra)):
         ins = f"binance:perp:{sym}"
         try:
             st = (lb[ins] if ins in lb else s0 - BAR_NS[bar]) // 10**6         # open time of the next bar (the last close)

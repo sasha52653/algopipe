@@ -360,53 +360,6 @@
     "binance:perp:INJUSDT"
    ]
   },
-  "bn15m_h": {
-   "schema": "data/1",
-   "snapshot": "research-2026-12-02-tf",
-   "venue": "binance",
-   "bar": "15m",
-   "tables": [
-    "bars",
-    "funding"
-   ],
-   "from": "2026-01-01 00:00",
-   "to": "2026-12-01 00:00",
-   "factor": "binance:perp:BTCUSDT",
-   "precision": "float32",
-   "funding_time_round": "none",
-   "instruments": [
-    "binance:perp:BTCUSDT",
-    "binance:perp:ETHUSDT",
-    "binance:perp:SOLUSDT",
-    "binance:perp:XRPUSDT",
-    "binance:perp:DOGEUSDT",
-    "binance:perp:1000PEPEUSDT",
-    "binance:perp:BNBUSDT",
-    "binance:perp:SUIUSDT",
-    "binance:perp:ZECUSDT",
-    "binance:perp:ADAUSDT",
-    "binance:perp:LINKUSDT",
-    "binance:perp:AVAXUSDT",
-    "binance:perp:LTCUSDT",
-    "binance:perp:WLDUSDT",
-    "binance:perp:BCHUSDT",
-    "binance:perp:1000SHIBUSDT",
-    "binance:perp:NEARUSDT",
-    "binance:perp:ARBUSDT",
-    "binance:perp:APTUSDT",
-    "binance:perp:FILUSDT",
-    "binance:perp:ORDIUSDT",
-    "binance:perp:OPUSDT",
-    "binance:perp:DOTUSDT",
-    "binance:perp:UNIUSDT",
-    "binance:perp:1000BONKUSDT",
-    "binance:perp:AAVEUSDT",
-    "binance:perp:TRBUSDT",
-    "binance:perp:ETCUSDT",
-    "binance:perp:TIAUSDT",
-    "binance:perp:INJUSDT"
-   ]
-  },
   "bn5m_v": {
    "schema": "data/1",
    "snapshot": "research-2026-12-02-tf",
@@ -454,53 +407,6 @@
     "binance:perp:INJUSDT"
    ]
   },
-  "bn5m_h": {
-   "schema": "data/1",
-   "snapshot": "research-2026-12-02-tf",
-   "venue": "binance",
-   "bar": "5m",
-   "tables": [
-    "bars",
-    "funding"
-   ],
-   "from": "2025-10-01 00:00",
-   "to": "2026-12-01 00:00",
-   "factor": "binance:perp:BTCUSDT",
-   "precision": "float32",
-   "funding_time_round": "none",
-   "instruments": [
-    "binance:perp:BTCUSDT",
-    "binance:perp:ETHUSDT",
-    "binance:perp:SOLUSDT",
-    "binance:perp:XRPUSDT",
-    "binance:perp:DOGEUSDT",
-    "binance:perp:1000PEPEUSDT",
-    "binance:perp:BNBUSDT",
-    "binance:perp:SUIUSDT",
-    "binance:perp:ZECUSDT",
-    "binance:perp:ADAUSDT",
-    "binance:perp:LINKUSDT",
-    "binance:perp:AVAXUSDT",
-    "binance:perp:LTCUSDT",
-    "binance:perp:WLDUSDT",
-    "binance:perp:BCHUSDT",
-    "binance:perp:1000SHIBUSDT",
-    "binance:perp:NEARUSDT",
-    "binance:perp:ARBUSDT",
-    "binance:perp:APTUSDT",
-    "binance:perp:FILUSDT",
-    "binance:perp:ORDIUSDT",
-    "binance:perp:OPUSDT",
-    "binance:perp:DOTUSDT",
-    "binance:perp:UNIUSDT",
-    "binance:perp:1000BONKUSDT",
-    "binance:perp:AAVEUSDT",
-    "binance:perp:TRBUSDT",
-    "binance:perp:ETCUSDT",
-    "binance:perp:TIAUSDT",
-    "binance:perp:INJUSDT"
-   ]
-  },
   "bn1m_v": {
    "schema": "data/1",
    "snapshot": "research-2026-12-02",
@@ -512,53 +418,6 @@
    ],
    "from": "2025-06-15 00:00",
    "to": "2026-03-01 00:00",
-   "factor": "binance:perp:BTCUSDT",
-   "precision": "float32",
-   "funding_time_round": "none",
-   "instruments": [
-    "binance:perp:BTCUSDT",
-    "binance:perp:ETHUSDT",
-    "binance:perp:SOLUSDT",
-    "binance:perp:XRPUSDT",
-    "binance:perp:DOGEUSDT",
-    "binance:perp:1000PEPEUSDT",
-    "binance:perp:BNBUSDT",
-    "binance:perp:SUIUSDT",
-    "binance:perp:ZECUSDT",
-    "binance:perp:ADAUSDT",
-    "binance:perp:LINKUSDT",
-    "binance:perp:AVAXUSDT",
-    "binance:perp:LTCUSDT",
-    "binance:perp:WLDUSDT",
-    "binance:perp:BCHUSDT",
-    "binance:perp:1000SHIBUSDT",
-    "binance:perp:NEARUSDT",
-    "binance:perp:ARBUSDT",
-    "binance:perp:APTUSDT",
-    "binance:perp:FILUSDT",
-    "binance:perp:ORDIUSDT",
-    "binance:perp:OPUSDT",
-    "binance:perp:DOTUSDT",
-    "binance:perp:UNIUSDT",
-    "binance:perp:1000BONKUSDT",
-    "binance:perp:AAVEUSDT",
-    "binance:perp:TRBUSDT",
-    "binance:perp:ETCUSDT",
-    "binance:perp:TIAUSDT",
-    "binance:perp:INJUSDT"
-   ]
-  },
-  "bn1m_h": {
-   "schema": "data/1",
-   "snapshot": "research-2026-12-02",
-   "venue": "binance",
-   "bar": "1m",
-   "tables": [
-    "bars",
-    "funding"
-   ],
-   "from": "2026-01-01 00:00",
-   "to": "2026-12-01 00:00",
    "factor": "binance:perp:BTCUSDT",
    "precision": "float32",
    "funding_time_round": "none",
@@ -695,14 +554,7 @@
     ]
    },
    "holdout": {
-    "windows": [
-     {
-      "name": "binance_holdout_15m",
-      "data": "bn15m_h",
-      "from": "2026-07-01 00:00",
-      "to": "2026-12-01 00:00"
-     }
-    ]
+    "windows": []
    },
    "tradable_check": false
   },
@@ -724,14 +576,7 @@
     ]
    },
    "holdout": {
-    "windows": [
-     {
-      "name": "binance_holdout_5m",
-      "data": "bn5m_h",
-      "from": "2026-04-01 00:00",
-      "to": "2026-12-01 00:00"
-     }
-    ]
+    "windows": []
    },
    "tradable_check": false
   },
@@ -753,17 +598,9 @@
     ]
    },
    "holdout": {
-    "windows": [
-     {
-      "name": "binance_holdout_1m",
-      "data": "bn1m_h",
-      "from": "2026-03-01 00:00",
-      "to": "2026-12-01 00:00"
-     }
-    ]
+    "windows": []
    },
-   "tradable_check": false,
-   "min_lead_days": 59
+   "tradable_check": false
   }
  },
  "kb": {
@@ -839,6 +676,6 @@
   "lead_rows": 24,
   "lead_digest_chars": 5000
  },
- "brief": "Find strategies on crypto USDT-margined perpetual futures that keep earning after costs on later data. Each strategy picks its timeframe (\"bar\"): 4h, 1h, 15m, 5m or 1m; the TIMEFRAMES section gives each one's periods and coins. Development now runs to the end of 2025, so it includes the most recent full year of market behaviour. 4h strategies trade every Binance coin that passes their universe filters, are developed on June 2021 to December 2025 (bull market, the 2022 crash, the bear market, the recovery and 2025), and are validated on Binance and on Hyperliquid in January to November 2026, so their universe must exist on Hyperliquid too (for example the 30 to 60 most liquid coins, or a minimum average daily volume of 1 to 5 million dollars). The faster timeframes trade 30 of the most traded Binance coins (all listed throughout 2024-2026), are developed on 2024-2025 (1h, 15m) or 2025 (5m, 1m). Validation starts in January 2026 and its length depends on the timeframe, because faster strategies must reach a higher Sharpe ratio to be worth trading and so show it sooner: 1h January to November, 15m January to June, 5m January to March, 1m January and February; 15m, 5m and 1m then have a holdout on the rest of 2026. Costs on every timeframe: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding on every position, so a round trip costs about 21 bps: a strategy that turns its book over many times a day must earn that much more; on 1m and 5m hold positions for minutes to hours, not single bars. A strategy whose development net return is positive with a Sharpe ratio of at least 1 is run on its timeframe's validation period, where its daily net returns must have a t-statistic of at least 2 (about Sharpe 2.1 over eleven months, 2.8 over six, 4 over three, 4.9 over two); you see only whether it passed. On 4h and 1h validation is the final judgement and also requires the result to stay positive with costs doubled and with trades one bar late, no single coin making more than 30% of the profit, and a profit without its best stretch of a tenth of the period. On 15m, 5m and 1m a strategy that passes validation is judged by that same rule on its holdout, which nobody sees. Passing the final judgement is success; a successful strategy goes on to paper trading on live data. Each idea is validated once per timeframe, across campaigns: ideas already validated earlier are not validated again. The council has {n_max} strategies in all; on 4h a strategy can also be a learned model (LightGBM or ridge) over features and formulas, retrained walk-forward, whose development results start in June 2022. The knowledge base below shows what earlier campaigns' strategies did on each timeframe's development period.",
+ "brief": "Find strategies on crypto USDT-margined perpetual futures that keep earning after costs on later data. Each strategy picks its timeframe (\"bar\"): 4h, 1h, 15m, 5m or 1m; the TIMEFRAMES section gives each one's periods and coins. Development now runs to the end of 2025, so it includes the most recent full year of market behaviour. 4h strategies trade every Binance coin that passes their universe filters, are developed on June 2021 to December 2025 (bull market, the 2022 crash, the bear market, the recovery and 2025), and are validated on Binance and on Hyperliquid in January to November 2026, so their universe must exist on Hyperliquid too (for example the 30 to 60 most liquid coins, or a minimum average daily volume of 1 to 5 million dollars). The faster timeframes trade 30 of the most traded Binance coins (all listed throughout 2024-2026), are developed on 2024-2025 (1h, 15m) or 2025 (5m, 1m). Validation starts in January 2026 and its length depends on the timeframe, because faster strategies must reach a higher Sharpe ratio to be worth trading and so show it sooner: 1h January to November, 15m January to June, 5m January to March, 1m January and February. There is no holdout: validation is the final judgement on every timeframe, and a strategy that passes it goes on to paper trading on live data, which is the real out-of-sample test. Costs on every timeframe: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding on every position, so a round trip costs about 21 bps: a strategy that turns its book over many times a day must earn that much more; on 1m and 5m hold positions for minutes to hours, not single bars. A strategy whose development net return is positive with a Sharpe ratio of at least 1 is run on its timeframe's validation period, where its daily net returns must have a t-statistic of at least 2 (about Sharpe 2.1 over eleven months, 2.8 over six, 4 over three, 4.9 over two); you see only whether it passed. Validation also requires the result to stay positive with costs doubled and with trades one bar late, no single coin making more than 30% of the profit, and a profit without its best stretch of a tenth of the period. Passing it is success; a successful strategy goes on to paper trading. Each idea is validated once per timeframe, across campaigns: ideas already validated earlier are not validated again. The council has {n_max} strategies in all; on 4h a strategy can also be a learned model (LightGBM or ridge) over features and formulas, retrained walk-forward, whose development results start in June 2022. The knowledge base below shows what earlier campaigns' strategies did on each timeframe's development period.",
  "paper_enroll": "~/algopipe-paper/enroll"
 }

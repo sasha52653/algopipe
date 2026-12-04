@@ -43,6 +43,8 @@
  "enroll": "~/algopipe-paper/enroll",
  "bars": [
   "4h",
-  "1h"
+  "1h",
+  "15m",
+  "5m"
  ]
 }

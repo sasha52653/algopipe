@@ -166,21 +166,25 @@ and concentration rules with a fixed bar, `all(confirm, net > 0 and tstat >= 2 a
 top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)`, without the
 deflated Sharpe that rose with every judgement (19 holdout judgements had made it need a Sharpe of 5-6 on 6 months).
 
-| | target Sharpe | validation | holdout | then |
-|---|---|---|---|---|
-| 4h | 1.5 | Binance and Hyperliquid Jan - Nov 2026, the final judgement | none | paper |
-| 1h | 2 | Binance Jan - Nov 2026, the final judgement | none | paper |
-| 15m | 3 | Binance Jan - Jun 2026 | Binance Jul - Nov 2026 | paper |
-| 5m | 4 | Binance Jan - Mar 2026 | Binance Apr - Nov 2026 | paper |
-| 1m | 5 | Binance Jan - Feb 2026 | Binance Mar - Nov 2026 (60 days of lead-in: 1-minute panels are large) | paper |
+| | target Sharpe | validation (the final judgement) | then |
+|---|---|---|---|
+| 4h | 1.5 | Binance and Hyperliquid Jan - Nov 2026 | paper |
+| 1h | 2 | Binance Jan - Nov 2026 | paper |
+| 15m | 3 | Binance Jan - Jun 2026 | paper |
+| 5m | 4 | Binance Jan - Mar 2026 | paper |
+| 1m | 5 | Binance Jan - Feb 2026 | paper |
 
-A timeframe without holdout windows has no separate validation runs: its validation windows are judged once by the
-final rule, and the proposers see the verdict as "validation passed / not passed". 4h and 1h get eleven months for now
-(t = 2 needs Sharpe 2.1); every month of new data lengthens them. Vault reservations can hold out some timeframes only
-(`bt vault reserve --bars 1m`), so Binance Mar - Nov is the 1m holdout and part of the 4h/1h validation at once; an
-open-ended reservation can be ended or retired with a recorded note (`bt vault end ID --at ... --note ...`). A
-strategy that passes its final judgement is written to `paper_enroll` (`~/algopipe-paper/enroll`) and the paper step
-trades it from the next close (4h and 1h books; learned models need a frozen bundle first).
+No holdout (decided 4 Dec 2026): eleven months after the cutoff cannot hold a validation long enough to decide and a
+holdout long enough to decide, and every look at a holdout raised the bar for all later strategies. Validation is the
+final judgement on every timeframe (no separate validation runs: the validation windows are judged once by the final
+rule, and the proposers see the verdict as "validation passed / not passed"), and paper trading on live data is the
+out-of-sample test. 4h and 1h get eleven months for now (t = 2 needs Sharpe 2.1); every month of new data lengthens
+them. The machinery for holdouts stays (a timeframe with holdout windows still gets a validation stage, then the final
+judgement on its holdout; vault reservations can hold out some timeframes only, `bt vault reserve --bars 1m`, and an
+open-ended reservation can be ended or retired with a recorded note, `bt vault end ID --at ... --note ...`). A strategy
+that passes its final judgement is written to `paper_enroll` (`~/algopipe-paper/enroll`) and the paper step (every five
+minutes, deciding only the books whose bar has closed) trades it from the next close: 4h, 1h, 15m and 5m books;
+learned models need a frozen bundle first, and 1m books are not paper traded yet.
 
 Timeframes. One campaign can offer several (`timeframes` in the config, `pilots/council_tf_1.json`): each strategy
 picks its bar, and every stage uses that bar's periods. Daily returns (the same-idea rule) and the knowledge base are
