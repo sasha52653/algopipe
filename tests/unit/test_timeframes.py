@@ -1,5 +1,5 @@
 """One campaign, several timeframes: each strategy picks its bar and is judged on that bar's periods."""
-import copy, os, sys
+import copy, json, os, sys
 import numpy as np, pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "golden"))
 import make_golden as MG
@@ -9,6 +9,7 @@ from pilot import loop as LP, proposers as PR
 from test_pilot import cfg, strat, A  # noqa: F401
 
 H = 3600 * 10**9
+NS = lambda x: pd.Timestamp(x, tz="UTC").value
 
 
 def hourly(root: str) -> dict:
@@ -101,3 +102,45 @@ def test_judging_windows_need_the_longest_lookback_of_data_before_them(cfg):
         LP.check_periods(c); assert False
     except ValueError as e:
         assert "v1h starts 14 days after its data" in str(e)
+
+
+def test_a_timeframe_without_a_holdout_is_judged_once_on_its_validation_windows(cfg, monkeypatch, tmp_path):
+    from bt import registry as R
+    real = R.code_state
+    monkeypatch.setattr(R, "code_state", lambda *a, **k: dict(real(*a, **k), dev=False))
+    c = two_timeframes(cfg)
+    c["timeframes"]["1h"]["holdout"] = {"windows": []}                       # validation is the final judgement on 1h
+    c = dict(c, budget={"proposals": 1, "usd": 1.0}, paper_enroll=str(tmp_path / "enroll"))
+    a1 = dict(copy.deepcopy(A), name="A hourly", bar="1h"); a1["portfolio"]["hold_bars"] = 12
+    LP.check_periods(c)
+    sub = LP.tf_configs(c)["1h"]
+    assert LP.final_validation(sub) and LP.check_holdout(sub) == [] and LP.scheme(sub)["split"]["confirm"][0]["name"] == "v1h"
+    pl = LP.Pilot(c, PR.ScriptedProposer([a1]), log=lambda m: None); pl.run()
+    r = pl.rows[0]
+    assert "validation_metrics" not in r and set(r["holdout"]["windows"]) - {"dev"} == {"v1h"}   # no separate validation runs
+    assert r["validation"] == ("passed" if r["success"] else "not passed") and "final judgement" in r["stage"]
+    if r["success"]:
+        e = json.load(open(os.path.join(tmp_path, "enroll", "t-1.json")))
+        assert e["strategy"]["bar"] == "1h" and e["data"]["bar"] == "1h" and "snapshot" not in e["data"]
+    assert "no holdout (validation is the final judgement)" in LP.timeframe_lines(c)["1h"]
+
+
+def test_a_reservation_can_hold_out_some_timeframes_only_and_be_ended(tmp_path):
+    from bt.validation import governance as GV
+    from bt.registry import GovernanceError
+    runs = str(tmp_path / "runs"); os.makedirs(runs); V = GV.Vault(runs)
+    r = V.reserve("binance", "2026-03-01", None, "1m holdout", bars=["1m"])
+    w = lambda bar: [{"venue": "binance", "t0": NS("2026-01-01"), "t1": NS("2026-12-01"), "bar": bar}]
+    assert V.touches(w("1m")) and not V.touches(w("4h")) and V.touches(w(None))       # a window without a bar always counts
+    try:
+        V.check(w("1m"), None); assert False
+    except GovernanceError:
+        pass
+    V.check(w("4h"), None)
+    old = V.reserve("binance", "2026-06-01", None, "an earlier holdout")
+    V.end(old["id"], "2026-06-01", "retired: the period is now 4h/1h validation")
+    assert not V.touches(w("4h")) and V.list()["reserved"][-1]["ended"]["note"].startswith("retired")
+    try:
+        V.end(old["id"], "2026-07-01", "again"); assert False
+    except ValueError:
+        pass

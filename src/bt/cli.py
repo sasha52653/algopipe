@@ -257,7 +257,9 @@ def cmd_vault(a) -> dict:
     from .validation import governance as GV
     v = GV.Vault(_runs(a))
     if a.action == "reserve":
-        return v.reserve(a.venue, a.frm, a.to, a.note or "")
+        return v.reserve(a.venue, a.frm, a.to, a.note or "", bars=a.bars.split(",") if a.bars else None)
+    if a.action == "end":
+        return v.end(a.id, a.at, a.note or "")
     if a.action == "release":
         return v.release(a.id, a.note or "")
     return v.list()
@@ -309,7 +311,8 @@ def main(argv=None) -> int:
     va.add_argument("--campaign", default="default", help="trials are counted across all strategies validated under this name")
     va.add_argument("--planned-trials", type=int, default=None, help="strategies the whole search will try; the deflated Sharpe never uses fewer (a batch uses at least its size)")
     va.add_argument("--exec", required=True); va.add_argument("--scheme", required=True); va.add_argument("--runs", default=None)
-    vt = sub.add_parser("vault", help="holdout windows"); vt.add_argument("action", choices=["reserve", "release", "list"]); vt.add_argument("id", nargs="?")
+    vt = sub.add_parser("vault", help="holdout windows"); vt.add_argument("action", choices=["reserve", "release", "end", "list"]); vt.add_argument("id", nargs="?")
+    vt.add_argument("--bars", help="comma-separated timeframes the reservation holds out (default: all)"); vt.add_argument("--at", help="end: when the reservation ends")
     vt.add_argument("--venue"); vt.add_argument("--from", dest="frm"); vt.add_argument("--to"); vt.add_argument("--note"); vt.add_argument("--runs", default=None)
     a = p.parse_args(argv)
     try:

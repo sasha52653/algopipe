@@ -69,7 +69,7 @@ def test_loop_visibility_trials_family_and_dedupe(cfg):
     assert rows[0]["success"] == (rows[0]["holdout"]["verdict"] == "pass")
     # the holdout judgement recorded its vault releases, one per reservation, consumed by the validation
     v = GV.Vault(cfg["runs"]).list()
-    assert len(v["releases"]) == 2 and all(r["used_by"] for r in v["releases"]) and "holdout judgement" in v["releases"][0]["note"]
+    assert len(v["releases"]) == 2 and all(r["used_by"] for r in v["releases"]) and "final judgement" in v["releases"][0]["note"]
 
 
 def test_budget_stop_and_resume(cfg):
@@ -227,7 +227,7 @@ def test_shipped_configs_load():
         if os.path.basename(f).startswith("council_tf_"):
             LP.check_periods(c0)                                               # no development window on a judging one, 180 days of lead
         for c in LP.tf_configs(c0).values():
-            assert c["holdout"]["windows"] and c["validation"]["windows"]
+            assert c["validation"]["windows"] and LP.judge_windows(c)
             RU.parse(c["gate"]); RU.parse(c["validation"]["gate"])
             sc = LP.scheme(c); RU.parse(sc["pass"])
             if c.get("ml"):

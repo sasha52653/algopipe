@@ -242,7 +242,7 @@ def model_data_windows(s: dict, datas: dict, keys) -> list[dict]:
     if not ms:
         return []
     ks = set(keys) | {src["data"] for src in ms.get("train") or [] if src.get("data") in datas}
-    return [{"venue": v, "t0": to_ns(datas[k]["from"]), "t1": to_ns(datas[k]["to"]) if datas[k].get("to") else None}
+    return [{"venue": v, "t0": to_ns(datas[k]["from"]), "t1": to_ns(datas[k]["to"]) if datas[k].get("to") else None, "bar": datas[k].get("bar")}
             for k in sorted(ks) for v in api.venues(datas[k])]
 
 
@@ -255,7 +255,7 @@ def ref_windows(sch: dict, datas: dict, bar: str) -> list[dict]:
     per_step = bool(search) and search["on"] == "trains" and any(g.startswith("step_") for w in windows for g in w["groups"])
     names = set(groups.get(search["on"], [])) if search and not per_step else set(groups.get(primary, []))
     end = lambda w: w["t1"] if w["t1"] is not None else (to_ns(datas[w["data"]]["to"]) if datas[w["data"]].get("to") else None)   # never the clock
-    return [{"venue": v, "t0": w["t0"], "t1": end(w)} for w in windows if w["name"] in names for v in api.venues(datas[w["data"]])]
+    return [{"venue": v, "t0": w["t0"], "t1": end(w), "bar": datas[w["data"]].get("bar")} for w in windows if w["name"] in names for v in api.venues(datas[w["data"]])]
 
 
 def trial_sharpes(reg, campaign: str | None, fams, ref: list[dict]) -> tuple[list[float], str, int]:
@@ -362,7 +362,7 @@ def validate(strategy, data: dict, execution, scheme, store, runs: str = "runs",
                  for v in list(variants) for w in windows if w.get("overrides")]
     if sch.get("baseline"):
         variants.append(sch["baseline"]["strategy"])
-    span = lambda d: [{"venue": v, "t0": t0, "t1": t1} for v in api.venues(datas[d]) for t0, t1 in [api.read_span(datas[d])]]
+    span = lambda d: api.vault_windows(datas[d], *api.read_span(datas[d]))
     vw = [x for d in sorted({w["data"] for w in windows}) for x in span(d)]      # what the panels read
     vw += [x for v in variants for x in model_data_windows(v, datas, [w["data"] for w in windows])]
     try:

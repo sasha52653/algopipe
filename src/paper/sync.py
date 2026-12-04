@@ -42,18 +42,20 @@ def spot_klines(symbol: str, bar: str, start_ms: int, now_ms: int) -> pd.DataFra
                          "taker_buy_volume": d[:, 9]}).drop_duplicates("time")
 
 
-def binance(store: Store, bar: str, since: str, spot: list[str], now_ns: int, log=print, pause: float = 0.12) -> dict:
+def binance(store: Store, bar: str, since: str, spot: list[str], now_ns: int, log=print, pause: float = 0.12, extra=(), funding: bool = True) -> dict:
+    """Perp bars at `bar` (and funding, when asked) for the mapped symbols and `extra`, and spot bars for `spot`."""
     out = {"bars": 0, "funding": 0, "spot": 0, "failed": []}
     s0 = to_ns(since); now_ms = now_ns // 10**6
     lb, lf, ls = store.last_times(BA.SOURCE, "bars", bar), store.last_times(BA.SOURCE, "funding", None), store.last_times(BA.SOURCE, "spot", bar)
-    for sym in perp_symbols(store):
+    for sym in sorted(set(perp_symbols(store)) | set(extra)):
         ins = f"binance:perp:{sym}"
         try:
             st = (lb[ins] if ins in lb else s0 - BAR_NS[bar]) // 10**6         # open time of the next bar (the last close)
             d = BA.klines(sym, bar, st)
             out["bars"] += store.write(BA.SOURCE, "bars", bar, d[d["time"] > lb.get(ins, 0)] if len(d) else d)["added"]
-            f = BA.funding(sym, max(lf.get(ins, s0) + 1, s0) // 10**6, now_ms)
-            out["funding"] += store.write(BA.SOURCE, "funding", None, f[f["time"] > lf.get(ins, 0)] if len(f) else f)["added"]
+            if funding:
+                f = BA.funding(sym, max(lf.get(ins, s0) + 1, s0) // 10**6, now_ms)
+                out["funding"] += store.write(BA.SOURCE, "funding", None, f[f["time"] > lf.get(ins, 0)] if len(f) else f)["added"]
         except Exception as e:                                        # noqa: BLE001 - one symbol does not stop the sync
             out["failed"].append(f"{sym}: {str(e)[:120]}")
         time.sleep(pause)
@@ -65,7 +67,7 @@ def binance(store: Store, bar: str, since: str, spot: list[str], now_ns: int, lo
             out["spot"] += store.write(BA.SOURCE, "spot", bar, d[d["time"] > ls.get(ins, 0)] if len(d) else d)["added"]
         except Exception as e:                                        # noqa: BLE001
             out["failed"].append(f"spot {sym}: {str(e)[:120]}")
-    log(f"  binance: +{out['bars']} bars, +{out['funding']} funding, +{out['spot']} spot" + (f", {len(out['failed'])} failed" if out["failed"] else ""))
+    log(f"  binance {bar}: +{out['bars']} bars, +{out['funding']} funding, +{out['spot']} spot" + (f", {len(out['failed'])} failed" if out["failed"] else ""))
     return out
 
 

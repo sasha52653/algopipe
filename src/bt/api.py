@@ -29,7 +29,9 @@ def venues(ds: dict) -> list[str]:
 
 
 def vault_windows(ds: dict, t0: int, t1: int | None, **kw) -> list[dict]:
-    return [dict(kw, venue=v, t0=t0, t1=t1) for v in venues(ds)]
+    """The vault's view of reading a data spec over [t0, t1]: one window per venue, with the spec's bar (a reservation
+    can hold out some timeframes only)."""
+    return [dict(kw, venue=v, t0=t0, t1=t1, bar=ds.get("bar")) for v in venues(ds)]
 
 
 def read_span(ds: dict, s: dict | None = None, ex: dict | None = None, frm: str | None = None) -> tuple:

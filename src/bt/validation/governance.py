@@ -42,6 +42,15 @@ class _Locked:
         fcntl.flock(self.f, fcntl.LOCK_UN); self.f.close()
 
 
+def _hits(w: dict, r: dict) -> bool:
+    """A window touches a reservation: same venue, overlapping time, and a timeframe the reservation holds out (a window
+    without a bar, or a reservation without bars, always counts)."""
+    if r["t1"] is not None and r["t1"] <= r["t0"]:
+        return False                                          # retired (ended where it started)
+    return w["venue"] == r["venue"] and _overlap(w["t0"], w["t1"], r["t0"], r["t1"]) and (
+        not r.get("bars") or w.get("bar") is None or w["bar"] in r["bars"])
+
+
 class Vault:
     """Every change of vault.json is recorded in the registry with the file's hash; a vault file that does not match
     its last recorded hash (edited by hand, or deleted) is refused."""
@@ -68,9 +77,11 @@ class Vault:
         """Reserved windows that any of the given windows overlaps (nothing is consumed)."""
         with _Locked(self.path):                              # a writer replaces the file before recording its hash
             v = self._load()
-        return [r for r in v["reserved"] if any(w["venue"] == r["venue"] and _overlap(w["t0"], w["t1"], r["t0"], r["t1"]) for w in windows)]
+        return [r for r in v["reserved"] if any(_hits(w, r) for w in windows)]
 
-    def reserve(self, venue: str, frm: str, to: str | None, note: str = "") -> dict:
+    def reserve(self, venue: str, frm: str, to: str | None, note: str = "", bars: list | None = None) -> dict:
+        """A reserved holdout window on one venue; bars: the timeframes it holds out (a run on another timeframe reads
+        that period freely, e.g. as its validation), or every timeframe when not given."""
         if venue not in VENUES:
             raise ValueError(f"vault reserve needs --venue, one of {', '.join(VENUES)} (got {venue!r})")
         if not frm:
@@ -82,11 +93,33 @@ class Vault:
             v = self._load()
             row = {"venue": venue, "from": frm, "to": to, "t0": t0, "t1": t1, "note": note,
                    "reserved": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-            row["id"] = hash_obj({k: row[k] for k in ("venue", "t0", "t1")})[:12]
+            if bars:
+                row["bars"] = sorted(bars)
+            row["id"] = hash_obj({k: row[k] for k in ("venue", "t0", "t1", "bars") if k in row})[:12]
             if any(r["id"] == row["id"] for r in v["reserved"]):
                 raise ValueError(f"vault window {row['id']} is already reserved")
             v["reserved"].append(row); self._save(v)
             return row
+
+    def end(self, vault_id: str, at: str, note: str) -> dict:
+        """Ends an open-ended reservation at `at` (recorded with why; the reservation and its releases stay in the
+        record): the data after `at` is no longer held out by it, e.g. when a new scheme judges that period differently."""
+        if not note.strip():
+            raise ValueError("ending a reservation needs a note saying why")
+        with _Locked(self.path):
+            v = self._load()
+            r = next((r for r in v["reserved"] if r["id"] == vault_id), None)
+            if r is None:
+                raise ValueError(f"no reserved vault window {vault_id!r}")
+            if r["t1"] is not None:
+                raise ValueError(f"vault window {vault_id} already ends at {r['to']}")
+            t = to_ns(at)
+            if t < r["t0"]:
+                raise ValueError(f"vault window {vault_id} starts at {r['from']}: end it there (retired) or later")
+            r["t1"], r["to"] = t, at
+            r["ended"] = {"at": at, "note": note, "recorded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+            self._save(v)
+            return r
 
     def release(self, vault_id: str, note: str) -> dict:
         if not note.strip():
@@ -111,7 +144,7 @@ class Vault:
         with _Locked(self.path):
             v = self._load(); used = []
             for r in v["reserved"]:
-                hit = any(w["venue"] == r["venue"] and _overlap(w["t0"], w["t1"], r["t0"], r["t1"]) for w in windows)
+                hit = any(_hits(w, r) for w in windows)
                 if not hit:
                     continue
                 rel = next((x for x in v["releases"] if x["vault_id"] == r["id"] and x["used_by"] is None), None)

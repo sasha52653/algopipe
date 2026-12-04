@@ -156,6 +156,32 @@ PYTHONPATH=src python3 -m pilot run      --config pilots/council_4.json --propos
    holdout, 2.9 on 4 months, 4.1 on 2 months; ten need about 4.6, 5.6, 8.1). The holdout is reserved in the vault; the pilot records a single-use
    release for each judgement, noting the strategy that passed validation. Passing is success, logged as SUCCESS.
 
+Timeframe-scaled validation (council-tf-7 onwards, 4 Dec 2026). Evidence grows with Sharpe x sqrt(time), not with
+the number of bars, and a faster strategy must reach a higher Sharpe to be worth its costs, so it shows it sooner.
+Every timeframe's development ends at one cutoff (2026-01-01: every member sees every timeframe's development
+results, so no timeframe may develop on another's judging period); validation starts there with a length set so the
+timeframe's target Sharpe reaches t = 2 (years = (2 / target)^2), gated on the t-statistic of daily net returns
+(`tstat`, a bt metric): `all(validation, net > 0 and tstat >= 2)`. The final judgement (bt validate) keeps the stress
+and concentration rules with a fixed bar, `all(confirm, net > 0 and tstat >= 2 and top_instrument_share <= 0.3 and
+top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)`, without the
+deflated Sharpe that rose with every judgement (19 holdout judgements had made it need a Sharpe of 5-6 on 6 months).
+
+| | target Sharpe | validation | holdout | then |
+|---|---|---|---|---|
+| 4h | 1.5 | Binance and Hyperliquid Jan - Nov 2026, the final judgement | none | paper |
+| 1h | 2 | Binance Jan - Nov 2026, the final judgement | none | paper |
+| 15m | 3 | Binance Jan - Jun 2026 | Binance Jul - Nov 2026 | paper |
+| 5m | 4 | Binance Jan - Mar 2026 | Binance Apr - Nov 2026 | paper |
+| 1m | 5 | Binance Jan - Feb 2026 | Binance Mar - Nov 2026 (60 days of lead-in: 1-minute panels are large) | paper |
+
+A timeframe without holdout windows has no separate validation runs: its validation windows are judged once by the
+final rule, and the proposers see the verdict as "validation passed / not passed". 4h and 1h get eleven months for now
+(t = 2 needs Sharpe 2.1); every month of new data lengthens them. Vault reservations can hold out some timeframes only
+(`bt vault reserve --bars 1m`), so Binance Mar - Nov is the 1m holdout and part of the 4h/1h validation at once; an
+open-ended reservation can be ended or retired with a recorded note (`bt vault end ID --at ... --note ...`). A
+strategy that passes its final judgement is written to `paper_enroll` (`~/algopipe-paper/enroll`) and the paper step
+trades it from the next close (4h and 1h books; learned models need a frozen bundle first).
+
 Timeframes. One campaign can offer several (`timeframes` in the config, `pilots/council_tf_1.json`): each strategy
 picks its bar, and every stage uses that bar's periods. Daily returns (the same-idea rule) and the knowledge base are
 compared within a timeframe; the holdout's deflated Sharpe counts every judgement on the holdout, all timeframes together. 5m, 15m and 1h bars are built

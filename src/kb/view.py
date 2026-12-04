@@ -34,8 +34,9 @@ def windows_for(cfg: dict, others=()) -> tuple[list[dict], list[dict]]:
         if vis is None:
             vis = (c.get("kb") or {}).get("visible") or exp(c["dev"])
         judge += [x for w in c["validation"]["windows"] for x in exp(w)] + [x for w in c["holdout"]["windows"] for x in exp(w)]
-        venues = sorted({x["venue"] for w in c["holdout"]["windows"] for x in exp(w)})
-        start = min(c["holdout"]["windows"], key=lambda w: to_ns(w["from"]))["from"]
+        last = c["holdout"]["windows"] or c["validation"]["windows"]           # without a holdout, the validation windows judge
+        venues = sorted({x["venue"] for w in last for x in exp(w)})
+        start = min(last, key=lambda w: to_ns(w["from"]))["from"]
         judge += [{"venue": v, "from": start, "to": None} for v in venues]
     return vis, judge
 

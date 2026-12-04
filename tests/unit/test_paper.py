@@ -110,3 +110,17 @@ def test_funding_between_settlements_is_zero_at_the_live_edge():
     long = np.arange(20, dtype=np.int64) * 4 * 3600 * 10**9
     g = P._funding(df, long, ["a"], 4 * 3600 * 10**9)[:, 0]
     assert (g[5:11] == 0.0).all() and np.isnan(g[11:]).all()                  # more than a day without one: missing
+
+
+def test_an_enrolled_strategy_is_paper_traded_from_its_enrollment(paper, tmp_path):
+    d = tmp_path / "enroll"; d.mkdir(); paper.cfg["enroll"] = str(d)
+    e = {"name": "c#7", "campaign": "c", "n": 7, "enrolled_at": "2026-04-20 09:30", "strategy": dict(TOP, name="enrolled"),
+         "execution": MG.EXEC["research"], "data": {k: v for k, v in MG.DATA.items() if k not in ("snapshot", "from", "to")}}
+    (d / "c-7.json").write_text(json.dumps(e))
+    m = dict(e, name="c#8", strategy=dict(TOP, signal={"type": "model", "model_id": "x"})); (d / "c-8.json").write_text(json.dumps(m))
+    r = paper.step(NS("2026-04-20 16:05"), sync=False)
+    got = [x for x in paper.decisions() if x["book"] == "c#7"]
+    assert [x["t"] for x in got] == ["2026-04-20 12:00", "2026-04-20 16:00"]    # from the first close after enrollment
+    assert any("c#8" in n and "frozen bundle" in n for n in r["skipped"]) and "Enrolled but not paper traded" in open(os.path.join(paper.dir, "README.md")).read()
+    r2 = paper.step(NS("2026-04-20 17:05"), sync=False)                          # nothing due between 4h closes
+    assert r2["decided"] == 0

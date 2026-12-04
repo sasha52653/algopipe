@@ -46,7 +46,7 @@ def load_config(path_or_dict) -> dict:
     return cfg
 
 
-TF_KEYS = ("dev", "validation", "holdout", "ml", "gate", "pass", "robustness", "tradable_check")
+TF_KEYS = ("dev", "validation", "holdout", "ml", "gate", "pass", "robustness", "tradable_check", "min_lead_days")
 HEAVY_BARS = ("1m",)                                   # panels too large to keep several of in memory
 
 
@@ -68,6 +68,17 @@ def tf_configs(cfg: dict) -> dict:
     return out
 
 
+def judge_windows(cfg: dict) -> list[dict]:
+    """The windows the final judgement (bt validate with the pass rule) runs on: the holdout windows, or, for a timeframe
+    without a holdout, its validation windows (then validation is the final judgement: no separate validation runs)."""
+    return cfg["holdout"]["windows"] or cfg["validation"]["windows"]
+
+
+def final_validation(cfg: dict) -> bool:
+    """A timeframe whose validation is its final judgement (no holdout windows)."""
+    return not cfg["holdout"]["windows"]
+
+
 def timeframe_lines(cfg: dict) -> dict:
     """{bar: one line on its periods and coins}, for the proposers' instructions."""
     out = {}
@@ -76,7 +87,8 @@ def timeframe_lines(cfg: dict) -> dict:
         coins = f"{len(dd['instruments'])} coins" if dd.get("instruments") else "every listed coin that passes the universe filters"
         val = "; ".join(f"{cfg['data'][w['data']]['venue']} {w['from'][:10]} to {w['to'][:10]}" for w in sub["validation"]["windows"])
         hold = "; ".join(f"{cfg['data'][w['data']]['venue']} {w['from'][:10]} to {(w.get('to') or 'now')[:10]}" for w in sub["holdout"]["windows"])
-        out[bar] = (f"development {dd['venue']} {d['from'][:10]} to {d['to'][:10]} ({coins}); validation {val}; holdout {hold}"
+        out[bar] = (f"development {dd['venue']} {d['from'][:10]} to {d['to'][:10]} ({coins}); validation {val}; "
+                    + (f"holdout {hold}" if hold else "no holdout (validation is the final judgement)")
                     + ("; learned models available" if sub.get("ml") and len(tf_configs(cfg)) > 1 else ""))
     return out
 
@@ -139,9 +151,9 @@ def scheme(cfg: dict) -> dict:
     """The one frozen scheme a strategy that passed validation is judged with on the holdout. The development window is
     the search window (one candidate: the strategy as written), so the recorded development run does not make it
     'unfrozen'; the holdout windows are the pass windows (group "confirm" in the pass rule)."""
-    d = cfg["dev"]
-    return {"schema": "validation/1", "name": f"{cfg['name']}: develop on {d['data']}, judge on the holdout {', '.join(w['name'] for w in cfg['holdout']['windows'])}",
-            "split": {"type": "dev_confirm", "dev": {"data": d["data"], "from": d["from"], "to": d["to"]}, "confirm": [dict(w) for w in cfg["holdout"]["windows"]]},
+    d = cfg["dev"]; jw = judge_windows(cfg)
+    return {"schema": "validation/1", "name": f"{cfg['name']}: develop on {d['data']}, judge on {'the holdout ' if not final_validation(cfg) else ''}{', '.join(w['name'] for w in jw)}",
+            "split": {"type": "dev_confirm", "dev": {"data": d["data"], "from": d["from"], "to": d["to"]}, "confirm": [dict(w) for w in jw]},
             "search": {"on": "dev", "list": [{}], "select": {"maximize": "sharpe"}},
             "robustness": cfg.get("robustness", []), "pass": cfg["pass"], **({"deflate": cfg["deflate"]} if cfg.get("deflate") else {})}
 
@@ -154,13 +166,17 @@ def check_holdout(cfg: dict) -> list[dict]:
     """The vault holds an open-ended reservation covering the holdout on every venue the holdout reads, and neither the
     development and validation windows nor their data reach the holdout start (holdouts differ by timeframe: a 1-minute
     config's holdout can be shorter and later than a 4-hour one's, inside the same reservation)."""
+    if final_validation(cfg):
+        return []                                                     # no holdout: validation is the final judgement
     t = to_ns(holdout_start(cfg)); v = GV.Vault(cfg["runs"]).list(); found = []
+    bar = cfg["data"][cfg["dev"]["data"]]["bar"]
     venues = sorted({x for w in cfg["holdout"]["windows"] for x in api.venues(cfg["data"][w["data"]])})
     for venue in venues:
-        r = next((r for r in v["reserved"] if r["venue"] == venue and r["t0"] <= t and r["t1"] is None), None)
+        r = next((r for r in v["reserved"] if r["venue"] == venue and r["t0"] <= t and r["t1"] is None
+                  and (not r.get("bars") or bar in r["bars"])), None)
         if r is None:
             raise GovernanceError(f"no open-ended holdout reserved for {venue} from {holdout_start(cfg)} or earlier in {cfg['runs']}: "
-                                  f"bt vault reserve --venue {venue} --from '{holdout_start(cfg)}' --runs {cfg['runs']}")
+                                  f"bt vault reserve --venue {venue} --from '{holdout_start(cfg)}' --bars {bar} --runs {cfg['runs']}")
         found.append(r)
     searched = [dict(cfg["dev"], name="dev")] + list(cfg["validation"]["windows"])
     for w in searched:
@@ -188,13 +204,14 @@ def check_periods(cfg: dict) -> None:
                                          f"({w['from']} .. {w.get('to')}): the models would see results on a period that judges strategies")
     from bt.strategy.expr import MAX_DAYS
     for b, sb in tfs.items():                                    # a judging window needs the longest lookback of data before it
+        need = float(sb.get("min_lead_days", cfg.get("min_lead_days", MAX_DAYS)))   # (a timeframe can ask less: 1-minute panels are large)
         for kind in ("validation", "holdout"):
             for w in sb[kind]["windows"]:
                 lead = (to_ns(w["from"]) - to_ns(cfg["data"][w["data"]]["from"])) / (86400 * 10**9)
-                if lead < float(cfg.get("min_lead_days", MAX_DAYS)):
+                if lead < need:
                     raise ValueError(f"the {b} {kind} window {w['name']} starts {lead:.0f} days after its data ({w['data']} from "
                                      f"{cfg['data'][w['data']]['from']}): a strategy with a {MAX_DAYS}-day lookback would not trade at its start; "
-                                     f"start the data at least {cfg.get('min_lead_days', MAX_DAYS)} days earlier")
+                                     f"start the data at least {need:.0f} days earlier")
 
 
 def judged_families(cfg: dict, runs: str) -> dict:
@@ -572,7 +589,7 @@ class Pilot:
                 exw = EX.load(apply_overrides(self.ex, {k[len("execution."):]: v for k, v in ov.items() if k.startswith("execution.")}))
                 o = api.run(sw, self.datas[w["data"]], exw, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
                             campaign=self.campaign, **self._signal_kw(sw, w["data"]))
-                res[w["name"]] = {k: o["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day",
+                res[w["name"]] = {k: o["metrics"].get(k) for k in ("net", "sharpe", "sharpe_daily", "tstat", "maxdd", "cost", "funding", "turn_day",
                                                                    "top_instrument_share", "top_month_share", "top_tenth_share")} | {"run_id": o["run_id"]}
             env = {"windows": res, "groups": {"validation": [w["name"] for w in ws]}, "primary": "validation"}
             try:
@@ -608,20 +625,22 @@ class Pilot:
         governance record of why the holdout was opened); success = verdict pass. Never shown to the proposers."""
         from bt.validation import model_data_windows
         self.use(row["strategy"]["bar"])
-        self.keep_panels({w["data"] for w in self.tcfg["holdout"]["windows"]})
+        jw = judge_windows(self.tcfg)
+        self.keep_panels({w["data"] for w in jw})
         try:
             model = row["strategy"]["signal"]["type"] == "model"
             sch = self.scheme_ml if model else self.scheme
             # what validate() checks: the whole span each holdout data spec reads (its lead-in too), not only the measured window
-            hw = [x for d in sorted({w["data"] for w in self.tcfg["holdout"]["windows"]}) for x in api.vault_windows(self.datas[d], *api.read_span(self.datas[d]))]
-            hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in self.tcfg["holdout"]["windows"]] + [self.dk])
+            hw = [x for d in sorted({w["data"] for w in jw}) for x in api.vault_windows(self.datas[d], *api.read_span(self.datas[d]))]
+            hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in jw] + [self.dk])
             vault = GV.Vault(self.runs)
             unused = {x["vault_id"] for x in vault.list()["releases"] if x["used_by"] is None}   # left by a judgement that failed before its result
             for r in vault.touches(hw):
                 if r["id"] not in unused:
-                    vault.release(r["id"], f"{self.campaign} #{row['n']} passed development and validation: holdout judgement")
+                    vault.release(r["id"], f"{self.campaign} #{row['n']} passed development" + ("" if final_validation(self.tcfg) else " and validation")
+                                  + ": final judgement")
             if model and getattr(self, "jobs", None) is not None:                # holdout predictions only once the release exists
-                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.tcfg["dev"]] + self.tcfg["holdout"]["windows"]])
+                self.jobs.ensure([(row["strategy"], w["data"], self.refit) for w in [self.tcfg["dev"]] + jw])
             res = validate(row["strategy"], self.datas, self.ex, sch, self.store, runs=self.runs, log=lambda m: self.log("  " + m),
                            campaign=self.campaign, session=self.sess, planned_trials=self.n_max, also_families=set(row.get("_also") or []))
             row["holdout"] = summarize(res)
@@ -631,11 +650,39 @@ class Pilot:
             row["holdout"] = {"verdict": "error", "reasons": [f"{type(e).__name__}: {str(e)[:600]}"]}
         row["success"] = row["holdout"].get("verdict") == "pass"
         if row["success"]:
-            self.log(f"SUCCESS: #{row['n']} {row['strategy'].get('name')} passed the holdout")
+            self.log(f"SUCCESS: #{row['n']} {row['strategy'].get('name')} passed the final judgement")
+            self.enroll(row)
         return row
 
+    def enroll(self, row: dict):
+        """A successful strategy goes on to paper trading: one file in cfg['paper_enroll'] that the paper step reads
+        (strategy, execution, the development data spec as the template for live data)."""
+        d = self.cfg.get("paper_enroll")
+        if not d:
+            return
+        d = os.path.expanduser(d); os.makedirs(d, exist_ok=True)
+        tmpl = {k: v for k, v in self.datas[self.dk].items() if k not in ("snapshot", "from", "to")}
+        e = {"name": f"{self.campaign}#{row['n']}", "campaign": self.campaign, "n": row["n"], "config": row.get("config"),
+             "enrolled_at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "strategy": row["strategy"], "execution": self.ex, "data": tmpl}
+        p = os.path.join(d, f"{self.campaign}-{row['n']}.json")
+        with open(p + ".tmp", "w") as f:
+            json.dump(e, f, indent=1, default=float)
+        os.replace(p + ".tmp", p)
+        row["paper"] = {"enrolled": p}
+        self.log(f"  enrolled for paper trading: {p}")
+
     def advance(self, row: dict) -> dict:
-        """An eligible row through validation and, if it passes, the holdout."""
+        """An eligible row through validation and, if it passes, the holdout. On a timeframe without a holdout the
+        validation windows are judged once, by the final rule (stress variants, concentration), and the proposers see
+        its pass or fail as 'validation'."""
+        self.use(row["strategy"]["bar"])
+        if final_validation(self.tcfg):
+            self.validated.add(row["family"]); self.validated_n.add(row["n"])
+            self.holdout(row)
+            ok = bool(row.get("success"))
+            row["validation"] = "passed" if ok else "not passed"
+            row["stage"] = ("passed the development gate; validation (the final judgement on this timeframe) " + ("passed" if ok else "not passed"))
+            return row
         self.validate_row(row)
         if row["validation"] == "passed":
             self.holdout(row)

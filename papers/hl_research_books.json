@@ -39,5 +39,10 @@
    "strategy": "../specs/strategies/hl_carry_btc_eth.json",
    "execution": "../specs/exec/carry.json"
   }
+ ],
+ "enroll": "~/algopipe-paper/enroll",
+ "bars": [
+  "4h",
+  "1h"
  ]
 }
