@@ -718,14 +718,14 @@
  "speed": {
   "speed": {
    "taker_stops": {
-    "seconds": 1.6,
+    "seconds": 1.4,
     "bars": 10950,
     "instruments": 100,
     "stops": 858,
     "maker_fill_share": null
    },
    "maker_stops": {
-    "seconds": 2.2,
+    "seconds": 2.1,
     "bars": 10950,
     "instruments": 100,
     "stops": 858,

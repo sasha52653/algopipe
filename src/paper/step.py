@@ -24,6 +24,19 @@ from . import sync as SY
 TOL = 1e-9
 
 
+def code_id() -> str:
+    """A fingerprint of the code that decides (src/bt and src/paper), logged with every decision: the replay alerts only
+    on decisions made by the same code (a changed decision under new code is a fix, listed but not an alert)."""
+    import hashlib
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); h = hashlib.sha256()
+    for pkg in ("bt", "paper"):
+        for d, _, fs in sorted(os.walk(os.path.join(root, pkg))):
+            for f in sorted(fs):
+                if f.endswith(".py") or f.endswith(".json"):
+                    h.update(os.path.relpath(os.path.join(d, f), root).encode()); h.update(open(os.path.join(d, f), "rb").read())
+    return h.hexdigest()[:16]
+
+
 def load_config(path: str) -> dict:
     cfg = json.load(open(path)); base = os.path.dirname(os.path.abspath(path))
     rel = lambda x: json.load(open(x if os.path.isabs(x) else os.path.join(base, x))) if isinstance(x, str) else x
@@ -52,7 +65,7 @@ class Paper:
         self.cfg, self.log = cfg, log
         self.store = Store(cfg["store"]); self.dir = cfg["state"]; os.makedirs(os.path.join(self.dir, "ledger"), exist_ok=True)
         self.bar = cfg["data"]["bar"]; self.B = BAR_NS[self.bar]; self.start = to_ns(cfg["start"])
-        self.p_dec = os.path.join(self.dir, "decisions.jsonl")
+        self.p_dec = os.path.join(self.dir, "decisions.jsonl"); self.code = code_id()
 
     # ---------------------------------------------------------------- state
     def decisions(self) -> list[dict]:
@@ -109,7 +122,8 @@ class Paper:
                     continue
                 live = t == last and now - t < 2 * self.B
                 new.append({"t": ts(t), "book": name, "weights": {k: round(v, 10) for k, v in target(t).items()}, "snapshot": sid,
-                            "content_hash": man["content_hash"][:16], "logged_at": ts(now), "mode": "live" if live else "backfilled"})
+                            "content_hash": man["content_hash"][:16], "logged_at": ts(now), "mode": "live" if live else "backfilled",
+                            "code": self.code})
             # replay: earlier decisions against this run
             for d in dec:
                 if d["book"] != name or to_ns(d["t"]) > last:
@@ -117,7 +131,8 @@ class Paper:
                 now_w = target(to_ns(d["t"])); keys = set(now_w) | set(d["weights"])
                 diff = max((abs(now_w.get(k, 0.0) - d["weights"].get(k, 0.0)) for k in keys), default=0.0)
                 if diff > 1e-6:
-                    mism.append({"book": name, "t": d["t"], "max_weight_difference": round(diff, 8), "snapshot_then": d["snapshot"]})
+                    mism.append({"book": name, "t": d["t"], "max_weight_difference": round(diff, 8), "snapshot_then": d["snapshot"],
+                                 "same_code": d.get("code") == self.code})
             led = out["ledger"].bars
             led = led[(led["time"] > self.start) & (led["time"] <= last)]
             cols = [c for c in ("time", "gross", "fees", "slippage", "funding", "net", "turnover", "gross_exposure", "net_exposure") if c in led]
@@ -128,14 +143,15 @@ class Paper:
             for r in new:
                 f.write(json.dumps(r) + "\n")
         dec += new
-        if mism:
-            notes.append(f"replay: {len(mism)} logged decisions differ from the same strategy on the latest data (first: {mism[0]})")
+        same = [m for m in mism if m["same_code"]]
+        if same:
+            notes.append(f"replay: {len(same)} logged decisions differ from the same code on the latest data (first: {same[0]})")
         json.dump({"checked_at": ts(now), "snapshot": sid, "mismatches": mism}, open(os.path.join(self.dir, "replay.json"), "w"), indent=1)
-        summ = self.report(books, dec, now, T, sid, notes)
+        summ = self.report(books, dec, now, T, sid, notes, len(mism) - len(same))
         self.alert(notes, now)
         self.prune()
-        self.log(f"paper step {ts(T)}: {len(new)} decisions logged, replay {'OK' if not mism else str(len(mism)) + ' mismatches'}, {time.time() - t_run:.0f} s")
-        return {"T": ts(T), "decided": len(new), "mismatches": len(mism), "notes": notes, "summary": summ}
+        self.log(f"paper step {ts(T)}: {len(new)} decisions logged, replay {'OK' if not same else str(len(same)) + ' mismatches'}, {time.time() - t_run:.0f} s")
+        return {"T": ts(T), "decided": len(new), "mismatches": len(same), "by_earlier_code": len(mism) - len(same), "notes": notes, "summary": summ}
 
     # ---------------------------------------------------------------- output
     def alert(self, notes: list, now: int):
@@ -145,9 +161,10 @@ class Paper:
         elif os.path.exists(p):
             os.remove(p)
 
-    def report(self, books: dict, dec: list, now: int, T: int, sid: str, notes: list) -> dict:
+    def report(self, books: dict, dec: list, now: int, T: int, sid: str, notes: list, by_old_code: int = 0) -> dict:
         bpy = 365 * 86400 * 10**9 / self.B
-        s = {"updated": ts(now), "last_bar": ts(T), "started": ts(self.start), "snapshot": sid, "books": {}}
+        s = {"updated": ts(now), "last_bar": ts(T), "started": ts(self.start), "snapshot": sid, "code": self.code,
+             "decisions_by_earlier_code_that_differ": by_old_code, "books": {}}
         L = ["# Paper test: " + self.cfg.get("name", ""), "",
              f"Started {ts(self.start)} UTC. Last bar {ts(T)} UTC (updated {ts(now)}). Positions are decided at each {self.bar} close "
              "from data available then (frozen strategies, bt engine); P&L from close-to-close returns, funding and the execution file's costs.", ""]
@@ -177,7 +194,8 @@ class Paper:
             for day, r in d.tail(30).iterrows():
                 L.append(f"| {day} | " + " | ".join(f"{100 * v:+.2f}" if np.isfinite(v) else "" for v in r.values) + " |")
         bf = sum(d["mode"] == "backfilled" for d in dec)
-        L += ["", f"Decisions logged: {len(dec)} ({bf} backfilled after a missed run). Latest positions ({ts(T)} UTC):", ""]
+        L += ["", f"Decisions logged: {len(dec)} ({bf} backfilled after a missed run)." + (f" {by_old_code} made by earlier code differ "
+              "from what the current code decides (see replay.json)." if by_old_code else "") + f" Latest positions ({ts(T)} UTC):", ""]
         for name, b in books.items():
             w = sorted(b["now"].items(), key=lambda kv: -kv[1]); lo = [x for x in w if x[1] > 0][:6]; sh = [x for x in w if x[1] < 0][::-1][:6]
             f = lambda xs: ", ".join(f"{k.split(':')[-1]} {v:+.3f}" for k, v in xs)

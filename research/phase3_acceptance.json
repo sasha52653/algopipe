@@ -108,7 +108,7 @@
       "basis_pct_yr": -0.1,
       "cost_pct_yr": 0.1,
       "maxdd_pct": 0.3,
-      "sharpe_daily": 10.56
+      "sharpe_daily": 10.51
      },
      "research": {
       "net_pct_yr": 9.8,
@@ -123,10 +123,10 @@
      "module": {
       "net_pct_yr": 8.8,
       "fund_pct_yr": 9.1,
-      "basis_pct_yr": -0.1,
+      "basis_pct_yr": -0.2,
       "cost_pct_yr": 0.1,
       "maxdd_pct": 0.4,
-      "sharpe_daily": 8.86
+      "sharpe_daily": 8.87
      },
      "research": {
       "net_pct_yr": 8.8,
@@ -144,7 +144,7 @@
       "basis_pct_yr": -0.1,
       "cost_pct_yr": 0.1,
       "maxdd_pct": 0.2,
-      "sharpe_daily": 10.95
+      "sharpe_daily": 10.93
      },
      "research": {
       "net_pct_yr": 9.3,

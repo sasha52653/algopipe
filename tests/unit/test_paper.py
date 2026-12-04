@@ -71,6 +71,11 @@ def test_the_replay_check_catches_a_changed_decision(paper):
     r = paper.step(NS("2026-04-20 04:05"), sync=False)
     assert r["mismatches"] == 1 and "replay" in r["notes"][0]
     assert json.load(open(os.path.join(paper.dir, "ALERT.json")))["notes"]
+    rows = paper.decisions(); rows[0]["code"] = "older"
+    with open(paper.p_dec, "w") as f:
+        f.write("".join(json.dumps(x) + "\n" for x in rows))
+    r = paper.step(NS("2026-04-20 08:05"), sync=False)                        # made by earlier code: listed, not an alert
+    assert r["mismatches"] == 0 and r["by_earlier_code"] == 1 and not os.path.exists(os.path.join(paper.dir, "ALERT.json"))
 
 
 def test_the_added_bar_is_a_flat_copy(paper):
