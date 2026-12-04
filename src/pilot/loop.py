@@ -255,7 +255,7 @@ def gate_ok(tree, m: dict) -> bool:
 
 def summarize(res: dict) -> dict:
     """The parts of a validation result the report uses (kept out of every prompt)."""
-    pick = lambda m: {k: m.get(k) for k in ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "turn_day", "beta_btc", "top_instrument_share", "top_month_share", "top_tenth_share")}
+    pick = lambda m: {k: m.get(k) for k in ("net", "sharpe", "sharpe_daily", "tstat", "maxdd", "cost", "funding", "turn_day", "beta_btc", "top_instrument_share", "top_month_share", "top_tenth_share")}
     return {"run_id": res.get("run_id"), "verdict": res.get("verdict"), "reasons": res.get("reasons"), "pass_value": (res.get("pass") or {}).get("value"),
             "windows": {w["name"]: pick(w["metrics"]) for w in res.get("windows", [])},
             "robustness": {k: [{"window": r["window"], **pick(r["metrics"])} for r in v] for k, v in (res.get("robustness") or {}).items() if "bootstrap" not in k},
