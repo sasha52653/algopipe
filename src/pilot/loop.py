@@ -703,7 +703,7 @@ class Pilot:
         """backfill_tf for every timeframe."""
         out = {}
         for bar in self.bars:
-            self.use(bar); out[bar] = self.backfill_tf()
+            self.use(bar); self.keep_panels(set()); out[bar] = self.backfill_tf()   # a 1-minute panel next to the others does not fit
         return out if len(out) > 1 else out[self.bars[0]]
 
     def backfill_tf(self) -> dict:
