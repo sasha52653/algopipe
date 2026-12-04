@@ -35,6 +35,7 @@ def _with(pf=None, risk=None, post=None):
     (_with(risk=[{"rule": "max_weight"}]), "needs per_instrument"),
     (_with(risk=[{"rule": "vol_target"}]), "needs annual_vol"),
     (_with(post=[{"op": "clip"}]), "needs lo"),
+    (_with(post=[{"op": "demean_within", "by": {"feature": "vol_bucket", "params": {"n": 5}}}]), "takes \"by\": \"<feature name>\""),
 ])
 def test_spec_errors_are_refused_at_load(s, msg):
     if s["portfolio"]["type"] in ("basket", "pair"):

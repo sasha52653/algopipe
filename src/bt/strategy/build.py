@@ -69,6 +69,9 @@ def load(path_or_obj) -> dict:
         for k in {"clip": ("lo", "hi"), "demean_within": ("by",)}.get(st["op"], ()):
             if k not in st:
                 raise InvalidSpec(f"post step {st['op']} needs {k}")
+        if st["op"] == "demean_within" and (not isinstance(st["by"], str) or not isinstance(st.get("params", {}), dict)):
+            raise InvalidSpec('post step demean_within takes "by": "<feature name>" and optional "params": {...}, '
+                              'e.g. {"op": "demean_within", "by": "vol_bucket", "params": {"n": 5}}')
     want_w = {"top_bottom": "equal", "bucket_neutral": "inverse_vol", "basket": "equal"}.get(pf)
     if want_w and s["portfolio"].get("weight", want_w) != want_w:
         raise InvalidSpec(f"portfolio {pf}: only weight {want_w!r} in this version")
