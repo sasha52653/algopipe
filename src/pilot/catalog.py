@@ -53,10 +53,13 @@ def universe_keys() -> str:
     return ", ".join(f"{k} ({v.get('type', 'enum')})" for k, v in u.items() if k not in ("venue", "kind", "sample", "include", "exclude"))
 
 
-ML_LIMITS = {"max_columns": 30, "label_bars": (3, 42),
+ML_LIMITS = {"max_columns": 80, "label_bars": (3, 42), "demean_buckets": (3, 10),
              "lightgbm": {"n_estimators": (10, 500), "learning_rate": (0.005, 0.2), "num_leaves": (2, 63), "max_depth": (1, 8),
-                          "min_child_samples": (100, 100000), "colsample_bytree": (0.2, 1.0), "subsample": (0.3, 1.0), "reg_lambda": (0.0, 1000.0)},
+                          "min_child_samples": (100, 100000), "colsample_bytree": (0.2, 1.0), "subsample": (0.3, 1.0), "subsample_freq": (0, 10), "reg_lambda": (0.0, 1000.0)},
              "ridge": {"alpha": (1e-6, 1e6)}}
+FEATURE_SETS = {"portable64": "64 raw inputs: momentum and BTC-residual return at 4h..30d lookbacks, volume, range, close location, "
+                               "beta, liquidity and volatility, each also as a cross-sectional rank; market and alt-index returns, "
+                               "volume and dispersion; taker-buy imbalance, trade-count and trade-size flow (from Binance bars)"}
 LABELS_SHOWN = {"fwd_ret": "the forward log return over `bars` bars (vol_scaled: divided by sigma x sqrt(bars))",
                 "resid2_fwd": "the forward log return over `bars` bars minus its beta to BTC and to the alt index (market-neutral), vol-scaled"}
 
@@ -66,15 +69,21 @@ def ml_reference(ml: dict) -> str:
     return f"""
 Model signal (a learned model instead of one formula):
   {{"type": "model", "model_spec": {{"type": "lightgbm" | "ridge", "params": {{...}},
-     "features": {{"columns": [["<name>", "<feature>", {{<params>}}], ["<name>", "expr", {{"expr": "<formula>"}}], ...]}},
-     "label": {{"name": "fwd_ret" | "resid2_fwd", "bars": H, "vol_scaled": true, "clip": 4}}}}, "post": [<steps>]}}
+     "features": {{"set": "portable64", "columns": [["<name>", "<feature>", {{<params>}}], ["<name>", "expr", {{"expr": "<formula>"}}], ...]}},
+     "label": {{"name": "fwd_ret" | "resid2_fwd", "bars": H, "vol_scaled": true, "clip": 4,
+               "demean_within": {{"feature": "vol_bucket", "params": {{"n": 5}}}}}}}}, "post": [<steps>]}}
   The model learns to predict the label from the columns (registered features, or formulas in the language above, which
   is how promising formulas become inputs); its prediction is the signal, then the portfolio as usual. Labels:
   {'; '.join(f'{k}: {v}' for k, v in LABELS_SHOWN.items())}.
   It is retrained every {ml['refit']['every']} on all earlier data (walk-forward) from {ml['refit']['from'][:10]}, so its development
   results start there; each model takes minutes to evaluate, so propose one when several inputs already look useful.
-  Limits: at most {ML_LIMITS['max_columns']} columns, label bars {ML_LIMITS['label_bars'][0]}..{ML_LIMITS['label_bars'][1]};
-  lightgbm params: {lg}; ridge params: alpha (shrinkage). Training data, seeds and refits are set by the harness."""
+  Feature sets (one name gives many raw inputs; "columns" can add more, or be used alone): {'; '.join(f'{k}: {v}' for k, v in FEATURE_SETS.items())}.
+  Broad raw inputs let the model find the structure; a few hand-written formulas fixed in advance mostly repeat what a
+  formula strategy can do. demean_within (optional): the label is demeaned within buckets of a feature (vol_bucket,
+  n {ML_LIMITS['demean_buckets'][0]}..{ML_LIMITS['demean_buckets'][1]}), so the model ranks coins against others of similar volatility.
+  Limits: at most {ML_LIMITS['max_columns']} columns in all (a set counts its columns), label bars {ML_LIMITS['label_bars'][0]}..{ML_LIMITS['label_bars'][1]};
+  lightgbm params: {lg}; ridge params: alpha (shrinkage). Training data, seeds and refits are set by the harness
+  (training uses {ml.get('train_note', 'the development data')})."""
 
 
 def reference(ml: dict | None = None) -> str:

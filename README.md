@@ -186,6 +186,18 @@ that passes its final judgement is written to `paper_enroll` (`~/algopipe-paper/
 minutes, deciding only the books whose bar has closed) trades it from the next close: 4h, 1h, 15m and 5m books;
 learned models need a frozen bundle first, and 1m books are not paper traded yet.
 
+Search changes for council-tf-8 (4 Dec 2026), after two findings. Across the 58 strategies validated in seven
+campaigns, nothing in development predicted validation (Spearman with validation Sharpe: full window +0.02, first half
++0.10, last 12 months +0.03, last 6 months -0.07; recency gates did not help), and the council's models were mostly
+about ten hand-written formulas. Model C trained under the council's constraints (Binance development data only,
+walk-forward, frozen at 2026-01-01) passed the final rule on Hyperliquid Jan-Nov 2026 (t 2.67, Sharpe 2.78, stress
+positive) but not on Binance's broader top 100 (t 0.89). So: the model menu takes feature sets (`"set": "portable64"`,
+written out into columns by the harness) plus columns, up to 80 in all, a label demeaned within volatility buckets, and
+lightgbm subsample_freq; 4h models train on the Binance development data plus Hyperliquid data up to the same end
+(`ml.train_extra`); and with `judge_on_strategy_venue` a strategy is judged only on the exchange its universe names
+(where it would trade; development still uses Binance's longer history). The brief recommends broad raw inputs over
+stacks of formulas without reporting any validation-period result.
+
 Timeframes. One campaign can offer several (`timeframes` in the config, `pilots/council_tf_1.json`): each strategy
 picks its bar, and every stage uses that bar's periods. Daily returns (the same-idea rule) and the knowledge base are
 compared within a timeframe; the holdout's deflated Sharpe counts every judgement on the holdout, all timeframes together. 5m, 15m and 1h bars are built

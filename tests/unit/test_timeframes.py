@@ -144,3 +144,13 @@ def test_a_reservation_can_hold_out_some_timeframes_only_and_be_ended(tmp_path):
         V.end(old["id"], "2026-07-01", "again"); assert False
     except ValueError:
         pass
+
+
+def test_a_strategy_is_judged_on_the_venue_it_names(cfg):
+    c = dict(two_timeframes(cfg), judge_on_strategy_venue=True)
+    c["timeframes"]["1h"]["holdout"] = {"windows": []}
+    pl = LP.Pilot(c, None, log=lambda m: None)
+    a1 = dict(copy.deepcopy(A), bar="1h"); a1["portfolio"]["hold_bars"] = 12
+    assert pl.check(a1) is None and [w["name"] for w in pl.judged_on(a1)] == ["v1h"]
+    bad = copy.deepcopy(a1); bad["universe"]["venue"] = "binance"
+    assert "universe venue must be the exchange the strategy trades" in pl.check(bad)

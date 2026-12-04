@@ -391,6 +391,10 @@ class Pilot:
             return f"signal type must be one of {', '.join(self.signals)}"
         if s["portfolio"]["type"] not in PORTFOLIOS:
             return f"portfolio type must be one of {', '.join(PORTFOLIOS)}"
+        if self.cfg.get("judge_on_strategy_venue"):
+            vs = sorted({self.datas[w["data"]]["venue"] for w in judge_windows(self.tcfg)})
+            if s["universe"].get("venue") not in vs:
+                return f"universe venue must be the exchange the strategy trades, judged there: {' or '.join(vs)} on {s['bar']}"
         if set(s["universe"]) & {"include", "exclude", "sample"}:
             return "lists of instruments (include, exclude) and samples are not available: the strategy has to carry over to another exchange"
         if s["signal"]["type"] == "model":
@@ -472,12 +476,20 @@ class Pilot:
             lo, hi = ML_LIMITS[t][k]
             if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
                 return f"{t} param {k} must be a number in {lo:g}..{hi:g}"
-        cols = (ms.get("features") or {}).get("columns")
-        if not isinstance(cols, list) or not cols:
-            return "model_spec.features.columns must be a non-empty list of [name, feature, params]"
-        if len(cols) > ML_LIMITS["max_columns"]:
-            return f"at most {ML_LIMITS['max_columns']} columns"
-        names = set()
+        from .catalog import FEATURE_SETS
+        from bt.features.library import SETS
+        fs = ms.get("features") or {}
+        if set(fs) - {"set", "columns"}:
+            return "model_spec.features takes \"set\" and/or \"columns\""
+        if fs.get("set") is not None and fs["set"] not in FEATURE_SETS:
+            return f"feature set must be one of {', '.join(FEATURE_SETS)}"
+        cols = fs.get("columns") if fs.get("columns") is not None else []
+        if not isinstance(cols, list) or (not cols and not fs.get("set")):
+            return "model_spec.features needs a set or a non-empty list of columns [name, feature, params]"
+        n_set = len(SETS[fs["set"]]()) if fs.get("set") else 0
+        if n_set + len(cols) > ML_LIMITS["max_columns"]:
+            return f"at most {ML_LIMITS['max_columns']} columns in all ({fs.get('set')} has {n_set})"
+        names = {c[0] for c in SETS[fs["set"]]()} if fs.get("set") else set()
         for c in cols:
             if not (isinstance(c, list) and len(c) == 3 and isinstance(c[0], str) and isinstance(c[2], dict)):
                 return f"column {c!r} must be [name, feature, params]"
@@ -497,8 +509,15 @@ class Pilot:
                 except Exception as e:                                        # noqa: BLE001
                     return f"column {c[0]}: {e}"
         lab = ms.get("label") or {}
-        if lab.get("name") not in LABELS_SHOWN or set(lab) - {"name", "bars", "vol_scaled", "clip"}:
-            return f"label must be {{\"name\": {' | '.join(LABELS_SHOWN)}, \"bars\": H, \"vol_scaled\": true|false, \"clip\": c}}"
+        if lab.get("name") not in LABELS_SHOWN or set(lab) - {"name", "bars", "vol_scaled", "clip", "demean_within"}:
+            return f"label must be {{\"name\": {' | '.join(LABELS_SHOWN)}, \"bars\": H, \"vol_scaled\": true|false, \"clip\": c, \"demean_within\": optional}}"
+        dw = lab.get("demean_within")
+        if dw is not None:
+            n = ((dw.get("params") or {}).get("n") if isinstance(dw, dict) else None)
+            lo, hi = ML_LIMITS["demean_buckets"]
+            if not isinstance(dw, dict) or dw.get("feature") != "vol_bucket" or set(dw) - {"feature", "params"} or set(dw.get("params") or {}) - {"n"} \
+                    or not isinstance(n, int) or not lo <= n <= hi:
+                return f"demean_within must be {{\"feature\": \"vol_bucket\", \"params\": {{\"n\": {lo}..{hi}}}}}"
         lo, hi = ML_LIMITS["label_bars"]
         if not isinstance(lab.get("bars"), int) or not lo <= lab["bars"] <= hi:
             return f"label bars must be an integer in {lo}..{hi}"
@@ -508,8 +527,14 @@ class Pilot:
         """The harness's part of a model spec: training data (the development data only), seeds, subsampling."""
         s = copy.deepcopy(s); ms = s["signal"]["model_spec"]; ml = self.T[s["bar"]]["ml"] or self.ml
         uni = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
-        s["signal"]["model_spec"] = {"type": ms.get("type", "lightgbm"), "params": ms.get("params") or {}, "features": {"columns": ms["features"]["columns"]},
-                                     "label": ms["label"], "train": [{"data": self.dk, "universe": uni, "rows_to": self.tcfg["dev"]["to"], "labels_to": self.tcfg["dev"]["to"]}],
+        from bt.features.library import SETS
+        fs = ms["features"]                                                # a set is written out: the strategy names its columns
+        cols = ([list(c) for c in SETS[fs["set"]]()] if fs.get("set") else []) + [list(c) for c in (fs.get("columns") or [])]
+        # training: the development data, and any extra sources the timeframe gives (other venues' data up to the same end)
+        train = [{"data": k, "universe": uni, "rows_to": self.tcfg["dev"]["to"], "labels_to": self.tcfg["dev"]["to"]}
+                 for k in [self.dk] + list(ml.get("train_extra") or [])]
+        s["signal"]["model_spec"] = {"type": ms.get("type", "lightgbm"), "params": ms.get("params") or {}, "features": {"columns": cols},
+                                     "label": ms["label"], "train": train,
                                      "seeds": list(ml.get("seeds", [0, 1])), "subsample_every_bars": ml.get("subsample_every_bars"),
                                      "min_train_rows": int(ml.get("min_train_rows", 2000))}
         return ST.load(s)
@@ -625,11 +650,12 @@ class Pilot:
         governance record of why the holdout was opened); success = verdict pass. Never shown to the proposers."""
         from bt.validation import model_data_windows
         self.use(row["strategy"]["bar"])
-        jw = judge_windows(self.tcfg)
+        jw = self.judged_on(row["strategy"])
         self.keep_panels({w["data"] for w in jw})
         try:
             model = row["strategy"]["signal"]["type"] == "model"
-            sch = self.scheme_ml if model else self.scheme
+            sch = copy.deepcopy(self.scheme_ml if model else self.scheme)
+            sch["split"]["confirm"] = [w for w in sch["split"]["confirm"] if w["name"] in {x["name"] for x in jw}]
             # what validate() checks: the whole span each holdout data spec reads (its lead-in too), not only the measured window
             hw = [x for d in sorted({w["data"] for w in jw}) for x in api.vault_windows(self.datas[d], *api.read_span(self.datas[d]))]
             hw += model_data_windows(row["strategy"], self.datas, [w["data"] for w in jw] + [self.dk])
@@ -654,6 +680,14 @@ class Pilot:
             self.enroll(row)
         return row
 
+    def judged_on(self, s: dict) -> list[dict]:
+        """The final judgement's windows for a strategy: with judge_on_strategy_venue, those on the exchange its universe
+        names (the one it would trade; the other venue's data is not judged), else every one."""
+        jw = judge_windows(self.tcfg)
+        if self.cfg.get("judge_on_strategy_venue"):
+            jw = [w for w in jw if self.datas[w["data"]]["venue"] == s["universe"].get("venue")]
+        return jw
+
     def enroll(self, row: dict):
         """A successful strategy goes on to paper trading: one file in cfg['paper_enroll'] that the paper step reads
         (strategy, execution, the development data spec as the template for live data)."""
@@ -661,7 +695,7 @@ class Pilot:
         if not d:
             return
         d = os.path.expanduser(d); os.makedirs(d, exist_ok=True)
-        tmpl = {k: v for k, v in self.datas[self.dk].items() if k not in ("snapshot", "from", "to")}
+        tmpl = {k: v for k, v in self.datas[self.judged_on(row["strategy"])[0]["data"]].items() if k not in ("snapshot", "from", "to")}   # the venue it was judged on
         e = {"name": f"{self.campaign}#{row['n']}", "campaign": self.campaign, "n": row["n"], "config": row.get("config"),
              "enrolled_at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "strategy": row["strategy"], "execution": self.ex, "data": tmpl}
         p = os.path.join(d, f"{self.campaign}-{row['n']}.json")

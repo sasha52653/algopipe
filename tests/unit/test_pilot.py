@@ -165,10 +165,13 @@ def test_report_first_n_and_overlap_between_arms(cfg):
     assert "Overlap between arms" in RP.markdown([dict(RP.summarize(c1["out"]), _key="a"), dict(RP.summarize(c2["out"]), _key="b")], ov)
 
 
-def ml_strat(model="ridge", params=None, cols=None, label=None, name="M"):
+def ml_strat(model="ridge", params=None, cols=None, label=None, name="M", set=None):
     s = strat("0", name=name)
+    fs = {"columns": cols or [["m", "mom", {"bars": 6}], ["r", "expr", {"expr": "-sum(lret, 3) / sigma"}]]}
+    if set:
+        fs = {"set": set, **({"columns": cols} if cols else {})}
     s["signal"] = {"type": "model", "model_spec": {"type": model, "params": params if params is not None else {"alpha": 1.0},
-                                                   "features": {"columns": cols or [["m", "mom", {"bars": 6}], ["r", "expr", {"expr": "-sum(lret, 3) / sigma"}]]},
+                                                   "features": fs,
                                                    "label": label or {"name": "fwd_ret", "bars": 6, "vol_scaled": True, "clip": 4}}}
     return s
 
@@ -194,12 +197,25 @@ def test_model_strategies_train_walk_forward_and_validate(cfg):
 
 @pytest.mark.parametrize("bad, msg", [({"params": {"alpha": -1}}, "alpha must be"), ({"params": {"n_estimators": 5}}, "not available"),
                                       ({"cols": [["x", "nosuch", {}]]}, "unknown feature"), ({"cols": [["x", "expr", {"expr": "mom(bars=6) +"}]]}, "formula is invalid"),
-                                      ({"cols": [[f"c{i}", "mom", {"bars": 6}] for i in range(31)]}, "at most 30"),
+                                      ({"cols": [[f"c{i}", "mom", {"bars": 6}] for i in range(81)]}, "at most 80"),
+                                      ({"set": "portable64", "cols": [[f"c{i}", "mom", {"bars": 6}] for i in range(17)]}, "at most 80 columns in all"),
+                                      ({"set": "nosuch"}, "feature set must be"), ({"label": {"name": "resid2_fwd", "bars": 18, "demean_within": {"feature": "sigma", "params": {"n": 5}}}}, "demean_within must be"),
                                       ({"label": {"name": "peek", "bars": 6}}, "label must be"), ({"label": {"name": "fwd_ret", "bars": 99}}, "label bars"),
                                       ({"model": "xgboost"}, "lightgbm or ridge")])
 def test_model_menu_is_enforced(cfg, bad, msg):
     pl = LP.Pilot(dict(cfg, ml=ML), None, log=lambda m: None)
     assert msg in pl.check(ml_strat(**bad))
+
+
+def test_a_feature_set_is_written_out_and_extra_training_data_is_added(cfg):
+    c = dict(cfg, ml=dict(ML, train_extra=["g"]))
+    pl = LP.Pilot(c, None, log=lambda m: None)
+    s = ml_strat(set="portable64", label={"name": "resid2_fwd", "bars": 6, "vol_scaled": True, "clip": 4,
+                                          "demean_within": {"feature": "vol_bucket", "params": {"n": 5}}})
+    assert pl.check(s) is None
+    f = pl.ml_fill(s)["signal"]["model_spec"]
+    assert len(f["features"]["columns"]) == 64 and "set" not in f["features"]
+    assert [t["data"] for t in f["train"]] == [pl.dk, "g"] and all(t["rows_to"] == c["dev"]["to"] for t in f["train"])
 
 
 def test_model_strategies_need_ml_enabled(cfg):
