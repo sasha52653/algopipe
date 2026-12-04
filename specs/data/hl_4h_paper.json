@@ -1,0 +1,35 @@
+{
+ "schema": "data/1",
+ "venue": "hyperliquid",
+ "bar": "4h",
+ "tables": [
+  "bars",
+  "funding"
+ ],
+ "from": "(set by the paper step)",
+ "to": "(set by the paper step)",
+ "factor": "hl:perp:BTC",
+ "flow_from": "bn",
+ "extra": [
+  {
+   "venue": "binance",
+   "kind": "perp",
+   "tables": [
+    "bars",
+    "funding"
+   ],
+   "join": "asset",
+   "as": "bn"
+  },
+  {
+   "venue": "binance",
+   "kind": "spot",
+   "tables": [
+    "spot"
+   ],
+   "join": "asset",
+   "as": "spot",
+   "trade": true
+  }
+ ]
+}

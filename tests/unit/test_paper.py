@@ -1,0 +1,81 @@
+"""Paper steps on the golden dataset (no network): decisions at each close equal the positions a backtest with later
+data books for the next bar, missed runs are backfilled and marked, the replay check catches a changed decision, and
+the ledger is the backtest's measured rows since the start."""
+import copy, json, os, shutil, sys
+import numpy as np, pandas as pd
+import pytest
+HERE = os.path.dirname(os.path.abspath(__file__)); G = os.path.join(HERE, "..", "golden"); sys.path.insert(0, G)
+import make_golden as MG
+from bt import api
+from bt.data.store import Store
+from paper.step import Paper, extended, ts
+from bt.data import panel as P
+
+UNI = {"venue": "hyperliquid", "kind": "perp", "min_adv_usd": 1e6, "adv_days": 7, "min_history_days": 10}
+TOP = {"schema": "strategy/1", "name": "rev", "bar": "4h", "universe": UNI, "signal": {"type": "expression", "expr": "-mom(bars=6)"},
+       "portfolio": {"type": "top_bottom", "n_long": 2, "n_short": 2, "gross": 1.0, "weight": "equal", "hold_bars": 3, "min_names": 6}}
+STOP = dict(copy.deepcopy(TOP), name="rev stop", risk=[{"rule": "stop", "side": "both", "pct": 0.02, "check": "close"}])
+NS = lambda x: pd.Timestamp(x, tz="UTC").value
+
+
+@pytest.fixture()
+def paper(tmp_path, monkeypatch):
+    monkeypatch.delenv("BT_GOVERNANCE", raising=False)
+    root = tmp_path / "store"
+    shutil.copytree(os.path.join(G, "store"), root, ignore=shutil.ignore_patterns("models", "cache", "snapshots"))
+    data = {k: v for k, v in MG.DATA.items() if k != "snapshot"}
+    cfg = {"name": "t", "store": str(root), "state": str(tmp_path / "state"), "start": "2026-04-20 00:00", "warmup_days": 40, "keep_snapshots": 3,
+           "data": data, "books": [{"name": "top", "strategy": TOP, "execution": MG.EXEC["research"]},
+                                   {"name": "stop", "strategy": STOP, "execution": MG.EXEC["research"]}]}
+    return Paper(cfg, log=lambda m: None)
+
+
+def test_steps_log_decisions_backfill_missed_runs_and_replay(paper):
+    r0 = paper.step(NS("2026-04-19 23:00"), sync=False)
+    assert r0["decided"] == 0                                                 # before the start
+    paper.step(NS("2026-04-20 00:05"), sync=False)
+    paper.step(NS("2026-04-20 04:05"), sync=False)
+    r = paper.step(NS("2026-04-20 16:10"), sync=False)                        # 08:00 and 12:00 were missed
+    assert r["mismatches"] == 0 and not r["notes"]
+    d = paper.decisions()
+    top = [x for x in d if x["book"] == "top"]
+    assert [x["t"] for x in top] == ["2026-04-20 00:00", "2026-04-20 04:00", "2026-04-20 08:00", "2026-04-20 12:00", "2026-04-20 16:00"]
+    assert [x["mode"] for x in top] == ["live", "live", "backfilled", "backfilled", "live"]
+    led = pd.read_csv(os.path.join(paper.dir, "ledger", "top.csv"))
+    assert led["time"].tolist() == ["2026-04-20 04:00", "2026-04-20 08:00", "2026-04-20 12:00", "2026-04-20 16:00"]
+    assert len([f for f in os.listdir(os.path.join(paper.store.root, "snapshots")) if f.endswith(".json")]) == 3   # pruned
+    s = json.load(open(os.path.join(paper.dir, "summary.json")))
+    assert s["books"]["top"]["bars"] == 4 and "| top | 4 |" in open(os.path.join(paper.dir, "README.md")).read()
+
+
+def test_a_decision_is_the_position_held_over_the_next_bar(paper):
+    paper.step(NS("2026-04-20 00:05"), sync=False); paper.step(NS("2026-04-21 00:05"), sync=False)
+    d = {(x["book"], x["t"]): x["weights"] for x in paper.decisions()}
+    ds = dict(paper.cfg["data"], snapshot=paper.decisions()[-1]["snapshot"], **{"from": "2026-03-10 00:00", "to": "2026-05-01 00:00"})
+    for name, s in (("top", TOP), ("stop", STOP)):                              # a backtest that sees later data books the same positions
+        out = api.backtest(s, ds, MG.EXEC["research"], paper.store, "2026-04-20 04:00", "2026-04-25 00:00")
+        pos = out["ledger"].positions; pos = pos[pos["weight"].abs() > 1e-9]
+        for t in ("2026-04-20 00:00", "2026-04-20 12:00", "2026-04-20 20:00"):
+            g = pos[pos["time"] == NS(t) + 4 * 3600 * 10**9]
+            want = dict(zip(g["instrument"], g["weight"]))
+            got = d[(name, t)]
+            assert want.keys() == got.keys() and all(abs(want[k] - got[k]) < 1e-9 for k in want), (name, t)
+    assert any(d[("top", t)] for t in ("2026-04-20 00:00", "2026-04-20 12:00"))
+
+
+def test_the_replay_check_catches_a_changed_decision(paper):
+    paper.step(NS("2026-04-20 00:05"), sync=False)
+    rows = paper.decisions(); rows[0]["weights"] = {"hl:perp:ETH": 0.5}
+    with open(paper.p_dec, "w") as f:
+        f.write("".join(json.dumps(x) + "\n" for x in rows))
+    r = paper.step(NS("2026-04-20 04:05"), sync=False)
+    assert r["mismatches"] == 1 and "replay" in r["notes"][0]
+    assert json.load(open(os.path.join(paper.dir, "ALERT.json")))["notes"]
+
+
+def test_the_added_bar_is_a_flat_copy(paper):
+    paper.step(NS("2026-04-20 00:05"), sync=False)
+    pn = P.build(Store(paper.store.root), dict(paper.cfg["data"], snapshot=paper.decisions()[-1]["snapshot"]))
+    e = extended(pn)
+    assert len(e.times) == len(pn.times) + 1 and e.times[-1] - e.times[-2] == 4 * 3600 * 10**9
+    assert np.array_equal(e["close"][-1], pn["close"][-1], equal_nan=True)

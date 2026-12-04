@@ -1,0 +1,196 @@
+"""One paper step, run after each bar close (cron on the VPS):
+
+1. sync the paper store (Hyperliquid and Binance, only rows newer than it holds);
+2. freeze it as a snapshot (the decisions name it, so each one can be re-derived from the data it was made from);
+3. for every book, run the frozen strategy through bt on the data up to the last closed bar T, with one flat bar added
+   after T so the engine books the position it would hold over (T, T + bar]: that position is the decision at T;
+4. log the decisions not logged yet (T, and any bars a missed run skipped, marked 'backfilled');
+5. replay: the decisions logged earlier must equal the positions the same run gives at those bars now (a difference
+   means the data changed after the decision, or a lookahead); the ledger is the run's measured rows since the start;
+6. write the ledger, summary.json, README.md and, when something is wrong, ALERT.json.
+
+Positions are weights on a capital of 1.0; P&L uses the execution file's costs and the bars' close-to-close returns and
+funding, as in a backtest. The book is taken as already built at the start (no entry cost on the first bar)."""
+from __future__ import annotations
+import copy, fcntl, json, os, shutil, time
+from dataclasses import replace
+import numpy as np, pandas as pd
+from bt import api, strategy as ST, execution as EX
+from bt.data import panel as P, snapshot as snap
+from bt.data.store import Store
+from bt.util import BAR_NS, to_ns
+from . import sync as SY
+
+TOL = 1e-9
+
+
+def load_config(path: str) -> dict:
+    cfg = json.load(open(path)); base = os.path.dirname(os.path.abspath(path))
+    rel = lambda x: json.load(open(x if os.path.isabs(x) else os.path.join(base, x))) if isinstance(x, str) else x
+    cfg["data"] = rel(cfg["data"])
+    cfg["books"] = [dict(b, strategy=rel(b["strategy"]), execution=rel(b["execution"])) for b in cfg["books"]]
+    for k in ("store", "state"):
+        cfg[k] = os.path.abspath(os.path.expanduser(cfg[k]))
+    return cfg
+
+
+def extended(pn: P.Panel) -> P.Panel:
+    """The panel with one more bar after its last, a copy of the last row (flat prices): the engine then books, in that
+    row, the position decided at the last close. Nothing in that row is used otherwise."""
+    bar = BAR_NS[pn.bar]
+    f = {k: np.vstack([v, v[-1:]]) for k, v in pn.fields.items()}
+    meta = {k: v for k, v in pn.meta.items() if k != "_main_view"}
+    return P.Panel(np.append(pn.times, pn.times[-1] + bar), pn.instruments, pn.bar, f, pn.snapshot_id, pn.spec_hash, meta)
+
+
+def ts(ns: int) -> str:
+    return pd.Timestamp(int(ns), tz="UTC").strftime("%Y-%m-%d %H:%M")
+
+
+class Paper:
+    def __init__(self, cfg: dict, log=print):
+        self.cfg, self.log = cfg, log
+        self.store = Store(cfg["store"]); self.dir = cfg["state"]; os.makedirs(os.path.join(self.dir, "ledger"), exist_ok=True)
+        self.bar = cfg["data"]["bar"]; self.B = BAR_NS[self.bar]; self.start = to_ns(cfg["start"])
+        self.p_dec = os.path.join(self.dir, "decisions.jsonl")
+
+    # ---------------------------------------------------------------- state
+    def decisions(self) -> list[dict]:
+        return [json.loads(x) for x in open(self.p_dec)] if os.path.exists(self.p_dec) else []
+
+    # ---------------------------------------------------------------- one step
+    def step(self, now_ns: int | None = None, sync: bool = True) -> dict:
+        os.makedirs(self.dir, exist_ok=True)
+        with open(os.path.join(self.dir, ".lock"), "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)                                # one step at a time
+            try:
+                return self._step(now_ns or time.time_ns(), sync)
+            except Exception as e:                                        # noqa: BLE001 - the error is the alert
+                self.alert([f"step failed: {type(e).__name__}: {str(e)[:500]}"], now_ns or time.time_ns())
+                raise
+
+    def _step(self, now: int, sync: bool) -> dict:
+        t_run = time.time(); notes = []
+        if sync:
+            c = self.cfg.get("sync", {})
+            self.log("sync")
+            SY.hyperliquid(self.store, self.bar, c.get("since", ts(self.start - 200 * 86400 * 10**9)), now, self.log)
+            r = SY.binance(self.store, self.bar, c.get("since", ts(self.start - 200 * 86400 * 10**9)), c.get("spot", []), now, self.log)
+            if len(r["failed"]) > 10:
+                notes.append(f"binance sync: {len(r['failed'])} symbols failed (first: {r['failed'][0]})")
+        T = now // self.B * self.B                                        # the last bar that has closed
+        if T < self.start:
+            self.log(f"the paper test starts at {ts(self.start)}; nothing to decide at {ts(T)}")
+            return {"T": ts(T), "decided": 0}
+        sid = f"paper-{pd.Timestamp(T, tz='UTC'):%Y%m%d-%H%M}"
+        if os.path.exists(os.path.join(self.store.root, "snapshots", sid + ".json")):
+            sid += f"-{int(time.time())}"                                  # a rerun for the same bar: a snapshot of its own
+        man = snap.create(self.store, sid, f"paper step for the bar closing {ts(T)}")
+        ds = dict(copy.deepcopy(self.cfg["data"]), snapshot=sid, **{"from": ts(self.start - int(self.cfg.get("warmup_days", 200)) * 86400 * 10**9), "to": ts(T)})
+        pn = P.build(self.store, ds)
+        last = int(pn.times[-1]); fi = pn.instruments.index(ds["factor"])
+        if last != T or not np.isfinite(pn["close"][-1, fi]):
+            notes.append(f"data for the bar closing {ts(T)} is missing ({ds['factor']} last bar {ts(last)}); decisions use the data that is there")
+        ext = extended(pn)
+        dec = self.decisions(); logged = {(d["book"], d["t"]) for d in dec}
+        new, mism, books = [], [], {}
+        for b in self.cfg["books"]:
+            name = b["name"]
+            out = api.backtest(b["strategy"], ds, b["execution"], self.store, ts(min(self.start + self.B, last)), None, panel=ext)
+            pos = out["ledger"].positions
+            pos = pos[pos["weight"].abs() > TOL]
+            held = {int(t): dict(zip(g["instrument"], g["weight"].astype(float))) for t, g in pos.groupby("time")}
+            target = lambda t: held.get(int(t) + self.B, {})                # the position decided at close t
+            # decisions not logged yet: from the start (or the last logged bar) to T
+            ts_book = [d["t"] for d in dec if d["book"] == name]
+            first = to_ns(max(ts_book)) + self.B if ts_book else self.start
+            for t in range(first, last + 1, self.B):
+                if (name, ts(t)) in logged:
+                    continue
+                live = t == last and now - t < 2 * self.B
+                new.append({"t": ts(t), "book": name, "weights": {k: round(v, 10) for k, v in target(t).items()}, "snapshot": sid,
+                            "content_hash": man["content_hash"][:16], "logged_at": ts(now), "mode": "live" if live else "backfilled"})
+            # replay: earlier decisions against this run
+            for d in dec:
+                if d["book"] != name or to_ns(d["t"]) > last:
+                    continue
+                now_w = target(to_ns(d["t"])); keys = set(now_w) | set(d["weights"])
+                diff = max((abs(now_w.get(k, 0.0) - d["weights"].get(k, 0.0)) for k in keys), default=0.0)
+                if diff > 1e-6:
+                    mism.append({"book": name, "t": d["t"], "max_weight_difference": round(diff, 8), "snapshot_then": d["snapshot"]})
+            led = out["ledger"].bars
+            led = led[(led["time"] > self.start) & (led["time"] <= last)]
+            cols = [c for c in ("time", "gross", "fees", "slippage", "funding", "net", "turnover", "gross_exposure", "net_exposure") if c in led]
+            l2 = led[cols].assign(time=lambda x: [ts(t) for t in x["time"]])
+            l2.to_csv(os.path.join(self.dir, "ledger", f"{name}.csv"), index=False)
+            books[name] = {"bars": len(l2), "ledger": l2, "now": target(last), "alarms": out.get("alarms", [])}
+        with open(self.p_dec, "a") as f:
+            for r in new:
+                f.write(json.dumps(r) + "\n")
+        dec += new
+        if mism:
+            notes.append(f"replay: {len(mism)} logged decisions differ from the same strategy on the latest data (first: {mism[0]})")
+        json.dump({"checked_at": ts(now), "snapshot": sid, "mismatches": mism}, open(os.path.join(self.dir, "replay.json"), "w"), indent=1)
+        summ = self.report(books, dec, now, T, sid, notes)
+        self.alert(notes, now)
+        self.prune()
+        self.log(f"paper step {ts(T)}: {len(new)} decisions logged, replay {'OK' if not mism else str(len(mism)) + ' mismatches'}, {time.time() - t_run:.0f} s")
+        return {"T": ts(T), "decided": len(new), "mismatches": len(mism), "notes": notes, "summary": summ}
+
+    # ---------------------------------------------------------------- output
+    def alert(self, notes: list, now: int):
+        p = os.path.join(self.dir, "ALERT.json")
+        if notes:
+            json.dump({"at": ts(now), "notes": notes}, open(p, "w"), indent=1)
+        elif os.path.exists(p):
+            os.remove(p)
+
+    def report(self, books: dict, dec: list, now: int, T: int, sid: str, notes: list) -> dict:
+        bpy = 365 * 86400 * 10**9 / self.B
+        s = {"updated": ts(now), "last_bar": ts(T), "started": ts(self.start), "snapshot": sid, "books": {}}
+        L = ["# Paper test: " + self.cfg.get("name", ""), "",
+             f"Started {ts(self.start)} UTC. Last bar {ts(T)} UTC (updated {ts(now)}). Positions are decided at each {self.bar} close "
+             "from data available then (frozen strategies, bt engine); P&L from close-to-close returns, funding and the execution file's costs.", ""]
+        for n in notes:
+            L.append(f"> **Alert:** {n}")
+        if notes:
+            L.append("")
+        L += ["| book | bars | net % | gross % | funding % | costs % | ann. % | Sharpe | max DD % |", "|---|---|---|---|---|---|---|---|---|"]
+        for name, b in books.items():
+            l = b["ledger"]
+            if not len(l):
+                s["books"][name] = {"bars": 0}; L.append(f"| {name} | 0 | | | | | | | |"); continue
+            eq = l["net"].cumsum(); dd = float((eq.cummax() - eq).max())
+            cost = float((l.get("fees", 0) + l.get("slippage", 0)).sum()) if "fees" in l else float("nan")
+            sh = float(l["net"].mean() / l["net"].std() * np.sqrt(bpy)) if len(l) > 1 and l["net"].std() > 0 else None
+            x = {"bars": len(l), "net_pct": round(100 * float(l["net"].sum()), 2), "gross_pct": round(100 * float(l["gross"].sum()), 2),
+                 "funding_pct": round(100 * float(l["funding"].sum()), 2), "cost_pct": round(100 * cost, 2),
+                 "ann_pct": round(100 * float(l["net"].mean()) * bpy, 1), "sharpe": round(sh, 2) if sh is not None else None, "maxdd_pct": round(100 * dd, 2),
+                 "positions_now": len(b["now"])}
+            s["books"][name] = x
+            L.append(f"| {name} | {x['bars']} | {x['net_pct']:+.2f} | {x['gross_pct']:+.2f} | {x['funding_pct']:+.2f} | {x['cost_pct']:.2f} | "
+                     f"{x['ann_pct']:+.1f} | {x['sharpe'] if x['sharpe'] is not None else ''} | {x['maxdd_pct']:.2f} |")
+        if any(len(b["ledger"]) for b in books.values()):
+            d = pd.concat([b["ledger"].assign(book=n) for n, b in books.items() if len(b["ledger"])])
+            d = d.assign(day=d["time"].str[:10]).pivot_table(index="day", columns="book", values="net", aggfunc="sum")
+            L += ["", "Daily net %:", "", "| day | " + " | ".join(d.columns) + " |", "|---" * (len(d.columns) + 1) + "|"]
+            for day, r in d.tail(30).iterrows():
+                L.append(f"| {day} | " + " | ".join(f"{100 * v:+.2f}" if np.isfinite(v) else "" for v in r.values) + " |")
+        bf = sum(d["mode"] == "backfilled" for d in dec)
+        L += ["", f"Decisions logged: {len(dec)} ({bf} backfilled after a missed run). Latest positions ({ts(T)} UTC):", ""]
+        for name, b in books.items():
+            w = sorted(b["now"].items(), key=lambda kv: -kv[1]); lo = [x for x in w if x[1] > 0][:6]; sh = [x for x in w if x[1] < 0][::-1][:6]
+            f = lambda xs: ", ".join(f"{k.split(':')[-1]} {v:+.3f}" for k, v in xs)
+            L.append(f"- {name} ({len(w)} positions): " + (f"long {f(lo)}" + ("; " if lo and sh else "") + (f"short {f(sh)}" if sh else "") if w else "flat"))
+        open(os.path.join(self.dir, "README.md"), "w").write("\n".join(L) + "\n")
+        json.dump(s, open(os.path.join(self.dir, "summary.json"), "w"), indent=1)
+        return s
+
+    def prune(self):
+        """Keep the newest paper snapshots (each decision names its snapshot; older ones can be rebuilt only from the data,
+        which is why the replay check runs at every step)."""
+        d = os.path.join(self.store.root, "snapshots"); keep = int(self.cfg.get("keep_snapshots", 12))
+        ids = sorted(f[:-5] for f in os.listdir(d) if f.startswith("paper-") and f.endswith(".json"))
+        for sid in ids[:-keep]:
+            shutil.rmtree(os.path.join(d, sid), ignore_errors=True)
+            os.remove(os.path.join(d, sid + ".json"))

@@ -1,0 +1,48 @@
+{
+ "schema": "strategy/1",
+ "name": "HL top-5, frozen model C, 2.5-sigma stop on shorts (paper model)",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "exclude": [
+   "hl:perp:BTC"
+  ]
+ },
+ "signal": {
+  "type": "model",
+  "model_id": "85466f86780892e5",
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "top_bottom",
+  "n_long": 5,
+  "n_short": 5,
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 18,
+  "min_names": 15
+ },
+ "risk": [
+  {
+   "rule": "stop",
+   "side": "short",
+   "sigma": 2.5,
+   "horizon_bars": 18,
+   "check": "close"
+  }
+ ]
+}

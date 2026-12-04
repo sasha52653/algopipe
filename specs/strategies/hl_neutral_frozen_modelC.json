@@ -1,0 +1,42 @@
+{
+ "schema": "strategy/1",
+ "name": "HL volatility-bucket neutral book, frozen model C (paper model)",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "exclude": [
+   "hl:perp:BTC"
+  ]
+ },
+ "signal": {
+  "type": "model",
+  "model_id": "85466f86780892e5",
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "bucket_neutral",
+  "share_per_side": 0.2,
+  "weight": "inverse_vol",
+  "neutral_to": [
+   "dollar",
+   "btc",
+   "alt"
+  ],
+  "gross": 1.0,
+  "hold_bars": 18
+ }
+}
