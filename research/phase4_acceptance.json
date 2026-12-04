@@ -17,13 +17,17 @@
   "verdict": "pass",
   "reasons": [],
   "deflated_sharpe": {
-   "dsr": 0.874702,
+   "dsr": 0.869545,
    "trials": 24,
-   "sharpe_ann": 1.5693,
-   "sharpe_expected_max_ann": 0.9858,
-   "days": 1472,
-   "skew": -0.2924,
-   "kurtosis": 10.067
+   "sharpe_ann": 2.0402,
+   "sharpe_expected_max_ann": 1.2989,
+   "days": 848,
+   "skew": 0.0544,
+   "kurtosis": 6.165,
+   "trials_from": "registry",
+   "variance_from": "campaign",
+   "variance_trials": 24,
+   "variance_test_runs_left_out": 0
   },
   "trials": {
    "this_strategy_family": 24,
@@ -34,7 +38,7 @@
    46.1,
    101.0
   ],
-  "seconds": 26.8
+  "seconds": 24.5
  },
  "rows": {
   "binance": {
@@ -80,10 +84,14 @@
    "sharpe_expected_max_ann": 1.5311,
    "days": 621,
    "skew": 0.3447,
-   "kurtosis": 6.42
+   "kurtosis": 6.42,
+   "trials_from": "registry",
+   "variance_from": "null",
+   "variance_trials": 0,
+   "variance_test_runs_left_out": 0
   },
   "robust_delay1_net": 96.3,
-  "seconds": 931.2
+  "seconds": 846.5
  },
  "checks": {
   "listing_selected": true,
