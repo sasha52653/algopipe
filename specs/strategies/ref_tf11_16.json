@@ -1,0 +1,77 @@
+{
+ "schema": "strategy/1",
+ "name": "council-tf-11 #16: model C top-5 with a 10% weight cap and a 35% volatility target (validated, paper traded)",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "signal": {
+  "type": "model",
+  "model_spec": {
+   "type": "lightgbm",
+   "params": {
+    "n_estimators": 300,
+    "learning_rate": 0.03,
+    "num_leaves": 15,
+    "max_depth": 4,
+    "min_child_samples": 500,
+    "subsample": 0.7,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.7,
+    "reg_lambda": 10.0
+   },
+   "features": {
+    "set": "portable64"
+   },
+   "label": {
+    "name": "resid2_fwd",
+    "bars": 18,
+    "vol_scaled": true,
+    "clip": 4,
+    "demean_within": {
+     "feature": "vol_bucket",
+     "params": {
+      "n": 5
+     }
+    }
+   }
+  },
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "top_bottom",
+  "n_long": 5,
+  "n_short": 5,
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 18,
+  "min_names": 15
+ },
+ "risk": [
+  {
+   "rule": "max_weight",
+   "per_instrument": 0.1
+  },
+  {
+   "rule": "vol_target",
+   "annual_vol": 0.35,
+   "lookback_days": 30,
+   "max_scale": 1.5
+  }
+ ]
+}
