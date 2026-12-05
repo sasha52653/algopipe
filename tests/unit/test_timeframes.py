@@ -202,3 +202,40 @@ def test_rows_carry_a_horizon_profile_and_the_map_shows_horizons(cfg):
     assert "horizon profile (a top/bottom-fifth book" in PRP.history_table(pl.rows) and r["horizon"]["best"] in r["horizon"]["ic"]
     t = SM.text(pl.rows, pl.bars, {"4h": ("cross-sectional", "learned model")}, {"4h": 0})
     assert "holding horizon" in t and "Under-tried directions" in t and "4h learned model 7-24 bars (0)" in t
+
+
+def test_rows_are_compared_with_the_reference_and_checked_on_the_other_development_data(cfg):
+    """A reference strategy is run once without a record; every row carries the paired comparison with it; a row that
+    passes the gate is also run on dev.also and stays in development when that check fails. The proposers see all three
+    (and the horizon profile) in the history."""
+    from test_pilot import C
+    B = strat("vsurge()", name="ref")
+    c = copy.deepcopy(cfg); c["budget"] = {"proposals": 2, "usd": 1.0}
+    c["reference"] = {"4h": dict(copy.deepcopy(B), name="the reference")}
+    c["dev"]["also"] = [{"name": "same data again", "data": "g", "from": "2026-03-20 00:00", "to": "2026-04-15 00:00", "gate": "net > 1000"}]
+    pl = LP.Pilot(c, PR.ScriptedProposer([A, C]), log=lambda m: None); pl.run()
+    ref = pl.reference("4h")
+    assert ref["name"] == "the reference" and os.path.exists(os.path.join(c["out"], "reference_4h.json")) and len(ref["daily"]) > 20
+    from bt import registry as R
+    assert R.family_id(LP.ST.load(copy.deepcopy(B))) not in {r["family"] for r in pl.rows}          # the reference is not a trial
+    a = pl.rows[0]
+    assert a["gate"] and not a["eligible"] and "holdout" not in a and "not the check on same data again" in a["stage"]
+    assert a["also"]["same data again"]["ok"] is False and abs(a["vs_ref"]["corr"]) <= 1 and a["vs_ref"]["days"] > 20
+    d = (pd.read_parquet(pl.p_daily)["1"].dropna() - ref["daily"]).dropna()
+    assert abs(a["vs_ref"]["d_net"] - round(float(d.mean() * 365 * 100), 1)) < 1e-9
+    t = PR.history_table([LP.visible(r) for r in pl.rows])
+    assert "against the reference on the same days" in t and "same strategy on the other development data: same data again" in t
+    assert "horizon profile (a top/bottom-fifth book" in t and ", t " in t
+    rt = PR.reference_text(ref, "4h")
+    assert "REFERENCE STRATEGY (4h): the reference" in rt and '"expr": "vsurge()"' in rt
+    c2 = copy.deepcopy(c); c2["dev"]["also"][0]["gate"] = "net > -1000"; c2["out"] = c["out"] + "2"; c2["campaign"] = "t2"
+    p2 = LP.Pilot(c2, PR.ScriptedProposer([dict(C, name="C other")]), log=lambda m: None); p2.step()
+    assert p2.rows[0]["also"]["same data again"]["ok"] and "holdout" in p2.rows[0]
+
+
+def test_an_also_window_may_not_overlap_a_judging_window(cfg):
+    c = copy.deepcopy(cfg); c["dev"]["also"] = [{"name": "x", "data": "g", "from": "2026-04-01 00:00", "to": "2026-04-20 00:00"}]
+    try:
+        LP.check_periods(c); assert False
+    except ValueError as e:
+        assert "overlaps" in str(e)

@@ -46,6 +46,9 @@ idea pays at a shorter or longer horizon than it traded. Steer by these:
 - put the other tasks where strategies pass the development gate and their final judgement, and move away from a
   direction after about ten attempts without a development pass, unless you can say what is new about the next attempt;
 - where a horizon profile's best horizon differs from the period held, ask for that horizon;
+- when a REFERENCE STRATEGY is given, keep at least one member each round on a change to it (its inputs, label, model
+  settings, book, holding period or risk rules, one change at a time) and judge the change by the paired comparison
+  shown with every result; a change that is not better than the reference beyond noise is not progress;
 - keep the contrarian away from the dominant ideas; on a timeframe earlier campaigns crowded, use a different mechanism.
 Give concrete tasks (timeframe, mechanism, features, book, holding period), not formulas to copy.{ml}
 
@@ -100,7 +103,7 @@ class Council:
         self.lead, self.lead_id = mk(spec["orchestrator"]), spec["orchestrator"]["id"]
         self.members = {m["role"]: {"client": mk(m), "id": m["id"], "blocking": m.get("blocking", True)} for m in spec["members"]}
         self.repairer = mk(spec["repairer"]) if spec.get("repairer") else None
-        self.system = system_for(pilot.cfg); self.knowledge = ""
+        self.system = system_for(pilot.cfg); self.knowledge = ""; self.reference = ""
         # the lead reads a shorter context than the members: a shorter digest, fewer earlier strategies
         self.lead_rows, self.lead_chars, self.lead_knowledge = int(spec.get("lead_rows", 24)), int(spec.get("lead_digest_chars", 5000)), ""
         self.pool = cf.ThreadPoolExecutor(max_workers=8); self.pending: dict = {}
@@ -131,7 +134,7 @@ class Council:
     # ---------------------------------------------------------------- the steps of a round
     def ask(self, role: str, hist: list[dict], task: str) -> dict:
         n = len(hist) + 1
-        user = (f"RESEARCH BRIEF\n{self.brief}\n\n" + (f"{self.knowledge}\n\n" if self.knowledge else "")
+        user = (f"RESEARCH BRIEF\n{self.brief}\n\n" + (f"{self.reference}\n\n" if self.reference else "") + (f"{self.knowledge}\n\n" if self.knowledge else "")
                 + f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{self.history(hist)}\n\n{ROLE.get(role, '')}\n"
                 + (f"THE RESEARCH LEAD'S TASK FOR YOU: {task}\n" if task else "") + f"\nPropose the council's strategy number {n} or later.")
         return {"role": role, "task": task, "call": self.chat(self.members[role]["client"], role, "propose", self.system, user)}
@@ -176,7 +179,7 @@ class Council:
         P = self.P
         kinds = {b: ("cross-sectional", "timing basket") + (("learned model",) if t["ml"] else ()) for b, t in P.T.items()}
         smap = SM.text(P.rows, P.bars, kinds, {b: len(t["prior"][1]) for b, t in P.T.items()})
-        parts = [f"RESEARCH BRIEF\n{self.brief}", self.lead_knowledge or self.knowledge, f"SEARCH MAP\n{smap}",
+        parts = [f"RESEARCH BRIEF\n{self.brief}", self.reference, self.lead_knowledge or self.knowledge, f"SEARCH MAP\n{smap}",
                  f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table([visible(r) for r in self.P.rows], limit=self.lead_rows)}"]
         if rows:
             L = ["THIS ROUND"]
@@ -241,6 +244,7 @@ class Council:
             dg = {b: v.digest(part(b), P.idea_corr, top=6, worst=3, insights=3) for b, v in views.items()}
             self.lead_knowledge = "\n\n".join(d if len(dg) == 1 else f"--- {b} ---\n{d}" for b, d in dg.items())
         P.write_config("council")
+        self.reference = "\n\n".join(x for x in (PR.reference_text(P.reference(b), b) for b in P.bars) if x)
         if not self.plan:
             d = self.orchestrate(); self.plan = d.get("next") if isinstance(d.get("next"), dict) else {}
             with open(self.p_rounds, "a") as f:

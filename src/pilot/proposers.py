@@ -59,6 +59,33 @@ def horizon_text(h) -> str:
             f"{cells}; best {best} bars" + (f" (IC {at[0]:+.3f}, churn {at[5]:.0%})" if at else "") + f"; this strategy held {h['hold']} bars")
 
 
+def vs_ref_text(v) -> str:
+    if not isinstance(v, dict) or "t" not in v:
+        return ""
+    return (f"\n   against the reference on the same days: net {v['d_net']:+.1f} %/yr, paired t {v['t']:+.2f} "
+            f"(above +2 = better than the reference beyond noise), daily returns correlated {v['corr']:.2f}")
+
+
+def also_text(a) -> str:
+    if not isinstance(a, dict) or not a:
+        return ""
+    return "\n   same strategy on the other development data: " + "; ".join(
+        f"{k}: " + (f"net {v['net']:.1f}, Sharpe {v['sharpe']:.2f} ({'ok' if v.get('ok') else 'check failed'})" if "net" in v else str(v.get("error"))[:120])
+        for k, v in a.items())
+
+
+def reference_text(ref: dict | None, bar: str) -> str:
+    """The reference strategy for the prompts: its file, its development results, and how rows are compared with it."""
+    if not ref:
+        return ""
+    d = ref["dev"]; yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (ref.get("by_year") or {}).items())
+    return (f"REFERENCE STRATEGY ({bar}): {ref['name']}. It is the best strategy known on this timeframe and the one to beat. "
+            f"Development: net {d['net']:.1f} %/yr, Sharpe {d['sharpe']:.2f}, t {d.get('tstat') or 0:.2f}, maxDD {d['maxdd']:.1f}, cost {d['cost']:.1f}, "
+            f"turnover {d['turn_day']:.2f}; by year {yrs}." + also_text(ref.get("also")).replace("\n   ", " ") +
+            "\nEvery development result on this timeframe is compared with it on the same days (net difference and paired t). "
+            "Its file (a strategy may change any part of it; an identical copy is refused):\n" + json.dumps(ref["strategy"]))
+
+
 def history_table(rows: list[dict], limit: int = 60) -> str:
     """Earlier proposals with development results only (of validation only passed / not passed; never the holdout)."""
     if not rows:
@@ -78,12 +105,12 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
         head = f"#{r['n']} {s.get('name', '')!s}"[:70] + (f" (by the {r['member']})" if r.get("member") else "")
         if d:
             yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (r.get("by_year") or {}).items())
-            near = r.get("nearest")
-            out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}, maxDD {d['maxdd']:.1f}, "
+            near = r.get("nearest"); tt = f", t {d['tstat']:.2f}" if d.get("tstat") is not None else ""
+            out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}{tt}, maxDD {d['maxdd']:.1f}, "
                        f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
                        f"by year {yrs}" + (f"\n   validation: {r['validation']} (only this is shown)" if r.get("validation") else "")
                        + (f"\n   closest earlier strategy: {near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
-                       + horizon_text(r.get("horizon"))
+                       + horizon_text(r.get("horizon")) + vs_ref_text(r.get("vs_ref")) + also_text(r.get("also"))
                        + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
         else:
             out.append(f"{head}\n   {r.get('status')}: {str(r.get('error', ''))[:300]}" + (f"\n   signal: {sig[:200]}" if sig else ""))

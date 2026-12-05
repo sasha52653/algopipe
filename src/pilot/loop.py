@@ -27,8 +27,8 @@ from bt.validation import Session, validate, apply_overrides, daily, rules, gove
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation")   # all a proposer ever sees of a row
-DEV_KEYS = ("net", "sharpe", "sharpe_daily", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation", "horizon", "vs_ref", "also")   # all a proposer ever sees of a row
+DEV_KEYS = ("net", "sharpe", "sharpe_daily", "tstat", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")
 
@@ -41,6 +41,8 @@ def load_config(path_or_dict) -> dict:
     rel = lambda x: json.load(open(x if os.path.isabs(x) else os.path.join(base, x))) if isinstance(x, str) else x
     cfg["data"] = {k: rel(v) for k, v in cfg["data"].items()}
     cfg["execution"] = rel(cfg["execution"])
+    if cfg.get("reference"):                                  # {bar: strategy file}: the strategy to beat on that timeframe
+        cfg["reference"] = {b: rel(v) for b, v in cfg["reference"].items()}
     for k in ("store", "runs", "out"):
         cfg[k] = os.path.abspath(os.path.expanduser(cfg[k]))
     return cfg
@@ -61,7 +63,7 @@ def tf_configs(cfg: dict) -> dict:
         if bad:
             raise ValueError(f"timeframe {bar}: unknown keys {sorted(bad)}")
         sub = {**base, **copy.deepcopy(t), "name": f"{cfg['name']} {bar}"}
-        for w in [sub["dev"]] + sub["validation"]["windows"] + sub["holdout"]["windows"]:
+        for w in [sub["dev"]] + list(sub["dev"].get("also") or []) + sub["validation"]["windows"] + sub["holdout"]["windows"]:
             if cfg["data"][w["data"]]["bar"] != bar:
                 raise ValueError(f"timeframe {bar}: window {w.get('name', 'dev')} reads {w['data']}, whose bar is {cfg['data'][w['data']]['bar']}")
         out[bar] = sub
@@ -242,7 +244,8 @@ def check_periods(cfg: dict) -> None:
     another."""
     tfs = tf_configs(cfg); end = lambda w: to_ns(w["to"]) if w.get("to") else float("inf")
     for a, sa in tfs.items():
-        d = sa["dev"]; va = set(api.venues(cfg["data"][d["data"]]))
+      for d in [sa["dev"]] + list(sa["dev"].get("also") or []):          # the also-windows are development data too
+        va = set(api.venues(cfg["data"][d["data"]]))
         for b, sb in tfs.items():
             for kind in ("validation", "holdout"):
                 for w in sb[kind]["windows"]:
@@ -348,6 +351,7 @@ class Pilot:
         self.daily = pd.read_parquet(self.p_daily) if os.path.exists(self.p_daily) else pd.DataFrame()
         self.daily = self.daily[[c for c in self.daily.columns if int(c) <= len(self.rows)]]   # a round stopped before its rows were saved
         self.bar_of = {r["n"]: (r.get("strategy") or {}).get("bar") for r in self.rows if r.get("status") == "ok"}
+        self.refs = {}                                               # {bar: the reference strategy's development results}
         self.judged_fams = judged_families(self.cfg, self.runs)     # {bar: families with results on its validation or holdout windows}
         self.kb = self.view = None
 
@@ -643,10 +647,94 @@ class Pilot:
                                 f"it was already validated)")
             else:
                 row["stage"] = "passed the development gate"; row["eligible"] = True
+            try:
+                vr = self.vs_reference(s["bar"], dd)
+                if vr:
+                    row["vs_ref"] = vr
+            except Exception as e:                                        # noqa: BLE001 - a comparison, never a reason to fail
+                row["vs_ref"] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
+            if row["eligible"] and self.tcfg["dev"].get("also"):          # the same strategy on the other development data
+                try:
+                    row["also"] = self.dev_also(s)
+                except GovernanceError:
+                    raise
+                except Exception as e:                                    # noqa: BLE001
+                    row["also"] = {"error": {"ok": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}}
+                bad = [k for k, v in row["also"].items() if not v.get("ok")]
+                if bad:
+                    row["eligible"] = False
+                    row["stage"] = f"development only (passed the gate, but not the check on {', '.join(bad)})"
             self.daily = pd.concat([self.daily, dd.rename(str(n)).to_frame()], axis=1)
             self.daily.to_parquet(self.p_daily)
         self.rows.append(row)
         return row
+
+    def dev_also(self, s: dict) -> dict:
+        """The strategy on the timeframe's other development windows (dev.also: another exchange's data over development
+        dates, each with its own gate): {name: {net, sharpe, tstat, ok}}. Unrecorded backtests on development data; a model
+        strategy's walk-forward predictions there come from the same training data and refits."""
+        out = {}; model = s["signal"]["type"] == "model"
+        for a in self.tcfg["dev"]["also"]:
+            sig = None
+            if model:
+                if getattr(self, "jobs", None) is not None:
+                    self.jobs.ensure([(s, a["data"], self.refit)])
+                sig = self.sess.model_signal(s, a["data"], self.refit)
+            o = api.backtest(s, self.datas[a["data"]], self.ex, self.store, a["from"], a["to"], panel=self.sess.panel(a["data"]), signal=sig)
+            m = o["metrics"]
+            out[a["name"]] = {"net": round(float(m["net"]), 2), "sharpe": round(float(m["sharpe"]), 3), "tstat": round(float(m.get("tstat") or 0.0), 2),
+                              "ok": gate_ok(rules.parse(a.get("gate", "net > 0")), m)}
+        return out
+
+    def reference(self, bar: str) -> dict | None:
+        """The timeframe's reference strategy (config "reference": {bar: strategy}), run once on the development window
+        without a record (it is not a trial): {name, strategy, dev, by_year, daily}. Kept in the campaign folder."""
+        if bar in self.refs:
+            return self.refs[bar]
+        spec = (self.cfg.get("reference") or {}).get(bar)
+        if not spec:
+            self.refs[bar] = None; return None
+        p = os.path.join(self.out, f"reference_{bar}.json")
+        if os.path.exists(p):
+            r = json.load(open(p))
+        else:
+            was = self.bar; self.use(bar)
+            try:
+                s = ST.load(copy.deepcopy(spec)); model = s["signal"]["type"] == "model"; sig = None
+                if model:
+                    err = self.ml_check(s)
+                    if err:
+                        raise ValueError(f"reference strategy for {bar}: {err}")
+                    s = self.ml_fill(s); sig = self.ml_signal(s)
+                w = dev_window(self.tcfg, model)
+                o = api.backtest(s, self.datas[self.dk], self.ex, self.store, w["from"], w["to"], panel=self.sess.panel(self.dk), signal=sig)
+                mb = o["ledger"].bars[o["ledger"].bars["phase"] == "measure"]; dd = daily(mb)
+                r = {"name": spec.get("name", "reference"), "strategy": spec, "dev": {k: (round(o["metrics"][k], 4) if isinstance(o["metrics"].get(k), float) else o["metrics"].get(k)) for k in DEV_KEYS},
+                     "by_year": by_year(mb, bar), "daily": {str(int(k)): float(v) for k, v in dd.items()}}
+                if self.tcfg["dev"].get("also"):
+                    r["also"] = self.dev_also(s)
+                with open(p + ".tmp", "w") as f:
+                    json.dump(r, f, default=float)
+                os.replace(p + ".tmp", p)
+                self.log(f"reference {bar}: {r['name']}: dev net {r['dev']['net']:.1f}%/yr Sharpe {r['dev']['sharpe']:.2f} t {r['dev'].get('tstat') or 0:.2f}")
+            finally:
+                self.use(was)
+        r["daily"] = pd.Series({int(k): v for k, v in r["daily"].items()}).sort_index()
+        self.refs[bar] = r
+        return r
+
+    def vs_reference(self, bar: str, dd: pd.Series) -> dict | None:
+        """A strategy's development daily returns against the reference's on the same days: net difference (%/yr), the
+        paired t of the daily differences, and the correlation."""
+        ref = self.reference(bar)
+        if ref is None:
+            return None
+        j = pd.concat([dd.rename("s"), ref["daily"].rename("r")], axis=1, join="inner").dropna()
+        if len(j) < 30:
+            return None
+        d = j["s"] - j["r"]; sd = float(d.std(ddof=1))
+        return {"d_net": round(float(d.mean() * 365 * 100), 1), "t": round(float(d.mean() / sd * np.sqrt(len(d))), 2) if sd > 0 else 0.0,
+                "corr": round(float(j["s"].corr(j["r"])), 2), "days": int(len(d))}
 
     def horizon_profile(self, s: dict) -> dict | None:
         """The development score's rank IC by horizon (cross-sectional books only), with the period the book held."""
