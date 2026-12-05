@@ -232,7 +232,7 @@ class Paper:
             if not len(l):
                 s["books"][name] = {"bars": 0}; L.append(f"| {name} | 0 | | | | | | | |"); continue
             bpy = 365 * 86400 * 10**9 / b.get("B", self.B)
-            eq = l["net"].cumsum(); dd = float((eq.cummax() - eq).max())
+            eq = l["net"].cumsum().to_numpy(); dd = float((np.maximum.accumulate(np.r_[0.0, eq])[1:] - eq).max())   # peak includes the start
             cost = float((l.get("fees", 0) + l.get("slippage", 0)).sum()) if "fees" in l else float("nan")
             sh = float(l["net"].mean() / l["net"].std() * np.sqrt(bpy)) if len(l) > 1 and l["net"].std() > 0 else None
             x = {"bars": len(l), "net_pct": round(100 * float(l["net"].sum()), 2), "gross_pct": round(100 * float(l["gross"].sum()), 2),

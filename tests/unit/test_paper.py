@@ -127,3 +127,12 @@ def test_an_enrolled_strategy_is_paper_traded_from_its_enrollment(paper, tmp_pat
     assert any("c#9" in n and "frozen bundle" in n and "ridge" in n for n in r["skipped"])
     r2 = paper.step(NS("2026-04-20 17:05"), sync=False)                          # nothing due between 4h closes
     assert r2["decided"] == 0
+
+
+def test_max_drawdown_counts_from_the_starting_equity(paper):
+    paper.step(NS("2026-04-20 00:05"), sync=False); paper.step(NS("2026-04-20 16:10"), sync=False)
+    s = json.load(open(os.path.join(paper.dir, "summary.json")))["books"]["top"]
+    led = pd.read_csv(os.path.join(paper.dir, "ledger", "top.csv"))
+    eq = np.r_[0.0, led["net"].cumsum().to_numpy()]
+    assert abs(s["maxdd_pct"] - round(100 * float((np.maximum.accumulate(eq) - eq).max()), 2)) < 1e-9
+    assert s["maxdd_pct"] >= -min(0.0, s["net_pct"]) - 1e-9
