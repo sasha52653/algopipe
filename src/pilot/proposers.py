@@ -45,11 +45,18 @@ def _book(s: dict) -> str:
 
 
 def horizon_text(h) -> str:
-    """One line: the score's rank IC with the return h bars ahead (t-statistic in brackets) and the period held."""
+    """One line: what a top/bottom-fifth book of the score would net per year at each holding horizon, the best one,
+    and the period the strategy held."""
     if not isinstance(h, dict) or not h.get("ic"):
         return ""
-    ic = " ".join(f"{k}:{v[0]:+.3f}" + (f"({v[1]:+.1f})" if v[1] is not None else "") for k, v in h["ic"].items())
-    return f"\n   horizon profile (score's rank IC with the return h bars ahead, t in brackets): {ic}; held {h['hold']} bars"
+    v = h["ic"]
+    if any(len(x) < 5 for x in v.values()):                                # (older rows: rank IC only)
+        return ""
+    cells = " ".join(f"{k}:{x[4]:+.0f}%" for k, x in v.items())
+    best = h.get("best")
+    at = v.get(str(best), v.get(best)) if best is not None else None
+    return (f"\n   horizon profile (a top/bottom-fifth book of this score held h bars, net %/yr after costs of {h.get('cost_bps')} bps a side, development): "
+            f"{cells}; best {best} bars" + (f" (IC {at[0]:+.3f}, churn {at[5]:.0%})" if at else "") + f"; this strategy held {h['hold']} bars")
 
 
 def history_table(rows: list[dict], limit: int = 60) -> str:

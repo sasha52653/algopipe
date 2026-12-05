@@ -125,34 +125,47 @@ def check_bt(cfg: dict) -> str:
 IC_HORIZONS = (1, 3, 6, 12, 18, 36, 72)
 
 
-def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, horizons=IC_HORIZONS) -> dict:
-    """How well a score ranks future returns: for each horizon h, the mean over bars of the cross-sectional rank
-    correlation between the score at close t and the log return from t to t + h (universe members with both values,
-    at least 5 per bar), with a t-statistic from every h-th bar (non-overlapping returns). rows: bars that count."""
+def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, horizons=IC_HORIZONS, cost: float = 0.0,
+               bars_per_year: float = 2190.0, q: float = 0.2) -> dict:
+    """What the score earns per unit of time at each holding horizon h, after costs: a book long the top and short the
+    bottom fifth of the universe by score (gross 1), each sub-book held h bars and staggered. For each h:
+    [rank IC with the h-bar return, t of the spread (non-overlapping bars), gross %/yr, cost %/yr, net %/yr, churn]
+    where gross = mean (top - bottom) h-bar log return / 2 / h per bar, churn = share of the top and bottom names
+    replaced after h bars, cost = 2 x churn / h x cost per side per bar. A persistent signal ranks longer-horizon returns
+    better (they are bigger), so the IC rises with h; net per year is what to compare across horizons. rows: bars that
+    count; cost: fee + slippage per side, as a fraction of traded notional."""
+    import warnings
     X = np.where(uni & np.isfinite(x), x, np.nan)
-    rx = pd.DataFrame(X).rank(axis=1).to_numpy()
+    rk = pd.DataFrame(X).rank(axis=1, pct=True).to_numpy()
+    top, bot = rk >= 1 - q, rk <= q
+    n_ok = np.isfinite(rk).sum(1)
     lc = np.log(np.where(close > 0, close, np.nan))
     out = {}
-    for h in horizons:
-        if h >= len(lc):
-            continue
-        f = np.full_like(lc, np.nan); f[:-h] = lc[h:] - lc[:-h]
-        ok = np.isfinite(rx) & np.isfinite(f)
-        a = np.where(ok, rx, np.nan); b = np.where(ok, pd.DataFrame(np.where(ok, f, np.nan)).rank(axis=1).to_numpy(), np.nan)
-        a = np.where(ok, pd.DataFrame(a).rank(axis=1).to_numpy(), np.nan)          # ranks among the pairs only
-        n = ok.sum(1)
-        import warnings
-        with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
+    with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        for h in horizons:
+            if h >= len(lc) - 1:
+                continue
+            f = np.full_like(lc, np.nan); f[:-h] = lc[h:] - lc[:-h]
+            ok = np.isfinite(rk) & np.isfinite(f)
+            spread = np.nanmean(np.where(top & ok, f, np.nan), 1) - np.nanmean(np.where(bot & ok, f, np.nan), 1)
+            a = pd.DataFrame(np.where(ok, rk, np.nan)).rank(axis=1).to_numpy(); b = pd.DataFrame(np.where(ok, f, np.nan)).rank(axis=1).to_numpy()
             am = a - np.nanmean(a, 1, keepdims=True); bm = b - np.nanmean(b, 1, keepdims=True)
             ic = np.nansum(am * bm, 1) / np.sqrt(np.nansum(am ** 2, 1) * np.nansum(bm ** 2, 1))
-        ic = np.where((n >= 5) & rows, ic, np.nan)
-        idx = np.flatnonzero(np.isfinite(ic))
-        if len(idx) < 20:
-            continue
-        sub = ic[idx[::h]]
-        t = float(sub.mean() / sub.std(ddof=1) * np.sqrt(len(sub))) if len(sub) > 2 and sub.std(ddof=1) > 0 else None
-        out[h] = [round(float(np.nanmean(ic)), 4), round(t, 2) if t is not None else None]
+            good = rows & (n_ok >= 10) & np.isfinite(spread)
+            idx = np.flatnonzero(good)
+            if len(idx) < 20:
+                continue
+            nxt = np.minimum(np.arange(len(lc)) + h, len(lc) - 1)               # names replaced after h bars
+            keep = lambda m: np.sum(m & m[nxt], 1) / np.maximum(m.sum(1), 1)
+            cr = 1 - (keep(top) + keep(bot)) / 2; ci = idx[idx + h < len(lc)]
+            churn = float(np.nanmean(cr[ci])) if len(ci) else 1.0
+            sub = spread[idx[::h]]
+            t = float(sub.mean() / sub.std(ddof=1) * np.sqrt(len(sub))) if len(sub) > 2 and sub.std(ddof=1) > 0 else None
+            gross = float(np.nanmean(spread[idx])) / 2 / h * bars_per_year
+            cst = 2 * churn / h * cost * bars_per_year
+            out[h] = [round(float(np.nanmean(ic[idx])), 4), round(t, 2) if t is not None else None,
+                      round(100 * gross, 1), round(100 * cst, 1), round(100 * (gross - cst), 1), round(churn, 2)]
     return out
 
 
@@ -645,7 +658,11 @@ class Pilot:
             return None
         mv = cx.panel; w = dev_window(self.tcfg, s["signal"]["type"] == "model")
         rows = (mv.times >= to_ns(w["from"])) & (mv.times < to_ns(w["to"]))
-        return {"hold": int(s["portfolio"].get("hold_bars", 1)), "ic": ic_profile(np.asarray(x, float), mv["close"], cx.universe, rows)}
+        fee, slip = EX.cost_rates(self.ex, list(mv.instruments))
+        cost = float(np.median(fee + slip)) if len(fee) else 0.0
+        prof = ic_profile(np.asarray(x, float), mv["close"], cx.universe, rows, cost=cost, bars_per_year=365 * 86400 * 10**9 / BAR_NS[mv.bar])
+        best = max(prof, key=lambda h: prof[h][4]) if prof else None
+        return {"hold": int(s["portfolio"].get("hold_bars", 1)), "ic": prof, "best": best, "cost_bps": round(cost * 1e4, 1)}
 
     def _signal_kw(self, s: dict, key: str) -> dict:
         """A model strategy's walk-forward signal on another data spec (trained on the development data only)."""

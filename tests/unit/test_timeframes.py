@@ -199,6 +199,6 @@ def test_rows_carry_a_horizon_profile_and_the_map_shows_horizons(cfg):
     pl = LP.Pilot(c, PR.ScriptedProposer([A]), log=lambda m: None); pl.run()
     r = pl.rows[0]
     assert r["horizon"]["hold"] == A["portfolio"]["hold_bars"] and set(r["horizon"]["ic"]) <= set(LP.IC_HORIZONS) and r["horizon"]["ic"]
-    assert "horizon profile (score's rank IC" in PRP.history_table(pl.rows)
+    assert "horizon profile (a top/bottom-fifth book" in PRP.history_table(pl.rows) and r["horizon"]["best"] in r["horizon"]["ic"]
     t = SM.text(pl.rows, pl.bars, {"4h": ("cross-sectional", "learned model")}, {"4h": 0})
     assert "holding horizon" in t and "Under-tried directions" in t and "4h learned model 7-24 bars (0)" in t

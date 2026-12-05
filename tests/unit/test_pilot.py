@@ -250,3 +250,19 @@ def test_shipped_configs_load():
                 assert LP.ml_refit(c)["from"] == c["ml"]["refit"]["from"]
                 assert LP.scheme_ml(c)["split"]["dev"]["from"] == c["ml"]["refit"]["from"]
                 assert "Model signal" in CT.reference(c["ml"])
+
+
+def test_horizon_profile_picks_the_horizon_a_signal_pays_at_after_costs():
+    """A score that predicts the 6-bar return ranks the 72-bar return too, but a book of it nets most per year at 6."""
+    import numpy as np
+    from pilot.loop import ic_profile
+    from pilot.proposers import horizon_text
+    rng = np.random.default_rng(0); T, N = 3000, 40
+    c = np.exp(np.cumsum(rng.normal(0, 0.01, (T, N)), 0))
+    f6 = np.full_like(c, np.nan); f6[:-6] = np.log(c[6:]) - np.log(c[:-6])
+    p = ic_profile(f6 + rng.normal(0, 0.05, (T, N)), c, np.ones((T, N), bool), np.ones(T, bool), cost=0.001)
+    best = max(p, key=lambda h: p[h][4])
+    assert best == 6 and p[1][3] > p[6][3] > p[72][3]                       # faster trading costs more
+    line = horizon_text({"hold": 72, "ic": {str(k): v for k, v in p.items()}, "best": best, "cost_bps": 10.0})
+    assert "best 6 bars" in line and "held 72 bars" in line
+    assert horizon_text({"hold": 3, "ic": {"1": [0.01, 1.0]}}) == ""        # older rows: rank IC only

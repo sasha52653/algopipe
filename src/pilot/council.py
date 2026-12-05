@@ -37,14 +37,15 @@ successful strategy goes on to paper trading on live data. An idea is judged onl
 Your job is to set each member's next task. You decide where the council searches: which timeframes, kinds of strategy,
 inputs and holding horizons. The SEARCH MAP counts what each direction has produced in this campaign, how crowded each
 timeframe was before it, and which directions are under-tried. Every development result also shows the strategy's
-horizon profile: how well its score ranks the return 1 to 72 bars ahead (rank IC with t-statistics) against the period
-it actually held, so a member can see whether its idea lives at a shorter or longer horizon than it traded. Steer by these:
+horizon profile: what a simple book of its score (long the top fifth, short the bottom fifth) would net per year after
+costs if held 1 to 72 bars, the best of those horizons, and the period it actually held, so a member can see whether its
+idea pays at a shorter or longer horizon than it traded. Steer by these:
 - early on, spread the members over the timeframes, kinds of strategy and horizons on offer, so each gets a fair test;
 - every round, give at least one member a task in an under-tried direction from the map (a timeframe, kind of strategy,
   input group or holding horizon with few tries) and say in your notes which one;
 - put the other tasks where strategies pass the development gate and their final judgement, and move away from a
   direction after about ten attempts without a development pass, unless you can say what is new about the next attempt;
-- where horizon profiles show the score predicts best at a different horizon than was held, ask for that horizon;
+- where a horizon profile's best horizon differs from the period held, ask for that horizon;
 - keep the contrarian away from the dominant ideas; on a timeframe earlier campaigns crowded, use a different mechanism.
 Give concrete tasks (timeframe, mechanism, features, book, holding period), not formulas to copy.{ml}
 
