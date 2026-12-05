@@ -19,6 +19,38 @@ def hl_id(coin: str) -> str:
     return f"hl:hip3:{coin}" if ":" in coin else f"hl:perp:{coin}"
 
 
+def import_hl_ctx_archive(store: Store, archive_dir: str, log=print, minute: int = 10, days: tuple | None = None) -> dict:
+    """Hyperliquid S3 asset contexts (s3://hyperliquid-archive/asset_ctxs/<YYYYMMDD>.csv.lz4: 1-minute snapshots of every
+    perp) into the asset_ctx table under source hyperliquid_s3: per coin and hour, the first snapshot at or after
+    `minute` past the hour, the same hour's snapshot the live collector takes. days: (first, last) 'YYYYMMDD', inclusive."""
+    import io, lz4.frame
+    files = sorted(glob.glob(f"{archive_dir}/*.csv.lz4"))
+    if days:
+        files = [f for f in files if days[0] <= os.path.basename(f)[:8] <= days[1]]
+    tot = {"files": 0, "added": 0, "conflicts": 0}; month, parts = None, []
+
+    def flush():
+        if parts:
+            r = store.write("hyperliquid_s3", "asset_ctx", None, pd.concat(parts, ignore_index=True))
+            tot["added"] += r["added"]; tot["conflicts"] += r["conflicts"]; log(f"hl asset contexts {month}: {r}")
+        parts.clear()
+    for f in files:
+        m = os.path.basename(f)[:6]
+        if m != month:
+            flush(); month = m
+        d = pd.read_csv(io.BytesIO(lz4.frame.decompress(open(f, "rb").read())))
+        t = iso_ns(d["time"]); hour = t // 3600_000_000_000 * 3600_000_000_000
+        d = d.assign(time=t, _h=hour)[t - hour >= minute * 60_000_000_000]
+        d = d.sort_values("time", kind="stable").drop_duplicates(["_h", "coin"], keep="first")
+        parts.append(pd.DataFrame({"time": d["time"].to_numpy(np.int64), "instrument": [hl_id(c) for c in d["coin"]],
+                                   "mark": d["mark_px"], "oracle": d["oracle_px"], "mid": d["mid_px"], "premium": d["premium"],
+                                   "funding": d["funding"], "open_interest": d["open_interest"], "day_volume_usd": d["day_ntl_vlm"],
+                                   "impact_bid": d["impact_bid_px"], "impact_ask": d["impact_ask_px"]}))
+        tot["files"] += 1
+    flush()
+    return tot
+
+
 def import_hl(store: Store, data_dir: str, log=print) -> dict:
     tot = {"bars": 0, "funding": 0}
     for bar in ("4h", "1h"):

@@ -111,6 +111,11 @@ class Paper:
     def _step(self, now: int, sync: bool) -> dict:
         t_run = time.time(); notes = []
         books_all, skipped = self.books()
+        if sync and any("asset_ctx" in ((b.get("data") or self.cfg["data"]).get("tables") or []) for b in books_all):
+            try:                                                          # hourly, whether or not a bar is due
+                SY.asset_ctx_hourly(self.store, now, log=self.log)
+            except Exception as e:                                        # noqa: BLE001 - a missed hour reads the previous one
+                notes.append(f"asset context snapshot failed: {type(e).__name__}: {str(e)[:200]}")
         bar_of = lambda b: (b.get("data") or self.cfg["data"])["bar"]
         due = []                                                           # books with a closed bar not decided yet
         dec = self.decisions(); logged = {(d["book"], d["t"]) for d in dec}

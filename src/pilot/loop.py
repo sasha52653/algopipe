@@ -19,7 +19,7 @@ The backtester (src/bt) is frozen for the search: a config's bt_fingerprint must
 campaign starts and before every proposal.
 """
 from __future__ import annotations
-import copy, gc, json, os, time
+import copy, gc, json, os, re, time
 import numpy as np, pandas as pd
 from bt.data.store import Store
 from bt import api, registry as R, strategy as ST, execution as EX
@@ -125,6 +125,14 @@ def check_bt(cfg: dict) -> str:
 
 
 IC_HORIZONS = (1, 3, 6, 12, 18, 36, 72)
+
+
+CTX_RE = re.compile(r"\b(oi_chg|oi_turn|spread|spread_chg|prem)\b|portable64_ctx")
+
+
+def uses_ctx(s: dict) -> bool:
+    """Whether a strategy reads Hyperliquid asset-context inputs (open interest, premium, impact spread)."""
+    return bool(CTX_RE.search(json.dumps({k: s.get(k) for k in ("signal", "portfolio", "risk")})))
 
 
 def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, horizons=IC_HORIZONS, cost: float = 0.0,
@@ -456,6 +464,8 @@ class Pilot:
         cid = R.config_id(s, self.ex)
         if cid in self.configs:
             return f"this is identical to strategy #{self.configs[cid]}; propose a different one"
+        if cid == self.reference_cid(s["bar"]):
+            return "this is identical to the reference strategy (only the name differs); change at least one setting"
         err = self.tradable(s)
         if err:
             return err
@@ -636,8 +646,19 @@ class Pilot:
             row["same_idea"] = sorted(self.label(k) for k in same)
             row["_also"] = sorted({self.family_of(k) for k in same if self.family_of(k)})
             seen = sorted((k for k in same if self.judged(k)), key=lambda k: -same[k])
+            try:
+                vr = self.vs_reference(s["bar"], dd)
+                if vr:
+                    row["vs_ref"] = vr
+            except Exception as e:                                        # noqa: BLE001 - a comparison, never a reason to fail
+                row["vs_ref"] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
+            imp_t = self.cfg.get("improvement_t")                         # a change that beats the reference beyond noise is judged
+            better = imp_t is not None and (row.get("vs_ref") or {}).get("t", -1e9) >= float(imp_t)
             if not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
+            elif better and (fam in self.validated or R.family_ids(s) & self.judged_fams.get(s["bar"], set()) or seen):
+                row["stage"] = (f"passed the development gate (an idea already validated, but better than the reference beyond noise: "
+                                f"paired t {row['vs_ref']['t']:+.2f})"); row["eligible"] = True
             elif fam in self.validated:
                 row["stage"] = "development only (an earlier strategy of this family was already validated)"
             elif R.family_ids(s) & self.judged_fams.get(s["bar"], set()):
@@ -647,12 +668,6 @@ class Pilot:
                                 f"it was already validated)")
             else:
                 row["stage"] = "passed the development gate"; row["eligible"] = True
-            try:
-                vr = self.vs_reference(s["bar"], dd)
-                if vr:
-                    row["vs_ref"] = vr
-            except Exception as e:                                        # noqa: BLE001 - a comparison, never a reason to fail
-                row["vs_ref"] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
             if row["eligible"] and self.tcfg["dev"].get("also"):          # the same strategy on the other development data
                 try:
                     row["also"] = self.dev_also(s)
@@ -674,6 +689,9 @@ class Pilot:
         dates, each with its own gate): {name: {net, sharpe, tstat, ok}}. Unrecorded backtests on development data; a model
         strategy's walk-forward predictions there come from the same training data and refits."""
         out = {}; model = s["signal"]["type"] == "model"
+        if uses_ctx(s):
+            return {a["name"]: {"ok": True, "skipped": "uses Hyperliquid-only inputs (open interest, premium, spread), which other exchanges' data lack"}
+                    for a in self.tcfg["dev"]["also"]}
         for a in self.tcfg["dev"]["also"]:
             sig = None
             if model:
@@ -722,6 +740,24 @@ class Pilot:
         r["daily"] = pd.Series({int(k): v for k, v in r["daily"].items()}).sort_index()
         self.refs[bar] = r
         return r
+
+    def reference_cid(self, bar: str) -> str | None:
+        """Config id of the timeframe's reference strategy (filled like a proposal), so an exact copy is refused."""
+        if not hasattr(self, "_ref_cids"):
+            self._ref_cids = {}
+        if bar not in self._ref_cids:
+            spec = (self.cfg.get("reference") or {}).get(bar); cid = None
+            if spec:
+                was = self.bar; self.use(bar)
+                try:
+                    s = ST.load(copy.deepcopy(spec))
+                    if s["signal"]["type"] == "model":
+                        s = self.ml_fill(s)
+                    cid = R.config_id(s, self.ex)
+                finally:
+                    self.use(was)
+            self._ref_cids[bar] = cid
+        return self._ref_cids[bar]
 
     def vs_reference(self, bar: str, dd: pd.Series) -> dict | None:
         """A strategy's development daily returns against the reference's on the same days: net difference (%/yr), the

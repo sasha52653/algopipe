@@ -25,6 +25,10 @@ DAY_NS = 86400 * 10**9
 
 SOURCE_OF = {"hyperliquid": ("hyperliquid_api",), "binance": ("binance_repair", "binance_archive", "binance_api", "binance_from_1m")}     # first wins
 VENUE_CODE = {"hyperliquid": "hl", "binance": "binance"}
+CTX_SOURCES = ("hyperliquid_api", "hyperliquid_s3")           # asset contexts: live hourly snapshots, then the S3 archive (first wins)
+CTX_LAG_NS = 30 * 60 * 10**9                                  # a bar at T reads the newest snapshot taken at or before T - 30 min ...
+CTX_MAX_AGE_NS = 3 * 3600 * 10**9                             # ... and no older than 3 hours before that (else missing)
+CTX_FIELDS = ("oi", "oi_usd", "premium", "funding", "spread_bps", "day_volume_usd", "mark")
 PRICE = ("open", "high", "low", "close")
 FLOW = ("volume", "quote_volume", "taker_buy_volume", "trades")
 
@@ -143,6 +147,33 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
             for k in np.flatnonzero(np.diff(times[bs]) > DAY_NS):
                 first = int(np.searchsorted(times, times[bs[k]] + DAY_NS, side="right"))
                 out[first:bs[k + 1], j] = np.nan
+    return out
+
+
+def _asset_ctx(df: pd.DataFrame, times: np.ndarray, insts: list) -> dict:
+    """Hyperliquid asset contexts on the bar grid: at bar time T, the newest snapshot with time <= T - CTX_LAG_NS and
+    newer than T - CTX_LAG_NS - CTX_MAX_AGE_NS (live snapshots are taken shortly after the hour, the archive's are picked
+    at minute 10, so both read the same hour's snapshot). Fields "ctx.<name>": oi (open interest in coins), oi_usd,
+    premium, funding (the current hourly rate), spread_bps ((impact ask - impact bid) / mid x 1e4), day_volume_usd, mark."""
+    out = {f"ctx.{k}": np.full((len(times), len(insts)), np.nan) for k in CTX_FIELDS}
+    if not len(df):
+        return out
+    df = df[df["instrument"].isin(insts)].sort_values(["instrument", "time"], kind="stable")
+    col = {c: j for j, c in enumerate(insts)}
+    mid = df["mid"].where(df["mid"] > 0)
+    vals = {"oi": df["open_interest"], "oi_usd": df["open_interest"] * df["mark"], "premium": df["premium"], "funding": df["funding"],
+            "spread_bps": (df["impact_ask"] - df["impact_bid"]) / mid * 1e4, "day_volume_usd": df["day_volume_usd"], "mark": df["mark"]}
+    vals = {k: v.to_numpy(np.float64) for k, v in vals.items()}
+    t_all = df["time"].to_numpy(np.int64); ins = df["instrument"].astype(str).to_numpy()
+    cut = times - CTX_LAG_NS
+    starts = np.flatnonzero(np.r_[True, ins[1:] != ins[:-1]]); ends = np.r_[starts[1:], len(ins)]
+    for a, z in zip(starts, ends):
+        j = col[ins[a]]; ts = t_all[a:z]
+        pos = np.searchsorted(ts, cut, side="right") - 1
+        ok = (pos >= 0) & (ts[np.maximum(pos, 0)] > cut - CTX_MAX_AGE_NS)
+        for k in CTX_FIELDS:
+            v = vals[k][a:z]
+            out[f"ctx.{k}"][ok, j] = v[pos[ok]]
     return out
 
 
@@ -297,6 +328,8 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     instruments: raw, unfilled bar fields (close, volume, quote_volume, taker_buy_volume, trades) and "A.funding".
     With "trade": true the partner instruments are also added as columns of their own (filled like main bars, no
     funding) so a pair strategy can hold them; meta["main"] marks the main columns, meta["joins"][A] the mapping."""
+    if "asset_ctx" in spec.get("tables", []) and spec["venue"] != "hyperliquid":
+        raise ValueError("the asset_ctx table (open interest, premium, impact spread) exists for Hyperliquid only")
     man = snap.load(store, spec["snapshot"])
     bar = spec["bar"]; bar_ns = BAR_NS[bar]; sources = spec.get("sources") or list(SOURCE_OF[spec["venue"]])
     kind = spec.get("kind", "perp"); table = TABLE_OF_KIND[kind]
@@ -332,6 +365,9 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
         if not len(fd):
             fd = pd.DataFrame({"time": np.array([], "int64"), "instrument": [], "rate": []})
         fields["funding"] = _funding(fd[fd["instrument"].isin(insts)], times, insts, bar_ns, rnd)
+    if "asset_ctx" in spec.get("tables", []):
+        cd, _ = _read(store, man, list(CTX_SOURCES), "asset_ctx", None, _months(t0 - CTX_LAG_NS - CTX_MAX_AGE_NS, t1), verify, instruments=insts)
+        fields.update(_asset_ctx(cd, times, insts))
     first, start = _first_times(store, man, sources, table, bar, insts, verify)
     meta = {"main": np.ones(len(insts), bool), "first_time": first, "data_start": start, "joins": {}, "flow": spec.get("flow_from", "own")}
     extra_cols = {}

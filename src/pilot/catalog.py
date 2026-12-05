@@ -27,6 +27,11 @@ DESCRIBE = {
     "size_z": "log(volume per trade) minus its 7-day mean",
     "funding_ann": "funding rate over the last `bars` bars, annualized (positive = longs pay shorts)",
     "dollar_volume": "volume x close of the bar",
+    "oi_chg": "change in log open interest (in coins) over `bars` bars (Hyperliquid data with the asset_ctx table only)",
+    "oi_turn": "log(open interest in dollars / 24h dollar volume) (Hyperliquid, asset_ctx)",
+    "spread": "log mean impact spread in bps over `bars` bars, the cost of trading a standard size (Hyperliquid, asset_ctx)",
+    "spread_chg": "spread(bars) minus the log mean spread over `long` bars (> 0: liquidity drying up) (Hyperliquid, asset_ctx)",
+    "prem": "mean premium of the perp over its oracle price over `bars` bars (Hyperliquid, asset_ctx)",
     "lret": "log return of the bar",
 }
 HIDDEN = {"factor_ret", "alt_ret"}                  # per-bar series used by the metrics; not useful as signals
@@ -59,7 +64,9 @@ ML_LIMITS = {"max_columns": 80, "label_bars": (3, 42), "demean_buckets": (3, 10)
              "ridge": {"alpha": (1e-6, 1e6)}}
 FEATURE_SETS = {"portable64": "64 raw inputs: momentum and BTC-residual return at 4h..30d lookbacks, volume, range, close location, "
                                "beta, liquidity and volatility, each also as a cross-sectional rank; market and alt-index returns, "
-                               "volume and dispersion; taker-buy imbalance, trade-count and trade-size flow (from Binance bars)"}
+                               "volume and dispersion; taker-buy imbalance, trade-count and trade-size flow (from Binance bars)",
+                "portable64_ctx": "76 inputs: portable64 plus Hyperliquid open interest change over 1, 3 and 7 days, open interest "
+                                  "per unit of volume, impact spread and its change, each also as a rank (Hyperliquid data only)"}
 LABELS_SHOWN = {"fwd_ret": "the forward log return over `bars` bars (vol_scaled: divided by sigma x sqrt(bars))",
                 "resid2_fwd": "the forward log return over `bars` bars minus its beta to BTC and to the alt index (market-neutral), vol-scaled"}
 

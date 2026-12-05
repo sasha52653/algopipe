@@ -239,3 +239,11 @@ def test_an_also_window_may_not_overlap_a_judging_window(cfg):
         LP.check_periods(c); assert False
     except ValueError as e:
         assert "overlaps" in str(e)
+
+
+def test_an_exact_copy_of_the_reference_is_refused(cfg):
+    c = copy.deepcopy(cfg); c["budget"] = {"proposals": 1, "usd": 1.0}
+    ref = strat("vsurge()", name="ref"); c["reference"] = {"4h": ref}
+    pl = LP.Pilot(c, PR.ScriptedProposer([dict(copy.deepcopy(ref), name="a renamed copy")]), log=lambda m: None)
+    assert "identical to the reference strategy" in pl.check(dict(copy.deepcopy(ref), name="a renamed copy"))
+    assert pl.check(strat("-vsurge()", name="different")) is None

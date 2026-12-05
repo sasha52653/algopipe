@@ -50,7 +50,8 @@
      "bars",
      "funding",
      "spot",
-     "premium"
+     "premium",
+     "asset_ctx"
     ]
    },
    "uniqueItems": true

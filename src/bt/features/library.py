@@ -188,6 +188,50 @@ def funding_ann(cx: Context, bars: int) -> np.ndarray:
     return cx.get("funding_sum", bars=bars) * (365 * cx.bpd / bars)
 
 
+def _ctx(cx: Context, name: str) -> pd.DataFrame:
+    """A Hyperliquid asset-context field. On another exchange's panel (e.g. Binance rows a pooled model trains on) the
+    inputs do not exist: missing values throughout. A Hyperliquid panel built without the table is a setup error."""
+    if f"ctx.{name}" not in cx.panel.fields:
+        if not any(str(i).startswith("hl:") for i in cx.panel.instruments):
+            return _F(cx, np.full(cx.panel.shape, np.nan))
+        raise ValueError("open interest, premium and spread features need the asset_ctx table: Hyperliquid data with "
+                         "\"asset_ctx\" in its tables")
+    return _F(cx, cx.panel[f"ctx.{name}"])
+
+
+@feature("oi_chg")
+def oi_chg(cx: Context, bars: int) -> np.ndarray:
+    """Change in log open interest (in coins, so price moves do not count) over `bars` bars."""
+    return np.log(_ctx(cx, "oi").where(_ctx(cx, "oi") > 0)).diff(bars).to_numpy()
+
+
+@feature("oi_turn")
+def oi_turn(cx: Context) -> np.ndarray:
+    """log(open interest in dollars / 24h traded dollar volume): how much positioning there is per unit of trading."""
+    v = _ctx(cx, "day_volume_usd")
+    return np.log((_ctx(cx, "oi_usd") / v.where(v > 0)).where(lambda x: x > 0)).to_numpy()
+
+
+@feature("spread")
+def spread(cx: Context, bars: int = 6) -> np.ndarray:
+    """log of the mean impact spread (bps) over `bars` bars: the cost of trading a standard size, a liquidity measure."""
+    s = _ctx(cx, "spread_bps").where(lambda x: x > 0)
+    return np.log(s.rolling(bars, min_periods=max(1, bars // 2)).mean()).to_numpy()
+
+
+@feature("spread_chg")
+def spread_chg(cx: Context, bars: int = 6, long: int = 42) -> np.ndarray:
+    """spread(bars) minus the log mean spread over `long` bars: liquidity drying up (> 0) or improving."""
+    s = _ctx(cx, "spread_bps").where(lambda x: x > 0)
+    return cx.get("spread", bars=bars) - np.log(s.rolling(long, min_periods=max(1, long // 2)).mean()).to_numpy()
+
+
+@feature("prem")
+def prem(cx: Context, bars: int = 6) -> np.ndarray:
+    """Mean premium of the perp over its oracle (spot index) price over `bars` bars."""
+    return _ctx(cx, "premium").rolling(bars, min_periods=max(1, bars // 2)).mean().to_numpy()
+
+
 @feature("listing_age_days")
 def listing_age_days(cx: Context) -> np.ndarray:
     """Days since the instrument's first bar in the snapshot; NaN where it was present from the data's first bar."""
@@ -233,7 +277,16 @@ def portable64(flow: str = "auto") -> list[tuple[str, str, dict]]:
     return own + xr_own + _CTX + fl + xr_fl
 
 
-SETS = {"portable64": portable64}
+_CTXF = [("oi_chg_1d", "oi_chg", {"bars": 6}), ("oi_chg_3d", "oi_chg", {"bars": 18}), ("oi_chg_7d", "oi_chg", {"bars": 42}),
+         ("oi_turn", "oi_turn", {}), ("spread_1d", "spread", {"bars": 6}), ("spread_chg", "spread_chg", {"bars": 6, "long": 42})]
+
+
+def portable64_ctx(flow: str = "auto") -> list[tuple[str, str, dict]]:
+    """portable64 plus Hyperliquid open interest and impact spread (needs the asset_ctx table), each also as a rank."""
+    return portable64(flow) + [(n, f, dict(p)) for n, f, p in _CTXF] + [("xr_" + n, "xr", {"name": f, **p}) for n, f, p in _CTXF]
+
+
+SETS = {"portable64": portable64, "portable64_ctx": portable64_ctx}
 
 
 def matrix(cx: Context, columns: list[tuple[str, str, dict]]) -> dict[str, np.ndarray]:

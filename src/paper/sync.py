@@ -73,6 +73,21 @@ def binance(store: Store, bar: str, since: str, spot: list[str], now_ns: int, lo
     return out
 
 
+def asset_ctx_hourly(store: Store, now_ns: int, minute: int = 10, log=print) -> int:
+    """One snapshot of every Hyperliquid perp's asset context per hour, taken once `minute` minutes have passed (the
+    same hour's snapshot the S3 archive import keeps), so open interest and spread inputs read alike live and in
+    research. Returns the rows added (0 when this hour's snapshot is already stored or it is too early)."""
+    H = 3600 * 10**9; hour = now_ns // H * H
+    if now_ns - hour < minute * 60 * 10**9:
+        return 0
+    last = store.last_times(HL.SOURCE, "asset_ctx", None, lookback=1)
+    if last and max(last.values()) >= hour + minute * 60 * 10**9:
+        return 0
+    r = HL.sync(store, ["asset_ctx"], None, now_ns, kinds=("perp",), log=lambda m: None)
+    n = int((r.get("asset_ctx") or {}).get("added", 0)); log(f"  hyperliquid asset contexts: {n} added")
+    return n
+
+
 def hyperliquid(store: Store, bar: str, since: str, now_ns: int, log=print) -> dict:
     have = store.last_times(HL.SOURCE, "funding", None, lookback=6)
     r = HL.sync(store, ["instruments", "bars"], bar, now_ns, kinds=("perp",), log=lambda m: None)
