@@ -186,6 +186,18 @@ that passes its final judgement is written to `paper_enroll` (`~/algopipe-paper/
 minutes, deciding only the books whose bar has closed) trades it from the next close: 4h, 1h, 15m and 5m books;
 learned models need a frozen bundle first, and 1m books are not paper traded yet.
 
+Self-steering for council-tf-9 (5 Dec 2026). council-tf-8's models took up portable64 but chose 36-120 bar holds
+and none passed development on Hyperliquid, while the same features at 18 bars did. Rather than telling the council a
+horizon: (1) every development result carries a horizon profile, the score's cross-sectional rank IC with the return 1,
+3, 6, 12, 18, 36 and 72 bars ahead on development (t-statistics from non-overlapping bars) next to the period the book
+held (`row["horizon"]`, shown in the history table); (2) the search map counts timeframe x kind x holding horizon
+(up to 6, 7-24, 25-72, over 72 bars) and lists the under-tried directions (fewer than 5 strategies); (3) the lead must
+send at least one member to an under-tried direction every round and name it in its notes. Also: a column added on
+top of a feature set under a name the set uses is renamed instead of refused, and a successful LightGBM strategy is
+frozen for paper trading (the last walk-forward fit of the judged window's predictions, i.e. the model trained up to
+the development end that traded the end of the judgement, stored as a model bundle; the paper step copies it into its
+store).
+
 Search changes for council-tf-8 (4 Dec 2026), after two findings. Across the 58 strategies validated in seven
 campaigns, nothing in development predicted validation (Spearman with validation Sharpe: full window +0.02, first half
 +0.10, last 12 months +0.03, last 6 months -0.07; recency gates did not help), and the council's models were mostly

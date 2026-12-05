@@ -93,8 +93,15 @@ class Paper:
                     continue
                 e = json.load(open(os.path.join(os.path.expanduser(d), f)))
                 bar = e["strategy"].get("bar")
-                if e["strategy"]["signal"]["type"] == "model":
-                    skipped.append(f"{e['name']}: a learned model needs a frozen bundle before it can be paper traded"); continue
+                sig = e["strategy"]["signal"]
+                if sig["type"] == "model" and not sig.get("model_id"):
+                    skipped.append(f"{e['name']}: a learned model needs a frozen bundle before it can be paper traded"
+                                   + (f" ({e['freeze_error']})" if e.get("freeze_error") else "")); continue
+                if sig.get("model_id") and not os.path.isdir(os.path.join(self.store.root, "models", sig["model_id"])):
+                    src = os.path.join(os.path.expanduser(e.get("model_src") or ""), "models", sig["model_id"])
+                    if not os.path.isdir(src):
+                        skipped.append(f"{e['name']}: its model {sig['model_id']} is not in {src}"); continue
+                    shutil.copytree(src, os.path.join(self.store.root, "models", sig["model_id"]))   # (checked against its id on load)
                 if bar not in self.cfg.get("bars", ["4h", "1h"]):
                     skipped.append(f"{e['name']}: {bar} books are not paper traded yet"); continue
                 out.append({"name": e["name"], "strategy": e["strategy"], "execution": e["execution"], "data": e["data"],

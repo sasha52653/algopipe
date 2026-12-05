@@ -122,6 +122,40 @@ def check_bt(cfg: dict) -> str:
     return fp
 
 
+IC_HORIZONS = (1, 3, 6, 12, 18, 36, 72)
+
+
+def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, horizons=IC_HORIZONS) -> dict:
+    """How well a score ranks future returns: for each horizon h, the mean over bars of the cross-sectional rank
+    correlation between the score at close t and the log return from t to t + h (universe members with both values,
+    at least 5 per bar), with a t-statistic from every h-th bar (non-overlapping returns). rows: bars that count."""
+    X = np.where(uni & np.isfinite(x), x, np.nan)
+    rx = pd.DataFrame(X).rank(axis=1).to_numpy()
+    lc = np.log(np.where(close > 0, close, np.nan))
+    out = {}
+    for h in horizons:
+        if h >= len(lc):
+            continue
+        f = np.full_like(lc, np.nan); f[:-h] = lc[h:] - lc[:-h]
+        ok = np.isfinite(rx) & np.isfinite(f)
+        a = np.where(ok, rx, np.nan); b = np.where(ok, pd.DataFrame(np.where(ok, f, np.nan)).rank(axis=1).to_numpy(), np.nan)
+        a = np.where(ok, pd.DataFrame(a).rank(axis=1).to_numpy(), np.nan)          # ranks among the pairs only
+        n = ok.sum(1)
+        import warnings
+        with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            am = a - np.nanmean(a, 1, keepdims=True); bm = b - np.nanmean(b, 1, keepdims=True)
+            ic = np.nansum(am * bm, 1) / np.sqrt(np.nansum(am ** 2, 1) * np.nansum(bm ** 2, 1))
+        ic = np.where((n >= 5) & rows, ic, np.nan)
+        idx = np.flatnonzero(np.isfinite(ic))
+        if len(idx) < 20:
+            continue
+        sub = ic[idx[::h]]
+        t = float(sub.mean() / sub.std(ddof=1) * np.sqrt(len(sub))) if len(sub) > 2 and sub.std(ddof=1) > 0 else None
+        out[h] = [round(float(np.nanmean(ic)), 4), round(t, 2) if t is not None else None]
+    return out
+
+
 def dev_window(cfg: dict, model: bool = False) -> dict:
     """The development window as run: model strategies start where their walk-forward predictions start."""
     d = cfg["dev"]
@@ -489,7 +523,7 @@ class Pilot:
         n_set = len(SETS[fs["set"]]()) if fs.get("set") else 0
         if n_set + len(cols) > ML_LIMITS["max_columns"]:
             return f"at most {ML_LIMITS['max_columns']} columns in all ({fs.get('set')} has {n_set})"
-        names = {c[0] for c in SETS[fs["set"]]()} if fs.get("set") else set()
+        names = set()                                                       # (an added column named like one of the set's is renamed in ml_fill)
         for c in cols:
             if not (isinstance(c, list) and len(c) == 3 and isinstance(c[0], str) and isinstance(c[2], dict)):
                 return f"column {c!r} must be [name, feature, params]"
@@ -529,7 +563,13 @@ class Pilot:
         uni = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
         from bt.features.library import SETS
         fs = ms["features"]                                                # a set is written out: the strategy names its columns
-        cols = ([list(c) for c in SETS[fs["set"]]()] if fs.get("set") else []) + [list(c) for c in (fs.get("columns") or [])]
+        base = [list(c) for c in SETS[fs["set"]]()] if fs.get("set") else []
+        taken = {c[0] for c in base}; extra = []
+        for c in [list(c) for c in (fs.get("columns") or [])]:
+            if c[0] in taken:                                              # an added column named like one of the set's
+                c[0] = next(f"{c[0]}_{k}" for k in range(2, 100) if f"{c[0]}_{k}" not in taken)
+            taken.add(c[0]); extra.append(c)
+        cols = base + extra
         # training: the development data, and any extra sources the timeframe gives (other venues' data up to the same end)
         train = [{"data": k, "universe": uni, "rows_to": self.tcfg["dev"]["to"], "labels_to": self.tcfg["dev"]["to"]}
                  for k in [self.dk] + list(ml.get("train_extra") or [])]
@@ -568,6 +608,10 @@ class Pilot:
             row.update(status="ok", strategy=s, family=fam, config=cid, dev_run=out["run_id"], dev=pick(out["metrics"]),
                        by_year=by_year(mb, s["bar"]), alarms=out["alarms"], gate=gate_ok(self.gate, out["metrics"]), eligible=False)
             self.configs[cid] = n
+            try:
+                row["horizon"] = self.horizon_profile(s)
+            except Exception as e:                                        # noqa: BLE001 - a diagnostic, never a reason to fail
+                row["horizon"] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
             dd = daily(mb); rel = self.related(dd)
             if rel:
                 k = max(rel, key=rel.get); row["nearest"] = [self.label(k), rel[k]]
@@ -590,6 +634,18 @@ class Pilot:
             self.daily.to_parquet(self.p_daily)
         self.rows.append(row)
         return row
+
+    def horizon_profile(self, s: dict) -> dict | None:
+        """The development score's rank IC by horizon (cross-sectional books only), with the period the book held."""
+        if s["portfolio"]["type"] not in ("top_bottom", "bucket_neutral"):
+            return None
+        cx = self.sess.context(self.dk, s)
+        x = self.ml_signal(s) if s["signal"]["type"] == "model" else ST.build.signal_of(s, cx, self.store)
+        if x is None:
+            return None
+        mv = cx.panel; w = dev_window(self.tcfg, s["signal"]["type"] == "model")
+        rows = (mv.times >= to_ns(w["from"])) & (mv.times < to_ns(w["to"]))
+        return {"hold": int(s["portfolio"].get("hold_bars", 1)), "ic": ic_profile(np.asarray(x, float), mv["close"], cx.universe, rows)}
 
     def _signal_kw(self, s: dict, key: str) -> dict:
         """A model strategy's walk-forward signal on another data spec (trained on the development data only)."""
@@ -680,6 +736,21 @@ class Pilot:
             self.enroll(row)
         return row
 
+    def freeze(self, s: dict) -> str:
+        """The model that traded the end of the final judgement, stored as a bundle (model_id): the last walk-forward fit
+        of the judged window's predictions (trained on data up to the development end; LightGBM boosters, one per seed)."""
+        from bt.validation import prediction_path
+        from bt import models
+        jw = self.judged_on(s)[0]
+        c = json.load(open(prediction_path(self.store, s, jw["data"], self.scheme_ml["refit"], self.datas)))
+        fit = next(b["fit"] for b in reversed(c["blocks"]) if b.get("fit"))
+        d = os.path.join(self.store.root, "models", "fits", fit)
+        files = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".txt"))
+        if s["signal"]["model_spec"].get("type", "lightgbm") != "lightgbm":
+            raise ValueError("only LightGBM models are stored as bundles")
+        return models.put(self.store, files, {"columns": s["signal"]["model_spec"]["features"]["columns"]},
+                          f"{self.campaign}: frozen at the development end (fit {fit})", trained_through=self.tcfg["dev"]["to"])
+
     def judged_on(self, s: dict) -> list[dict]:
         """The final judgement's windows for a strategy: with judge_on_strategy_venue, those on the exchange its universe
         names (the one it would trade; the other venue's data is not judged), else every one."""
@@ -698,6 +769,14 @@ class Pilot:
         tmpl = {k: v for k, v in self.datas[self.judged_on(row["strategy"])[0]["data"]].items() if k not in ("snapshot", "from", "to")}   # the venue it was judged on
         e = {"name": f"{self.campaign}#{row['n']}", "campaign": self.campaign, "n": row["n"], "config": row.get("config"),
              "enrolled_at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "strategy": row["strategy"], "execution": self.ex, "data": tmpl}
+        if row["strategy"]["signal"]["type"] == "model":
+            try:
+                mid = self.freeze(row["strategy"])
+                e["strategy"] = dict(copy.deepcopy(row["strategy"]), signal={"type": "model", "model_id": mid,
+                                                                             "post": row["strategy"]["signal"].get("post", [])})
+                e["model_spec"] = row["strategy"]["signal"]["model_spec"]; e["model_src"] = self.store.root
+            except Exception as ex:                                       # noqa: BLE001 - enrolled all the same, not traded
+                e["freeze_error"] = f"{type(ex).__name__}: {str(ex)[:300]}"
         p = os.path.join(d, f"{self.campaign}-{row['n']}.json")
         with open(p + ".tmp", "w") as f:
             json.dump(e, f, indent=1, default=float)

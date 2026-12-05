@@ -44,6 +44,14 @@ def _book(s: dict) -> str:
     return f"{s.get('bar', '?')} bars | {b} hold {pf.get('hold_bars', 1)} | universe {uni}" + (f" | risk {risk}" if risk else "")
 
 
+def horizon_text(h) -> str:
+    """One line: the score's rank IC with the return h bars ahead (t-statistic in brackets) and the period held."""
+    if not isinstance(h, dict) or not h.get("ic"):
+        return ""
+    ic = " ".join(f"{k}:{v[0]:+.3f}" + (f"({v[1]:+.1f})" if v[1] is not None else "") for k, v in h["ic"].items())
+    return f"\n   horizon profile (score's rank IC with the return h bars ahead, t in brackets): {ic}; held {h['hold']} bars"
+
+
 def history_table(rows: list[dict], limit: int = 60) -> str:
     """Earlier proposals with development results only (of validation only passed / not passed; never the holdout)."""
     if not rows:
@@ -68,6 +76,7 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
                        f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
                        f"by year {yrs}" + (f"\n   validation: {r['validation']} (only this is shown)" if r.get("validation") else "")
                        + (f"\n   closest earlier strategy: {near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
+                       + horizon_text(r.get("horizon"))
                        + (f"\n   alarms: {'; '.join(r['alarms'])}" if r.get("alarms") else "") + f"\n   {r.get('stage', '')}")
         else:
             out.append(f"{head}\n   {r.get('status')}: {str(r.get('error', ''))[:300]}" + (f"\n   signal: {sig[:200]}" if sig else ""))

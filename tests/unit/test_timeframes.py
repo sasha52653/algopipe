@@ -1,5 +1,5 @@
 """One campaign, several timeframes: each strategy picks its bar and is judged on that bar's periods."""
-import copy, json, os, sys
+import copy, json, os, shutil, sys
 import numpy as np, pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "golden"))
 import make_golden as MG
@@ -154,3 +154,51 @@ def test_a_strategy_is_judged_on_the_venue_it_names(cfg):
     assert pl.check(a1) is None and [w["name"] for w in pl.judged_on(a1)] == ["v1h"]
     bad = copy.deepcopy(a1); bad["universe"]["venue"] = "binance"
     assert "universe venue must be the exchange the strategy trades" in pl.check(bad)
+
+
+def test_a_successful_model_is_frozen_enrolled_and_paper_traded(cfg, monkeypatch, tmp_path):
+    from bt import registry as R
+    from test_pilot import ml_strat, ML
+    real = R.code_state
+    monkeypatch.setattr(R, "code_state", lambda *a, **k: dict(real(*a, **k), dev=False))
+    c = dict(cfg, ml=ML, budget={"proposals": 1, "usd": 1.0}, paper_enroll=str(tmp_path / "enroll"))
+    c["holdout"] = {"windows": []}                                              # validation is the final judgement
+    s = ml_strat(model="lightgbm", params={"n_estimators": 20, "num_leaves": 4, "min_child_samples": 100})
+    pl = LP.Pilot(c, PR.ScriptedProposer([s]), log=lambda m: None); pl.run()
+    r = pl.rows[0]
+    assert r.get("success"), (r.get("stage"), r.get("holdout"), r.get("error"))
+    e = json.load(open(os.path.join(tmp_path, "enroll", "t-1.json")))
+    mid = e["strategy"]["signal"]["model_id"]
+    assert os.path.isdir(os.path.join(cfg["store"], "models", mid)) and "freeze_error" not in e
+    from bt import models
+    from bt.data.store import Store
+    b = models.load(Store(cfg["store"]), mid)
+    assert b["trained_through"] == c["dev"]["to"] and len(b["boosters"]) == len(ML["seeds"])
+    from paper.step import Paper                                                # and the paper step trades it
+    e["enrolled_at"] = "2026-04-20 09:30"; json.dump(e, open(os.path.join(tmp_path, "enroll", "t-1.json"), "w"))
+    ps = tmp_path / "pstore"; shutil.copytree(os.path.join(HERE, "..", "golden", "store"), ps, ignore=shutil.ignore_patterns("models", "cache", "snapshots"))
+    pp = Paper({"name": "t", "store": str(ps), "state": str(tmp_path / "pstate"), "start": "2026-04-20 00:00", "warmup_days": 40,
+                "data": {k: v for k, v in MG.DATA.items() if k != "snapshot"}, "books": [], "enroll": str(tmp_path / "enroll")}, log=lambda m: None)
+    rr = pp.step(pd.Timestamp("2026-04-20 16:05", tz="UTC").value, sync=False)
+    got = [x for x in pp.decisions() if x["book"] == "t#1"]
+    assert not rr["skipped"] and [x["t"] for x in got] == ["2026-04-20 12:00", "2026-04-20 16:00"] and any(x["weights"] for x in got)
+
+
+def test_an_added_column_named_like_one_of_the_sets_is_renamed(cfg):
+    from test_pilot import ml_strat, ML
+    pl = LP.Pilot(dict(cfg, ml=ML), None, log=lambda m: None)
+    s = ml_strat(set="portable64", cols=[["mkt_volr", "mkt_volr", {}], ["mine", "mom", {"bars": 9}]])
+    assert pl.check(s) is None
+    names = [c[0] for c in pl.ml_fill(s)["signal"]["model_spec"]["features"]["columns"]]
+    assert names.count("mkt_volr") == 1 and "mkt_volr_2" in names and len(names) == 66
+
+
+def test_rows_carry_a_horizon_profile_and_the_map_shows_horizons(cfg):
+    from pilot import searchmap as SM, proposers as PRP
+    c = dict(cfg, budget={"proposals": 1, "usd": 1.0})
+    pl = LP.Pilot(c, PR.ScriptedProposer([A]), log=lambda m: None); pl.run()
+    r = pl.rows[0]
+    assert r["horizon"]["hold"] == A["portfolio"]["hold_bars"] and set(r["horizon"]["ic"]) <= set(LP.IC_HORIZONS) and r["horizon"]["ic"]
+    assert "horizon profile (score's rank IC" in PRP.history_table(pl.rows)
+    t = SM.text(pl.rows, pl.bars, {"4h": ("cross-sectional", "learned model")}, {"4h": 0})
+    assert "holding horizon" in t and "Under-tried directions" in t and "4h learned model 7-24 bars (0)" in t

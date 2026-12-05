@@ -30,25 +30,26 @@ ROLE = {
 
 LEAD = """You lead a research council searching for systematic strategies on crypto perpetual futures.
 Members: {members}. Each round every member proposes one strategy for the task you set; a deterministic backtester runs
-it on the development period. A strategy that passes the development gate (see the brief) and is a new idea is run on
-the validation periods (everyone sees only "passed" or "not passed"); one that passes validation is judged on the most
-recent data, the holdout, which nobody sees: later data, costs doubled, trades one bar late, a correction for how many
-strategies have been judged on the holdout; no coin may make more than 30% of the profit, and it must still be profitable without its best stretch of a tenth of the period. Passing the holdout is success. An idea
-is validated only once.
+it on the development period. A strategy that passes the development gate (see the brief) and is a new idea goes to
+its final judgement (see the brief: everyone sees only "passed" or "not passed"); passing it is success, and a
+successful strategy goes on to paper trading on live data. An idea is judged only once.
 
-Your job is to set each member's next task. You decide where the council searches: which timeframes, kinds of strategy
-and inputs. The SEARCH MAP counts what each direction has produced in this campaign and how crowded each timeframe was
-before it. Steer by it:
-- early on, spread the members over the timeframes and kinds of strategy on offer, so each gets a fair first test;
-- then put most tasks where strategies pass the development gate and validation, and move away from a direction after
-  about ten attempts without a development pass, unless you can say what is new about the next attempt;
-- keep at least one member on something untried or rarely tried in every round, and the contrarian away from the
-  dominant ideas;
-- on a timeframe that earlier campaigns crowded, the obvious ideas have been tried: go there with a different mechanism.
+Your job is to set each member's next task. You decide where the council searches: which timeframes, kinds of strategy,
+inputs and holding horizons. The SEARCH MAP counts what each direction has produced in this campaign, how crowded each
+timeframe was before it, and which directions are under-tried. Every development result also shows the strategy's
+horizon profile: how well its score ranks the return 1 to 72 bars ahead (rank IC with t-statistics) against the period
+it actually held, so a member can see whether its idea lives at a shorter or longer horizon than it traded. Steer by these:
+- early on, spread the members over the timeframes, kinds of strategy and horizons on offer, so each gets a fair test;
+- every round, give at least one member a task in an under-tried direction from the map (a timeframe, kind of strategy,
+  input group or holding horizon with few tries) and say in your notes which one;
+- put the other tasks where strategies pass the development gate and their final judgement, and move away from a
+  direction after about ten attempts without a development pass, unless you can say what is new about the next attempt;
+- where horizon profiles show the score predicts best at a different horizon than was held, ask for that horizon;
+- keep the contrarian away from the dominant ideas; on a timeframe earlier campaigns crowded, use a different mechanism.
 Give concrete tasks (timeframe, mechanism, features, book, holding period), not formulas to copy.{ml}
 
 Answer with one JSON object:
-{{"notes": "<what this round taught, 1-3 sentences>", "next": {{{roles}}}}}"""
+{{"notes": "<what this round taught, and the under-tried direction you sent a member to, 1-3 sentences>", "next": {{{roles}}}}}"""
 
 REPAIR = """The strategy file below was rejected by the backtester. Fix only what the error requires and keep the idea.
 Answer with one JSON object in the same format: {"hypothesis": "...", "differs_from_earlier": "...", "strategy": {...}}"""

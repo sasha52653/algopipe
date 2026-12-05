@@ -13,10 +13,25 @@ GROUPS = {"price trend / reversal": {"mom", "res", "ret", "lret", "cloc", "resid
           "beta, market state": {"beta", "beta_factor", "beta_alt2", "beta_btc2", "mkt", "alt", "mkt_volr", "disp"}}
 
 
+UNDER = 5
+
+
 def kind(s: dict) -> str:
     if ((s or {}).get("signal") or {}).get("type") == "model":
         return "learned model"
     return "timing basket" if ((s or {}).get("portfolio") or {}).get("type") == "basket" else "cross-sectional"
+
+
+HORIZONS = ((0, 6, "up to 6 bars"), (7, 24, "7-24 bars"), (25, 72, "25-72 bars"), (73, 10**9, "over 72 bars"))
+
+
+def horizon(s: dict) -> str:
+    """Holding horizon bucket: the book's holding period (a learned model: the longer of hold and label horizon)."""
+    h = int(((s or {}).get("portfolio") or {}).get("hold_bars", 1) or 1)
+    ms = ((s or {}).get("signal") or {}).get("model_spec") or {}
+    if isinstance(ms, dict) and isinstance(ms.get("label"), dict) and ms["label"].get("bars"):
+        h = max(h, int(ms["label"]["bars"]))
+    return next(n for lo, hi, n in HORIZONS if lo <= h <= hi)
 
 
 def groups(s: dict) -> list[str]:
@@ -57,6 +72,17 @@ def text(rows: list[dict], bars: list[str], kinds_on: dict, prior: dict) -> str:
         for k in kinds_on.get(b, ()):
             rs = [r for r in ok if r["strategy"].get("bar") == b and kind(r["strategy"]) == k]
             L.append(f"- {b} {k}: " + (_fmt(_cell(rs)) if rs else "not tried yet"))
+    L.append("By timeframe, kind of strategy and holding horizon:")
+    thin = []
+    for b in bars:
+        for k in kinds_on.get(b, ()):
+            for _, _, hz in HORIZONS:
+                rs = [r for r in ok if r["strategy"].get("bar") == b and kind(r["strategy"]) == k and horizon(r["strategy"]) == hz]
+                if rs:
+                    L.append(f"- {b} {k}, {hz}: " + _fmt(_cell(rs)))
+                if len(rs) < UNDER:
+                    thin.append(f"{b} {k} {hz} ({len(rs)})")
+    L.append(f"Under-tried directions (fewer than {UNDER} strategies this campaign): " + ("; ".join(thin) if thin else "none"))
     L.append("By inputs used (a strategy counts under every group it uses):")
     for g in list(GROUPS) + ["other"]:
         rs = [r for r in ok if g in groups(r["strategy"])]

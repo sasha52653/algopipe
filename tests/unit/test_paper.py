@@ -118,9 +118,12 @@ def test_an_enrolled_strategy_is_paper_traded_from_its_enrollment(paper, tmp_pat
          "execution": MG.EXEC["research"], "data": {k: v for k, v in MG.DATA.items() if k not in ("snapshot", "from", "to")}}
     (d / "c-7.json").write_text(json.dumps(e))
     m = dict(e, name="c#8", strategy=dict(TOP, signal={"type": "model", "model_id": "x"})); (d / "c-8.json").write_text(json.dumps(m))
+    m9 = dict(e, name="c#9", strategy=dict(TOP, signal={"type": "model", "model_spec": {}}), freeze_error="ValueError: ridge")
+    (d / "c-9.json").write_text(json.dumps(m9))
     r = paper.step(NS("2026-04-20 16:05"), sync=False)
     got = [x for x in paper.decisions() if x["book"] == "c#7"]
     assert [x["t"] for x in got] == ["2026-04-20 12:00", "2026-04-20 16:00"]    # from the first close after enrollment
-    assert any("c#8" in n and "frozen bundle" in n for n in r["skipped"]) and "Enrolled but not paper traded" in open(os.path.join(paper.dir, "README.md")).read()
+    assert any("c#8" in n and "is not in" in n for n in r["skipped"]) and "Enrolled but not paper traded" in open(os.path.join(paper.dir, "README.md")).read()
+    assert any("c#9" in n and "frozen bundle" in n and "ridge" in n for n in r["skipped"])
     r2 = paper.step(NS("2026-04-20 17:05"), sync=False)                          # nothing due between 4h closes
     assert r2["decided"] == 0
