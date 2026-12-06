@@ -104,22 +104,34 @@ class BinancePositioning:
         raise RuntimeError(f"could not download {key}")
 
     def run(self, store: Store, args: dict, log=print, stop=lambda: False) -> dict:
+        """Several coins at a time (listing a coin's files is the slow part), each coin's days downloaded in parallel;
+        store writes and the progress file under one lock. A coin already done to within three days of `to` is skipped
+        without listing."""
+        import threading
         p, prog = _progress(store, self.name); done = prog.setdefault("done", {})
-        tot = {"files": 0, "rows": 0, "bytes": 0, "symbols": 0}
-        with cf.ThreadPoolExecutor(int(args.get("threads", 16))) as pool:
-            for sym in self.symbols(args):
-                if stop() or not disk_ok(store.root):
-                    tot["stopped"] = "stop requested" if stop() else f"less than {MIN_FREE_GB} GB of disk free"; break
-                todo = [f for f in self.files(sym, args) if f[2] > done.get(sym, "")]
-                if not todo:
-                    continue
+        tot = {"files": 0, "rows": 0, "bytes": 0, "symbols": 0}; lock = threading.Lock()
+        streams = int(args.get("streams", 8)); per = max(2, int(args.get("threads", 32)) // streams)
+        last = (pd.Timestamp(args.get("to", "2100-01-01")) - pd.Timedelta(days=3)).strftime("%Y-%m-%d")
+
+        def one(sym):
+            if stop() or not disk_ok(store.root) or done.get(sym, "") >= last:
+                return
+            todo = [f for f in self.files(sym, args) if f[2] > done.get(sym, "")]
+            if not todo:
+                return
+            with cf.ThreadPoolExecutor(per) as pool:
                 parts = [self.parse(b, sym) for b in pool.map(lambda f: self.get(f[0]), todo)]
-                df = pd.concat([x for x in parts if len(x)], ignore_index=True) if any(len(x) for x in parts) else pd.DataFrame()
+            df = pd.concat([x for x in parts if len(x)], ignore_index=True) if any(len(x) for x in parts) else pd.DataFrame()
+            with lock:
                 if len(df):
                     store.write(self.source, self.table, None, df)
                 done[sym] = max(f[2] for f in todo); _save_progress(p, prog)
                 tot["files"] += len(todo); tot["rows"] += len(df); tot["bytes"] += sum(f[1] for f in todo); tot["symbols"] += 1
                 log(f"positioning {sym}: {len(todo)} days, {len(df)} rows")
+        with cf.ThreadPoolExecutor(streams) as outer:
+            list(outer.map(one, self.symbols(args)))
+        if stop() or not disk_ok(store.root):
+            tot["stopped"] = "stop requested" if stop() else f"less than {MIN_FREE_GB} GB of disk free"
         return dict(tot, usd=0.0)
 
 
