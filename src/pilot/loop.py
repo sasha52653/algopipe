@@ -296,7 +296,7 @@ def by_year(bars: pd.DataFrame, bar: str) -> dict:
     ann = 86400 * 10**9 // BAR_NS[bar] * 365
     yr = pd.to_datetime(bars["time"].to_numpy() - 1, utc=True).year
     g = bars["net"].groupby(yr)
-    return {str(y): round(float(s.sum() / (len(s) / ann) * 100), 1) for y, s in g}
+    return {str(y): round(float(s.sum() / (len(s) / ann) * 100), 1) for y, s in g if len(s) >= ann / 365 * 7}   # a week at least
 
 
 def _true(v) -> bool:
