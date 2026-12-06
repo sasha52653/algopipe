@@ -28,7 +28,7 @@ def main(d, refresh=False):
     if refresh or not os.path.exists(os.path.join(d, "cglist.json")):
         get("https://api.coingecko.com/api/v3/coins/list", os.path.join(d, "cglist.json"))
     idx = json.load(open(os.path.join(d, "index.json")))["data"]
-    slugs = sorted({e["protocolSlug"] for e in idx if any(ev.get("unlockType") == "cliff" for ev in e.get("events") or [])})
+    slugs = sorted({e["protocolSlug"] for e in idx if e.get("protocolSlug") and any(ev.get("unlockType") == "cliff" for ev in e.get("events") or [])})
     got = fail = 0
     for s in slugs:
         p = os.path.join(d, f"sched_{s}.json")

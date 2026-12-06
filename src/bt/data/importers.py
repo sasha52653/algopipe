@@ -208,6 +208,8 @@ def import_unlocks(store: Store, src_dir: str, log=print, source: str = "defilla
         s = sym(e)
         if not s:
             skip["no symbol"] += 1; continue
+        if not e.get("protocolSlug"):
+            skip["no slug"] += 1; continue
         if len(owners[s]) > 1:
             skip["symbol shared"] += 1; continue
         evs = [ev for ev in e.get("events") or [] if ev.get("unlockType") == "cliff" and ev.get("kind", "scheduled") == "scheduled"
