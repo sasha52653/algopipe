@@ -1,0 +1,10 @@
+{
+ "schema": "strategy/1",
+ "name": "Thesis 2b: short the coins whose shorts pay to stay short (bottom-decile 3-day funding, open interest up over 7 days), held 3 days, hedged with the majors",
+ "bar": "4h",
+ "universe": {"venue": "hyperliquid", "kind": "perp", "min_adv_usd": 1000000, "adv_days": 7, "min_history_days": 30},
+ "signal": {"type": "none"},
+ "portfolio": {"type": "basket", "side": "short", "gross": 1.0, "weight": "equal", "hold_bars": 18,
+               "when": "and(rank(funding_sum(bars=18)) <= -0.4, oi_chg(bars=42) > 0)",
+               "hedge": {"instrument": "majors", "ratio": 1.0}}
+}
