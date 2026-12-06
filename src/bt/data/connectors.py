@@ -8,7 +8,7 @@ council requests them by name (pilot.data_requests); each one is code reviewed b
 Each connector: describe() for prompts, estimate(args) -> {"usd", "gb", "note"}, run(store, args, log, stop) -> counts.
 run() is resumable: it skips what the store already holds (a progress file per connector in the store's meta)."""
 from __future__ import annotations
-import concurrent.futures as cf, io, json, os, re, subprocess, time, urllib.request, zipfile
+import concurrent.futures as cf, io, json, os, re, subprocess, time, urllib.parse, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 import numpy as np, pandas as pd
 from .store import Store
@@ -52,7 +52,7 @@ class BinancePositioning:
     def _list(self, prefix: str, delimiter: bool = False) -> list:
         out, marker = [], ""
         while True:
-            q = f"{self.BUCKET}?prefix={prefix}" + ("&delimiter=/" if delimiter else "") + (f"&marker={marker}" if marker else "")
+            q = f"{self.BUCKET}?prefix={urllib.parse.quote(prefix)}" + ("&delimiter=/" if delimiter else "") + (f"&marker={urllib.parse.quote(marker)}" if marker else "")
             x = ET.fromstring(urllib.request.urlopen(q, timeout=60).read())
             ns = {"s": x.tag.split("}")[0].strip("{")}
             if delimiter:
@@ -98,7 +98,7 @@ class BinancePositioning:
     def get(self, key: str) -> bytes:
         for k in range(4):
             try:
-                return urllib.request.urlopen(self.FILES + key, timeout=60).read()
+                return urllib.request.urlopen(self.FILES + urllib.parse.quote(key), timeout=60).read()   # some symbols are not ASCII
             except Exception:                                                   # noqa: BLE001
                 time.sleep(2 + 4 * k)
         raise RuntimeError(f"could not download {key}")
