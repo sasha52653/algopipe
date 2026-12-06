@@ -120,13 +120,13 @@ Formula language: numbers, + - * /, comparisons (< <= > >= == !=), parentheses, 
      rank(x) is the percentile rank minus 0.5; top(x, n)/bottom(x, n) are 1 for the n largest/smallest, else 0;
      winsor(x, q) clips at the q and 1-q quantiles; demean_within(x, group) demeans within groups of a bucket feature
      (at most 64 distinct values, e.g. vol_bucket; a continuous feature is an error).
-  Time-series (per instrument, windows in bars of the strategy's timeframe: on 4h 6 bars = 1 day, on 1d 1 bar = 1 day): {fn(TS)}; mean/std/sum take an optional third
+  Time-series (per instrument, windows in bars; 6 bars = 1 day): {fn(TS)}; mean/std/sum take an optional third
      argument min_periods; corr(x, y, n).
   Element-wise: {fn(EL)}; where(cond, a, b); conditions treat NaN as false.
-  Limits: at most {MAX_NODES} nodes, depth {MAX_DEPTH}, windows up to {MAX_DAYS} days ({MAX_DAYS * 6} bars on 4h).
+  Limits: at most {MAX_NODES} nodes, depth {MAX_DEPTH}, windows up to {MAX_DAYS} days ({MAX_DAYS * 6} bars).
   Every value at bar T uses only data up to the close of T (the engine guarantees it; you cannot look ahead).
 
-Features (call by name with keyword parameters; windows `bars` are bars of the strategy's timeframe, `days` are days):
+Features (call by name with keyword parameters; windows `bars` are 4h bars, `days` are days):
 {features()}
 
 Portfolio (positions are weights on a fixed capital of 1; gross = sum of absolute weights):
