@@ -1,0 +1,432 @@
+"""The thesis council: the research council's mechanism-first mode. Each round:
+
+  1. the lead reads the registry of theses (every campaign's, so the bar keeps rising), the map of mechanism classes,
+     the data wishlist and earlier hand research, and gives each economist a task (a class of mechanism to explore,
+     or one revision of a failed thesis);
+  2. each economist states a thesis: mechanism, who loses, why it persists, the events as a formula, direction,
+     horizon and side predictions - all before any data is seen; or asks for data the language does not have;
+  3. the skeptic reads each thesis before it is tested: it can add one control prediction (the confound it worries
+     about) or reject a thesis that is no mechanism, cannot fail, or repeats one in the registry;
+  4. the event study runs on the development window and the verdict is mechanical (thesis.verdict, with a t bar
+     that rises with the number of theses tested);
+  5. a thesis that passes development is confirmed once on the validation windows (a thesis family - a thesis and its
+     one revision - is confirmed at most once); the council sees only "confirmed" or "not confirmed";
+  6. a confirmed thesis goes to the engineer, who writes strategies that trade it (up to three attempts); those run
+     through the pilot like any proposal: development gate, same-idea rule, validation, paper trading.
+
+Caveat (written into the brief): a strategy built on a confirmed thesis is validated on the same window that confirmed
+the thesis, so that validation is not independent of it; paper trading is the out-of-sample test."""
+from __future__ import annotations
+import concurrent.futures as cf, json, os, re, time
+from . import proposers as PR
+from . import thesis as TH
+from .council import Council, _obj, advance_round
+from .llm import Client
+from .loop import Pilot, visible, system_for, timeframe_lines, dev_window
+
+ROLE = {
+    "economist": "YOUR ROLE: economist. Look for forced or constrained traders: who must buy or sell regardless of price "
+                 "(liquidations, deleveraging, unlocks and vesting, rebalancing, hedging demand), and when.",
+    "behaviouralist": "YOUR ROLE: behavioural economist. Look for systematic errors of a class of traders: crowding, "
+                      "lottery preference, attention after big moves or listings, anchoring, under-reaction to slow news.",
+    "microstructure": "YOUR ROLE: market-structure economist. Look for effects of the venue's mechanics: funding and basis, "
+                      "settlement and funding times, cross-venue gaps, thin books and market-maker inventory, open interest flows.",
+}
+
+FORMAT = """THESIS (JSON). State the mechanism before you see any data; the event study then tests it as you wrote it.
+{{"thesis": {{
+  "name": "<short name>",
+  "class": "<one of: {classes}>",
+  "mechanism": "<who is forced or biased into trading, and why that moves the price in the predicted direction>",
+  "losers": "<who pays for the effect>",
+  "persistence": "<why arbitrageurs have not removed it: capital, risk, attention, constraints>",
+  "bar": "<timeframe>",
+  "universe": {{<filters as in a strategy, e.g. "min_adv_usd": 5e6, "adv_days": 7, "min_history_days": 60>}},
+  "event": "<formula: true at the bars where the mechanism is at work for a coin>",
+  "direction": "up" | "down",          <- the coin's return relative to the market after the event
+  "horizon": <primary horizon in bars>, "horizons": [<up to 5 more, for the profile>],
+  "delay": <bars from the event bar's close to entry, default 1>, "cooldown": <bars before the same coin can have another event, default the horizon>,
+  "predictions": [<1 to 4 side predictions that follow from the mechanism and could fail>],
+  "revises": "<a thesis id, only when your task is a revision>"}},
+ "data_needed": "<optional: data the language lacks that would test this or a better version>"}}
+Side predictions (each must follow from the mechanism, not from hope):
+  {{"kind": "control", "event": "<formula>", "expect": "weaker"|"none", "why": "..."}}  similar bars without the mechanism
+  {{"kind": "dose", "by": "<formula>", "expect": "higher"|"lower", "why": "..."}}       the effect grows with this quantity (top vs bottom third of events)
+  {{"kind": "subset", "when": "<formula>", "expect": "holds"|"absent", "why": "..."}}  where the effect must hold, or must vanish
+  {{"kind": "stable", "why": "..."}}                                                    the effect has the predicted sign in at least two thirds of the years
+
+How the study measures: simple returns from entry to entry + h (a short loses the full rise), minus the equal-weight universe
+over the same bars, signed by the direction, plus the funding the traded side earns, minus two round trips of cost (the
+coin and a hedge); t-statistics clustered by day (or by the horizon when longer), median, 5th percentile, and the share
+of the five best coins. A thesis passes development when: the net mean has the predicted sign with t at or above the
+current bar (shown below; it rises as the campaign tests more theses), at least {min_events} events, the median event
+wins, the result is still positive without the five best coins and those coins carry at most half of it, and at least
+half of the testable side predictions hold. Then it is confirmed once on later data (passed or not, nothing more).
+An event that fires on most bars is no event: the mechanism should pick out unusual moments."""
+
+LEAD = """You lead a research council that looks for economic mechanisms behind returns on crypto perpetual futures,
+mechanism first: a thesis must say who is forced or biased into trading, who pays and why it persists, and is then
+tested as an event study (see the format). Members: {members}.
+
+Each round, give each economist one task: a class of mechanism and a concrete angle to explore (who is forced, when,
+what data marks it), or one revision of a thesis that failed development (each thesis gets at most one revision, which
+must name it in "revises"; a thesis that passed development and was not confirmed is closed). Steer by:
+- spread the work over the classes of mechanism; give at least one task each round in a class with few theses;
+- read the failures: a wrong sign or a failed control is evidence about the mechanism, not noise to tune away;
+- prefer mechanisms with a clear forced trader over patterns; a rising t bar makes many weak theses costly;
+- use the data the language has; a thesis that needs other data belongs on the wishlist.
+
+Answer with one JSON object:
+{{"notes": "<what the round taught, 1-3 sentences>", "next": {{{roles}}}}}"""
+
+SKEPTIC = """You are the council's skeptic. Before a thesis is tested you read it and decide:
+- "test": it states a mechanism with a forced or biased trader, its event formula marks that mechanism, it can fail;
+  you may add ONE control prediction that tests the most likely confound (e.g. the same price move without the claimed
+  cause, or the market-wide version of a coin-level effect), in the side-prediction format;
+- "reject": it is a pattern with no mechanism, its predictions cannot fail, its event fires on most bars, or it repeats
+  a thesis in the registry (same mechanism and nearly the same events) without being a declared revision.
+Reject sparingly: an unusual mechanism that is testable deserves its test.
+Answer with one JSON object: {"decision": "test"|"reject", "reason": "<one or two sentences>", "control": {<prediction>} | null}"""
+
+ENGINEER = """YOUR ROLE: engineer. The thesis below passed its development event study and was confirmed on later data.
+Write a strategy that trades its mechanism: positions where its events fire, in its direction, held about its
+horizon, market exposure hedged (a basket with a factor hedge, or a cross-sectional book on a score built from the event
+condition), sized and guarded against the tails the event study showed (squeezes, single-coin concentration). Keep
+it close to the thesis: the same events, direction and horizon, not a new idea."""
+
+REPAIR_TH = """The thesis below was rejected by the checker. Fix only what the error requires and keep the mechanism.
+Answer with one JSON object in the same format: {"thesis": {...}}"""
+
+
+def formula_reference(cfg: dict) -> str:
+    """The language part of the strategy reference (universe filters, formulas, features) for the campaign's timeframes."""
+    s = system_for(cfg)
+    a = s.find("Universe filters"); b = s.find("Portfolio (positions")
+    return s[a:b].strip() if a >= 0 and b > a else s
+
+
+class ThesisCouncil(Council):
+    kind = "thesis-council"
+
+    def __init__(self, pilot: Pilot, spec: dict, brief: str, key_file: str | None = None):
+        self.P, self.spec, self.brief = pilot, spec, brief
+        mk = lambda m: Client(dict(m, key_file=m.get("key_file") or key_file))
+        self.lead, self.lead_id = mk(spec["orchestrator"]), spec["orchestrator"]["id"]
+        self.members = {m["role"]: {"client": mk(m), "id": m["id"], "blocking": True} for m in spec["members"]}
+        self.skeptic = mk(spec["skeptic"]) if spec.get("skeptic") else None
+        self.engineer = mk(spec["engineer"]); self.engineer_id = spec["engineer"]["id"]
+        self.repairer = mk(spec["repairer"]) if spec.get("repairer") else None
+        self.system = system_for(pilot.cfg); self.knowledge = ""; self.reference = ""; self.pending = {}
+        self.pool = cf.ThreadPoolExecutor(max_workers=8)
+        self.max_build = int(spec.get("build_attempts", 3)); self.build_per_round = int(spec.get("build_per_round", 2))
+        self.bars = {b: {"max_horizon": int((spec.get("max_horizon") or {}).get(b, 60))} for b in pilot.bars}
+        self.thesis_system = FORMAT.format(classes=", ".join(TH.CLASSES), min_events=TH.MIN_EVENTS) + "\n\n" + (
+            "TIMEFRAMES:\n" + "\n".join(f"- {b}: {d}" for b, d in timeframe_lines(pilot.cfg).items()) + "\n\n") + formula_reference(pilot.cfg)
+        reg = spec.get("registry") or os.path.join(pilot.out, "theses.jsonl")
+        self.p_reg = os.path.expanduser(reg); os.makedirs(os.path.dirname(self.p_reg) or ".", exist_ok=True)
+        self.p_wish = os.path.join(pilot.out, "wishlist.jsonl"); self.p_rounds = os.path.join(pilot.out, "thesis_rounds.jsonl")
+        self.p_hidden = os.path.join(pilot.out, "theses_confirm.jsonl")         # confirmation results: never in a prompt
+        self.reg = [json.loads(x) for x in open(self.p_reg)] if os.path.exists(self.p_reg) else []
+        self.prior = open(os.path.expanduser(spec["prior_notes"])).read().strip() if spec.get("prior_notes") else ""
+        past = [json.loads(x) for x in open(self.p_rounds)] if os.path.exists(self.p_rounds) else []
+        self.round = max((x.get("round", 0) for x in past), default=0)
+        last = past[-1].get("next") if past else None
+        self.plan = last if isinstance(last, dict) else {}
+        self.studies, self._events = {}, {}
+        pilot.proposer = self
+
+    # ---------------------------------------------------------------- the registry
+    def save_entry(self, e: dict):
+        self.reg = [x for x in self.reg if x["id"] != e["id"]] + [e]
+        tmp = self.p_reg + ".tmp"
+        with open(tmp, "w") as f:
+            for x in self.reg:
+                f.write(json.dumps(x, default=str) + "\n")
+        os.replace(tmp, self.p_reg)
+
+    def n_tested(self) -> int:
+        return sum(1 for x in self.reg if x.get("dev"))
+
+    def family_entries(self, fam: str) -> list:
+        return [x for x in self.reg if x.get("family") == fam]
+
+    def status(self, e: dict) -> str:
+        if e.get("error"):
+            return "invalid"
+        if e.get("rejected"):
+            return "rejected by the skeptic"
+        if not e.get("dev"):
+            return "untested"
+        if not e["dev"]["verdict"]["pass"]:
+            return "failed development"
+        c = e.get("confirmed")
+        return "passed development, awaiting confirmation" if c is None else ("CONFIRMED" if c else "not confirmed (closed)")
+
+    def registry_text(self, limit: int = 40) -> str:
+        if not self.reg:
+            return "(no theses yet)"
+        L = []
+        for e in self.reg[-limit:]:
+            t = e.get("thesis") or {}
+            head = (f"{e['id']} [{t.get('class')}, {t.get('bar')}] {t.get('name')}" + (f" (revises {t['revises']})" if t.get("revises") else "")
+                    + f" - {self.status(e)}")
+            if t.get("event"):
+                head += f"\n   event: {t['event']} | {t.get('direction')} over {t.get('horizon')} bars"
+            if e.get("dev"):
+                head += "\n   development: " + TH.summary(e["dev"])
+            if e.get("also"):
+                head += "\n   same period, other data: " + TH.summary(e["also"]).split(" | predictions")[0]
+            if e.get("rejected"):
+                head += f"\n   skeptic: {e['rejected']}"
+            if e.get("error"):
+                head += f"\n   error: {e['error'][:200]}"
+            if e.get("strategies"):
+                head += f"\n   strategies built: {', '.join('#' + str(n) for n in e['strategies'])}"
+            L.append(head)
+        return "\n".join(L)
+
+    def class_map(self) -> str:
+        cnt = {c: [0, 0, 0] for c in TH.CLASSES}
+        for e in self.reg:
+            c = (e.get("thesis") or {}).get("class")
+            if c in cnt and e.get("dev"):
+                cnt[c][0] += 1; cnt[c][1] += bool(e["dev"]["verdict"]["pass"]); cnt[c][2] += bool(e.get("confirmed"))
+        return "\n".join(f"- {c}: {d} | tested {n[0]}, passed development {n[1]}, confirmed {n[2]}" for c, d in TH.CLASSES.items() for n in [cnt[c]])
+
+    def wishlist_text(self) -> str:
+        if not os.path.exists(self.p_wish):
+            return ""
+        w = [json.loads(x) for x in open(self.p_wish)][-15:]
+        return "DATA WISHLIST (asked for by economists; not available yet)\n" + "\n".join(f"- {x['data']}" for x in w)
+
+    # ---------------------------------------------------------------- studies
+    def study(self, data_key: str) -> TH.Study:
+        if data_key not in self.studies:
+            from bt.api import DEFAULT_FACTOR
+            from bt.execution import cost_rates
+            P = self.P; ds = P.datas[data_key]; pn = P.sess.panel(data_key)
+            fee, slip = cost_rates(P.ex, pn.main_view().instruments)
+            self.studies[data_key] = TH.Study(pn, ds.get("factor") or DEFAULT_FACTOR[ds["venue"]], float((fee + slip).mean()))
+        return self.studies[data_key]
+
+    def event_set(self, e: dict) -> set:
+        if e["id"] not in self._events:
+            t = e["thesis"]; tc = self.P.T[t["bar"]]["cfg"]; w = dev_window(tc)
+            s = self.study(tc["dev"]["data"])
+            ii, jj = s.events(t["event"], s.cx(t["universe"]), w["from"], w["to"], t["cooldown"], t["delay"], max(t["horizons"]))
+            self._events[e["id"]] = set(zip(ii.tolist(), jj.tolist()))
+        return self._events[e["id"]]
+
+    def duplicate(self, e: dict) -> str | None:
+        """Same events (overlap of half or more) and direction as an earlier tested thesis, not declared as its revision."""
+        t = e["thesis"]; mine = self.event_set(e)
+        for x in self.reg:
+            xt = x.get("thesis") or {}
+            if x["id"] == e["id"] or not x.get("dev") or xt.get("bar") != t["bar"] or xt.get("direction") != t["direction"]:
+                continue
+            if t.get("revises") and x.get("family") == e["family"]:
+                continue
+            o = self.event_set(x)
+            j = len(mine & o) / max(1, min(len(mine), len(o)))
+            if j >= 0.5:
+                return f"the same events as {x['id']} ({j:.0%} overlap) in the same direction"
+        return None
+
+    def test(self, e: dict) -> dict:
+        """Development event study (and the same-period check on other data), then the verdict."""
+        t = e["thesis"]; tc = self.P.T[t["bar"]]["cfg"]; w = dev_window(tc)
+        dup = self.duplicate(e)
+        if dup:
+            e["error"] = f"not tested: {dup}"; return e
+        e["dev"] = self.study(tc["dev"]["data"]).run(t, w["from"], w["to"], n_tested=self.n_tested())
+        for a in tc["dev"].get("also") or []:
+            try:
+                e["also"] = self.study(a["data"]).run(t, a.get("from", w["from"]), a.get("to", w["to"]), n_tested=self.n_tested())
+            except Exception as ex:                                             # noqa: BLE001 - a robustness view, not the test
+                e["also_error"] = f"{type(ex).__name__}: {str(ex)[:150]}"
+            break
+        return e
+
+    def confirm(self, e: dict) -> dict:
+        """One look at the validation windows: passed (each window: net mean > 0 with t >= 2, median > 0, positive
+        without the five best coins, at least half the minimum events) or not. Details go to a file no prompt reads."""
+        t = e["thesis"]; tc = self.P.T[t["bar"]]["cfg"]; ok, det = True, []
+        for w in tc["validation"]["windows"]:
+            r = self.study(w["data"]).run(t, w["from"], w["to"], n_tested=0); Pm = r["primary"]
+            good = (Pm["n"] >= TH.MIN_EVENTS // 2 and Pm["mean"] > 0 and Pm["t"] >= 2.0 and (Pm["median"] or 0) > 0 and (Pm["mean_ex_top5"] or 0) > 0)
+            ok &= good; det.append({"window": w.get("name"), "pass": good, "result": r})
+        with open(self.p_hidden, "a") as f:
+            f.write(json.dumps({"id": e["id"], "round": self.round, "windows": det}, default=str) + "\n")
+        e["confirmed"] = bool(ok)
+        if ok:
+            e["build"] = {"attempts": 0, "done": False}
+        return e
+
+    # ---------------------------------------------------------------- members
+    def propose(self, role: str, task: str) -> dict:
+        user = (f"RESEARCH BRIEF\n{self.brief}\n\n" + (f"EARLIER HAND RESEARCH\n{self.prior}\n\n" if self.prior else "")
+                + f"MECHANISM CLASSES (theses so far)\n{self.class_map()}\n\nTHE REGISTRY OF THESES (development results only)\n{self.registry_text()}\n\n"
+                + f"THE CURRENT t BAR: {TH.t_required(self.n_tested())}\n\n{ROLE.get(role, 'YOUR ROLE: economist.')}\n"
+                + (f"THE LEAD'S TASK FOR YOU: {task}\n" if task else "") + "\nState one thesis.")
+        return {"role": role, "task": task, "call": self.chat(self.members[role]["client"], role, "thesis", self.thesis_system, user)}
+
+    def parse(self, a: dict, i: str) -> dict:
+        """The answer's thesis, checked (with one repair); a registry entry."""
+        calls = [a["call"]]; text = a["call"].get("text") or ""
+        o = _obj(text); th = o.get("thesis"); err = a["call"].get("error")
+        if o.get("data_needed"):
+            with open(self.p_wish, "a") as f:
+                f.write(json.dumps({"round": self.round, "role": a["role"], "data": str(o["data_needed"])[:400]}) + "\n")
+        rev = None
+        try:
+            if err:
+                raise TH.ThesisError(f"model call failed: {err}")
+            th = TH.check(th, self.bars); err = rev = self.revision_error(th)
+        except TH.ThesisError as ex:
+            err = str(ex)
+        if err and not rev and self.repairer is not None and text.strip() and not a["call"].get("error"):   # a format error, not a closed family
+            c = self.chat(self.repairer, "repairer", "repair thesis", self.thesis_system, f"{REPAIR_TH}\n\nERROR: {err}\n\nTHE ANSWER:\n{text[:20000]}")
+            calls.append(c)
+            try:
+                th = TH.check(_obj(c.get("text") or "").get("thesis"), self.bars); err = self.revision_error(th)
+            except TH.ThesisError as ex:
+                err = f"{err} (repair failed: {ex})"
+        self.log_calls(calls)
+        e = {"id": i, "round": self.round, "member": a["role"], "model": self.members[a["role"]]["id"], "task": a["task"],
+             "thesis": th if isinstance(th, dict) else None, "cost": round(sum(c.get("cost") or 0 for c in calls), 5)}
+        if err:
+            e["error"] = err
+        else:
+            e["family"] = next(x["family"] for x in self.reg if x["id"] == th["revises"]) if th.get("revises") else i
+        return e
+
+    def revision_error(self, th: dict) -> str | None:
+        r = th.get("revises")
+        if not r:
+            return None
+        x = next((x for x in self.reg if x["id"] == r), None)
+        if x is None or not x.get("dev"):
+            return f"revises {r}: no tested thesis has that id"
+        fam = self.family_entries(x["family"])
+        if len(fam) > 1:
+            return f"revises {r}: its family already had its one revision"
+        if x["dev"]["verdict"]["pass"]:
+            return f"revises {r}: it passed development (a thesis that passed is confirmed or closed, not revised)"
+        return None
+
+    def review(self, e: dict) -> dict:
+        """The skeptic: one added control, or a rejection."""
+        if self.skeptic is None:
+            return e
+        user = (f"THE REGISTRY OF THESES\n{self.registry_text(25)}\n\nTHE THESIS TO REVIEW ({e['id']})\n{json.dumps(e['thesis'], indent=1)}")
+        c = self.chat(self.skeptic, "skeptic", "review", SKEPTIC + "\n\n" + self.thesis_system, user); self.log_calls([c])
+        o = _obj(c.get("text") or "")
+        e["skeptic"] = {"decision": o.get("decision"), "reason": o.get("reason")}
+        if o.get("decision") == "reject":
+            e["rejected"] = str(o.get("reason") or "")[:300]; return e
+        ctl = o.get("control")
+        if isinstance(ctl, dict) and len(e["thesis"]["predictions"]) < 5:
+            try:
+                t2 = TH.check(dict(e["thesis"], predictions=e["thesis"]["predictions"] + [dict(ctl, kind="control", added_by="skeptic")]),
+                              self.bars, max_predictions=5)
+                e["thesis"] = t2
+            except TH.ThesisError as ex:
+                e["skeptic"]["control_error"] = str(ex)[:200]
+        return e
+
+    def build(self, hist: list) -> list:
+        """The engineer's strategies for confirmed theses (pilot rows)."""
+        rows = []; q = [e for e in self.reg if e.get("confirmed") and not e["build"]["done"] and e["build"]["attempts"] < self.max_build]
+        for e in q[:self.build_per_round]:
+            mine = [r for r in self.P.rows if r.get("thesis") == e["id"]]
+            t = e["thesis"]
+            user = (f"RESEARCH BRIEF\n{self.brief}\n\nTHE THESIS ({e['id']})\n{json.dumps(t, indent=1)}\n\nITS DEVELOPMENT EVENT STUDY\n{TH.summary(e['dev'])}\n\n"
+                    + (f"YOUR EARLIER STRATEGIES FOR IT (development period only)\n{PR.history_table([visible(r) for r in mine])}\n\n" if mine else "")
+                    + f"{ENGINEER}\n\nPropose the council's strategy number {len(hist) + len(rows) + 1} or later, on bar {t['bar']}.")
+            a = {"role": "engineer", "task": f"trade thesis {e['id']}", "call": self.chat(self.engineer, "engineer", "propose", self.system, user)}
+            p = self.vet(a)
+            r = self.P.evaluate(p, {"member": "engineer", "model": self.engineer_id, "round": self.round, "task": a["task"], "thesis": e["id"]})
+            rows.append(r)
+            e["build"]["attempts"] += 1; e.setdefault("strategies", []).append(r["n"])
+        return rows
+
+    # ---------------------------------------------------------------- the lead and a round
+    def orchestrate(self, notes: list[str] | None = None) -> dict:
+        roles = ", ".join(f'"{k}": "<task>"' for k in self.members)
+        system = LEAD.format(members="; ".join(f"{k} ({m['id']})" for k, m in self.members.items()), roles=roles)
+        parts = [f"RESEARCH BRIEF\n{self.brief}", (f"EARLIER HAND RESEARCH\n{self.prior}" if self.prior else ""),
+                 f"MECHANISM CLASSES (theses so far)\n{self.class_map()}", f"THE CURRENT t BAR: {TH.t_required(self.n_tested())}",
+                 f"THE REGISTRY OF THESES (development results only)\n{self.registry_text(30)}", self.wishlist_text(),
+                 ("THIS ROUND\n" + "\n".join(notes)) if notes else "This is the start of the campaign: set each economist's first task.",
+                 "Set each economist's next task."]
+        c = self.chat(self.lead, "orchestrator", "orchestrate", system + "\n\n" + self.thesis_system, "\n\n".join(p for p in parts if p))
+        self.log_calls([c])
+        return _obj(c.get("text") or "") or {"error": c.get("error") or "the lead's answer was not valid JSON"}
+
+    def one_round(self) -> dict:
+        P = self.P; P.frozen(); self.round += 1; t0 = time.time(); plan = dict(self.plan)
+        futs = [self.pool.submit(self.propose, role, plan.get(role, "")) for role in self.members]
+        entries = [self.parse(f.result(), f"T{len(self.reg) + k + 1}") for k, f in enumerate(futs)]
+        reviewed = list(self.pool.map(lambda e: self.review(e) if not e.get("error") else e, entries))
+        notes = []
+        for e in reviewed:                                                     # one at a time: the bar rises with each test
+            if not e.get("error") and not e.get("rejected"):
+                try:
+                    self.test(e)
+                except Exception as ex:                                         # noqa: BLE001 - a formula that fails on data
+                    e["error"] = f"the event study failed: {type(ex).__name__}: {str(ex)[:200]}"
+                if e.get("dev") and e["dev"]["verdict"]["pass"] and not any(x.get("confirmed") is not None for x in self.family_entries(e["family"])):
+                    self.confirm(e)
+            self.save_entry(e)
+            notes.append(f"{e['id']} by {e['member']}: {self.status(e)}" + (f" ({e['error'][:120]})" if e.get("error") else ""))
+        hist = [visible(r) for r in P.rows]
+        rows = self.build(hist)
+        sent = advance_round(rows, P, lambda r: P.save(r, t0))
+        for e in self.reg:
+            for r in rows:
+                if r.get("thesis") == e["id"] and r.get("success"):
+                    e["build"]["done"] = True
+            if any(r.get("thesis") == e["id"] for r in rows):
+                self.save_entry(e)
+        for r in rows:
+            notes.append(f"strategy #{r['n']} for {r['thesis']}: {r['status']}" + (f", {r['stage']}" if r.get("stage") else ""))
+        d = self.orchestrate(notes)
+        self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
+        rec = {"round": self.round, "tasks": plan, "theses": [e["id"] for e in reviewed], "status": {e["id"]: self.status(e) for e in reviewed},
+               "strategies": [r["n"] for r in rows], "validated": sent, "successes": [r["n"] for r in rows if r.get("success")],
+               "notes": d.get("notes"), "lead_error": d.get("error"), "next": self.plan, "t_bar": TH.t_required(self.n_tested()),
+               "spent": round(P.spent, 4), "seconds": round(time.time() - t0, 1)}
+        with open(self.p_rounds, "a") as f:
+            f.write(json.dumps(rec, default=str) + "\n")
+        P.log(f"thesis round {self.round}: " + ", ".join(f"{k} {v}" for k, v in rec["status"].items())
+              + (f" | strategies {rec['strategies']}, validated {sent}" if rows else "") + (f", SUCCESS {rec['successes']}" if rec["successes"] else "")
+              + f" | t bar {rec['t_bar']} | ${P.spent:.2f}")
+        return rec
+
+    def run(self, max_rounds: int | None = None, max_empty: int = 3) -> dict:
+        P = self.P; P.frozen(); P.write_config("thesis-council")
+        if not self.plan:
+            d = self.orchestrate(); self.plan = d.get("next") if isinstance(d.get("next"), dict) else {}
+            with open(self.p_rounds, "a") as f:
+                f.write(json.dumps({"round": 0, "next": self.plan, "notes": d.get("notes"), "lead_error": d.get("error"), "spent": round(P.spent, 4)}) + "\n")
+        stop, empty, done = None, 0, 0
+        max_theses = int(self.spec.get("max_theses", 200))
+        while stop is None:
+            if P.spent >= P.usd_max:
+                stop = f"dollar budget reached (${P.spent:.2f} of ${P.usd_max:.2f})"
+            elif len(P.rows) >= P.n_max:
+                stop = f"strategy budget reached ({P.n_max})"
+            elif sum(1 for e in self.reg if e.get("round") is not None) >= max_theses:
+                stop = f"thesis budget reached ({max_theses})"
+            elif max_rounds is not None and done >= max_rounds:
+                stop = f"{max_rounds} rounds done"
+            else:
+                rec = self.one_round(); done += 1
+                empty = empty + 1 if not any(v not in ("invalid",) for v in rec["status"].values()) else 0
+                if empty >= max_empty:
+                    stop = f"{max_empty} rounds without a valid thesis"
+        self.pool.shutdown(wait=False)
+        P.log(f"stopped: {stop}")
+        return {"stop": stop, "rounds": self.round, "theses": len(self.reg), "confirmed": [e["id"] for e in self.reg if e.get("confirmed")],
+                "strategies": [r["n"] for r in P.rows if r.get("thesis")], "successes": [r["n"] for r in P.rows if r.get("success")],
+                "spent": round(P.spent, 4)}

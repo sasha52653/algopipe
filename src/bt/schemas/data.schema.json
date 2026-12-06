@@ -51,7 +51,8 @@
      "funding",
      "spot",
      "premium",
-     "asset_ctx"
+     "asset_ctx",
+     "unlocks"
     ]
    },
    "uniqueItems": true

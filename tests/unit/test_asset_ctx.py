@@ -141,3 +141,47 @@ def test_rebuilt_bars_from_the_archive(tmp_path):
     assert abs(first["open"] - 100.01) < 1e-9 and abs(first["close"] - (100 + 240 / 100.0)) < 1e-9 and first["high"] == first["close"]
     at24 = b[T == 24].iloc[0]                                               # closed by the next day's first snapshot
     assert abs(at24["close"] - 100.0) < 1e-9 and abs(at24["volume"] - 6e6 / 6 / 100.0) < 1e-9 and at24["avail_time"] == at24["time"]
+
+
+def test_unlocks_import_panel_and_features(tmp_path):
+    """DefiLlama schedules -> the unlocks table by asset -> panel meta -> unlock_days / unlock_since / unlock_size."""
+    import json, os
+    from bt.data import importers as IM, snapshot as snap, panel as P
+    from bt.data.store import Store
+    from bt.features import Context
+    from test_data import bars, T0, H4
+    D = 86400
+    src = tmp_path / "unl"; src.mkdir()
+    d0 = T0 // 10**9 // D                                                   # T0's day
+    json.dump({"data": [{"gecko_id": "aaa-coin", "protocolSlug": "aaa", "events": [
+        {"timestamp": (d0 + 3) * D, "unlockType": "cliff", "kind": "scheduled", "category": "insiders", "noOfTokens": [50]},
+        {"timestamp": (d0 + 3) * D, "unlockType": "cliff", "kind": "scheduled", "category": "airdrop", "noOfTokens": [10]},
+        {"timestamp": (d0 + 6) * D, "unlockType": "cliff", "kind": "scheduled", "category": "ecosystem", "noOfTokens": [2]},
+        {"timestamp": (d0 + 4) * D, "unlockType": "linear", "kind": "scheduled", "category": "insiders", "noOfTokens": [99]}]},
+        {"gecko_id": "dup1", "protocolSlug": "d1", "events": [{"timestamp": (d0 + 3) * D, "unlockType": "cliff", "category": "insiders", "noOfTokens": [1]}]},
+        {"gecko_id": "dup2", "protocolSlug": "d2", "events": []}]}, open(src / "index.json", "w"))
+    json.dump([{"id": "aaa-coin", "symbol": "aaa"}, {"id": "dup1", "symbol": "dd"}, {"id": "dup2", "symbol": "dd"}], open(src / "cglist.json", "w"))
+    json.dump({"documentedData": {"data": [{"label": "x", "data": [{"timestamp": (d0 + k) * D, "unlocked": 1000.0} for k in range(10)]}]}},
+              open(src / "sched_aaa.json", "w"))
+    st = Store(str(tmp_path / "s"))
+    r = IM.import_unlocks(st, str(src), log=lambda m: None)
+    assert r["rows"] == 3 and r["skipped"]["symbol shared"] == 2           # the DD symbol belongs to two projects: left out
+    st.write("binance_archive", "bars", "4h", pd.concat([bars("binance:perp:AAAUSDT", 60), bars("binance:perp:BBBUSDT", 60)], ignore_index=True))
+    snap.create(st, "u", "test")
+    spec = {"schema": "data/1", "snapshot": "u", "venue": "binance", "bar": "4h", "tables": ["bars", "unlocks"],
+            "from": pd.Timestamp(T0 + H4, unit="ns", tz="UTC").isoformat(), "to": pd.Timestamp(T0 + 60 * H4, unit="ns", tz="UTC").isoformat()}
+    pn = P.build(st, spec)
+    assert set(pn.meta["unlocks"]) == {"binance:perp:AAAUSDT"}
+    cx = Context(pn, np.ones(pn.shape, bool), "binance:perp:AAAUSDT")
+    a = list(pn.instruments).index("binance:perp:AAAUSDT"); b = 1 - a
+    t = pn.times; day3, day6 = (d0 + 3) * D * 10**9, (d0 + 6) * D * 10**9
+    ud = cx.get("unlock_days", min_size=0.01, kind="any")
+    i = int(np.searchsorted(t, day3 - 24 * 3600 * 10**9))                   # a day before the cliff
+    assert abs(ud[i, a] - (day3 - t[i]) / 86400e9) < 1e-9 and np.isnan(ud[:, b]).all()
+    j = int(np.searchsorted(t, day3, side="right"))                         # after day 3: the next is day 6 (size 0.002 < 1% -> none)
+    assert np.isnan(ud[j, a]) and abs(cx.get("unlock_days", min_size=0.001, kind="any")[j, a] - (day6 - t[j]) / 86400e9) < 1e-9
+    us = cx.get("unlock_size", days=2, kind="insider")
+    assert abs(us[i, a] - 0.05) < 1e-12 and us[j, a] == 0 and np.isnan(us[i, b])
+    assert abs(cx.get("unlock_size", days=2, kind="any")[i, a] - 0.06) < 1e-12   # insider and other rows of one day add up
+    ss = cx.get("unlock_since", min_size=0.01, kind="insider")
+    assert np.isnan(ss[i, a]) and abs(ss[j, a] - (t[j] - day3) / 86400e9) < 1e-9

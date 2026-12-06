@@ -1,5 +1,6 @@
 """python -m pilot run --config pilots/... [--proposer random --seed 0] [--runs DIR --out DIR --campaign NAME]
 python -m pilot council --config pilots/... [--rounds N]
+python -m pilot theses --config pilots/... [--rounds N]   the thesis council (mechanism first; the config's "theses" section)
 python -m pilot backfill --config pilots/... earlier strategies run on the config's whole development window (no new trials)
 python -m pilot fingerprint                  the backtester's code fingerprint (what a config pins as bt_fingerprint)
 python -m pilot report OUT [OUT ...] [--md report.md]
@@ -41,12 +42,12 @@ def _proposer(cfg, a):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m pilot"); sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fingerprint")
-    for name in ("run", "prompt", "council", "backfill"):
+    for name in ("run", "prompt", "council", "backfill", "theses"):
         p = sub.add_parser(name); p.add_argument("--config", required=True)
         p.add_argument("--proposer", choices=["llm", "random"], default="llm"); p.add_argument("--seed", type=int, default=0)
         p.add_argument("--runs"); p.add_argument("--out"); p.add_argument("--campaign"); p.add_argument("--proposals", type=int); p.add_argument("--usd", type=float)
         p.add_argument("--model", help="OpenRouter model id in place of the config's"); p.add_argument("--no-kb", action="store_true", help="without the knowledge base")
-        if name == "council":
+        if name in ("council", "theses"):
             p.add_argument("--rounds", type=int, help="stop after this many rounds")
     p = sub.add_parser("report"); p.add_argument("outs", nargs="+"); p.add_argument("--md"); p.add_argument("--json")
     p.add_argument("--first", type=int, help="only the first N proposals of each arm")
@@ -85,6 +86,15 @@ def main(argv=None):
     from .loop import Pilot
     if a.cmd == "backfill":
         Pilot(cfg, None, log).backfill(); return 0
+    if a.cmd == "theses":
+        from .thesis_council import ThesisCouncil
+        pl = Pilot(cfg, None, log)
+        th = dict(cfg["theses"])
+        if th.get("prior_notes") and not os.path.isabs(os.path.expanduser(th["prior_notes"])):     # relative to the config file
+            th["prior_notes"] = os.path.join(os.path.dirname(os.path.abspath(a.config)), th["prior_notes"])
+        co = ThesisCouncil(pl, th, cfg["brief"].format(n_max=cfg["budget"]["proposals"]), (cfg.get("model") or {}).get("key_file"))
+        log(json.dumps(co.run(max_rounds=a.rounds)))
+        return 0
     if a.cmd == "council":
         from .council import Council
         pl = Pilot(cfg, None, log)

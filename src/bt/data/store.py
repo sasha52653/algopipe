@@ -18,9 +18,12 @@ TABLES = {
     "book_snapshots": ["time", "instrument", "side", "level", "price", "size"],
     "asset_ctx": ["time", "instrument", "mark", "oracle", "mid", "premium", "funding", "open_interest", "day_volume_usd", "impact_bid", "impact_ask"],
     "instruments": ["time", "instrument", "venue", "kind", "asset", "symbol", "multiplier", "max_leverage", "size_decimals", "delisted"],
+    # scheduled token unlocks (cliffs) by asset: instrument holds the asset's symbol (e.g. "ARB"), kind insider | other,
+    # size = tokens / supply unlocked before the day
+    "unlocks": ["time", "instrument", "kind", "tokens", "supply_before", "size"],
 }
 T_MIN, T_MAX = 1420070400 * 10**9, 4102444800 * 10**9          # 2015-01-01 .. 2100-01-01, ns
-KEYS = {"book_snapshots": ["time", "instrument", "side", "level"]}
+KEYS = {"book_snapshots": ["time", "instrument", "side", "level"], "unlocks": ["time", "instrument", "kind"]}
 
 
 def by_day(table: str, bar: str | None) -> bool:

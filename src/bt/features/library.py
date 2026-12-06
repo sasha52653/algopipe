@@ -256,6 +256,71 @@ def px_gap(cx: Context, join: str = "bn") -> np.ndarray:
     return np.log(_F(cx, cx.panel["close"]) / o.where(o > 0)).to_numpy()
 
 
+def _unlock_events(cx: Context, min_size: float, kind: str):
+    """Per column: (event times, sizes) of the asset's scheduled unlocks of at least min_size and the kind, or None when
+    the asset has no documented schedule. A schedule is known ahead, so future dates may be read."""
+    u = cx.panel.meta.get("unlocks")
+    if u is None:
+        raise ValueError("unlock features need the unlocks table: data with \"unlocks\" in its tables")
+    if kind not in ("any", "insider", "other"):
+        raise ValueError("unlock kind must be 'any', 'insider' or 'other'")
+    out = []
+    for i in cx.panel.instruments:
+        d = u.get(i)
+        if d is None:
+            out.append(None); continue
+        k = d["size"] >= min_size
+        if kind != "any":
+            k &= d["insider"] if kind == "insider" else ~d["insider"]
+        t, sz = d["time"][k], d["size"][k]
+        if len(t):                                                            # an insider and an other row on one day: one event
+            ut, inv = np.unique(t, return_inverse=True)
+            t, sz = ut, np.bincount(inv, weights=sz)
+        out.append((t, sz))
+    return out
+
+
+@feature("unlock_days")
+def unlock_days(cx: Context, min_size: float = 0.01, kind: str = "any") -> np.ndarray:
+    """Days until the asset's next scheduled unlock (cliff) of at least min_size of the supply unlocked before it
+    (kind 'any', 'insider': team, investors, private sale; 'other'); missing when none is scheduled or the asset has no
+    documented schedule."""
+    T = cx.panel.times; out = np.full(cx.panel.shape, np.nan)
+    for j, ev in enumerate(_unlock_events(cx, min_size, kind)):
+        if ev is None or not len(ev[0]):
+            continue
+        k = np.searchsorted(ev[0], T, side="right")
+        ok = k < len(ev[0])
+        out[ok, j] = (ev[0][k[ok]] - T[ok]) / 86_400e9
+    return out
+
+
+@feature("unlock_since")
+def unlock_since(cx: Context, min_size: float = 0.01, kind: str = "any") -> np.ndarray:
+    """Days since the asset's last scheduled unlock of at least min_size (as unlock_days); missing before the first."""
+    T = cx.panel.times; out = np.full(cx.panel.shape, np.nan)
+    for j, ev in enumerate(_unlock_events(cx, min_size, kind)):
+        if ev is None or not len(ev[0]):
+            continue
+        k = np.searchsorted(ev[0], T, side="right") - 1
+        ok = k >= 0
+        out[ok, j] = (T[ok] - ev[0][k[ok]]) / 86_400e9
+    return out
+
+
+@feature("unlock_size")
+def unlock_size(cx: Context, days: int = 14, kind: str = "any") -> np.ndarray:
+    """Total size (fraction of the supply unlocked before) of the asset's scheduled unlocks in the next `days` days;
+    0 when none, missing when the asset has no documented schedule."""
+    T = cx.panel.times; out = np.full(cx.panel.shape, np.nan); w = int(days * 86_400e9)
+    for j, ev in enumerate(_unlock_events(cx, 0.0, kind)):
+        if ev is None:
+            continue
+        cs = np.concatenate([[0.0], np.cumsum(ev[1])])
+        out[:, j] = cs[np.searchsorted(ev[0], T + w, side="right")] - cs[np.searchsorted(ev[0], T, side="right")]
+    return out
+
+
 @feature("listing_age_days")
 def listing_age_days(cx: Context) -> np.ndarray:
     """Days since the instrument's first bar in the snapshot; NaN where it was present from the data's first bar."""

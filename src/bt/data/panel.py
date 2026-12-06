@@ -14,6 +14,7 @@ Relisted symbols: a snapshot may carry meta/relistings.csv (instrument, until, o
 one instrument and the start of another, never a gap the close is carried across.
 """
 from __future__ import annotations
+import re
 import os
 from dataclasses import dataclass, field
 import numpy as np, pandas as pd
@@ -148,6 +149,35 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
             for k in np.flatnonzero(np.diff(times[bs]) > DAY_NS):
                 first = int(np.searchsorted(times, times[bs[k]] + DAY_NS, side="right"))
                 out[first:bs[k + 1], j] = np.nan
+    return out
+
+
+UNLOCK_SOURCES = ("defillama",)
+
+
+def asset_of(inst: str, symbols: dict) -> str:
+    """The asset an instrument trades: from the symbols table, else from its id (hl:perp:kPEPE, binance:perp:1000PEPEUSDT -> PEPE)."""
+    if inst in symbols:
+        return str(symbols[inst])
+    s = inst.split(":", 2)[-1]
+    if inst.startswith("binance:"):
+        s = re.sub(r"(USDT|USDC|BUSD)$", "", s)
+    return re.sub(r"^(1000000|1000|k)(?=[A-Z0-9])", "", s)
+
+
+def _unlocks(store: Store, man: dict, insts: list, verify: bool) -> dict:
+    """Scheduled unlocks of each instrument's asset, all dates (a schedule is known ahead): {instrument: {"time", "size",
+    "insider"}} for the instruments whose asset has a documented schedule; others are absent (unknown, not none)."""
+    df, _ = _read(store, man, list(UNLOCK_SOURCES), "unlocks", None, None, verify, key=("time", "instrument", "kind"))
+    if not len(df):
+        raise ValueError(f"the unlocks table is empty in snapshot {man['id']}: import it (bt.data.importers.import_unlocks) and re-snapshot")
+    sym = _symbols(store, man); sym = dict(zip(sym["instrument"], sym["asset"]))
+    g = {a: d.sort_values("time") for a, d in df.groupby("instrument")}
+    out = {}
+    for i in insts:
+        d = g.get(asset_of(i, sym))
+        if d is not None:
+            out[i] = {"time": d["time"].to_numpy(np.int64), "size": d["size"].to_numpy(float), "insider": (d["kind"] == "insider").to_numpy()}
     return out
 
 
@@ -371,6 +401,8 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
         fields.update(_asset_ctx(cd, times, insts))
     first, start = _first_times(store, man, sources, table, bar, insts, verify)
     meta = {"main": np.ones(len(insts), bool), "first_time": first, "data_start": start, "joins": {}, "flow": spec.get("flow_from", "own")}
+    if "unlocks" in spec.get("tables", []):
+        meta["unlocks"] = _unlocks(store, man, insts, verify)
     extra_cols = {}
     for ex in spec.get("extra", []):
         alias = ex.get("as") or f"{VENUE_CODE[ex['venue']]}_{ex.get('kind', 'perp')}"

@@ -179,3 +179,63 @@ def import_symbol_map(store: Store, map_json: str) -> int:
     d = os.path.join(store.root, "meta"); os.makedirs(d, exist_ok=True)
     pd.DataFrame(rows).drop_duplicates().sort_values(["asset", "instrument"]).to_csv(os.path.join(d, "symbols.csv"), index=False)
     return len(rows)
+
+
+UNLOCK_INSIDER = {"insiders", "privateSale"}
+UNLOCK_OTHER = {"ecosystem", "airdrop", "publicSale", "community", "farming", "staking", "liquidity", "noncirculating"}
+
+
+def import_unlocks(store: Store, src_dir: str, log=print, source: str = "defillama") -> dict:
+    """Scheduled token unlocks from DefiLlama's public datasets (downloaded by scripts/fetch_unlocks.sh into src_dir:
+    emissionsIndex as index.json, CoinGecko's coin list as cglist.json, emissions/<slug> as sched_<slug>.json) into the
+    unlocks table, by asset symbol: one row per asset, day and kind (insider: insiders and private sale; other: the rest),
+    with tokens and their size against the supply unlocked by the day before. Only scheduled cliffs (not linear vesting).
+    A symbol two listed projects share is left out (the coins could not be told apart).
+
+    Caveat: the schedules are today's documentation of each project; a schedule revised later shows its final version,
+    so history may hold unlocks that were announced, or resized, only after the fact."""
+    import collections
+    idx = json.load(open(os.path.join(src_dir, "index.json")))["data"]
+    cg = {c["id"]: str(c["symbol"]).upper() for c in json.load(open(os.path.join(src_dir, "cglist.json")))}
+    sym = lambda e: cg.get(e.get("gecko_id") or "") or str(((e.get("tokenPrice") or [{}])[0]).get("symbol") or "").upper() or None
+    owners = collections.defaultdict(set)
+    for e in idx:
+        s = sym(e)
+        if s:
+            owners[s].add(e.get("protocolSlug"))
+    rows, skip = [], collections.Counter()
+    for e in idx:
+        s = sym(e)
+        if not s:
+            skip["no symbol"] += 1; continue
+        if len(owners[s]) > 1:
+            skip["symbol shared"] += 1; continue
+        evs = [ev for ev in e.get("events") or [] if ev.get("unlockType") == "cliff" and ev.get("kind", "scheduled") == "scheduled"
+               and ev.get("category") in UNLOCK_INSIDER | UNLOCK_OTHER]
+        if not evs:
+            continue
+        p = os.path.join(src_dir, f"sched_{e['protocolSlug']}.json")
+        try:
+            sd = json.load(open(p))["documentedData"]["data"]
+        except Exception:                                                     # noqa: BLE001 - not downloaded or no schedule
+            skip["no schedule"] += 1; continue
+        cum = collections.defaultdict(float)
+        for lab in sd:
+            for r in lab.get("data") or []:
+                cum[int(r["timestamp"]) // 86400] += float(r.get("unlocked") or 0)
+        days = sorted(cum)
+        by = collections.defaultdict(lambda: {"insider": 0.0, "other": 0.0})
+        for ev in evs:
+            by[int(ev["timestamp"]) // 86400]["insider" if ev["category"] in UNLOCK_INSIDER else "other"] += float(sum(ev.get("noOfTokens") or [0]))
+        for d, v in by.items():
+            prev = [x for x in days if x < d]
+            before = cum[prev[-1]] if prev else 0.0
+            if before <= 0:
+                skip["no supply before"] += 1; continue
+            for kind, n in v.items():
+                if n > 0:
+                    rows.append({"time": d * 86400 * 10**9, "instrument": s, "kind": kind, "tokens": n, "supply_before": before, "size": n / before})
+    df = pd.DataFrame(rows)
+    r = store.write(source, "unlocks", None, df) if len(df) else {"added": 0, "conflicts": 0, "files": 0}
+    log(f"unlocks: {len(df)} rows for {df['instrument'].nunique() if len(df) else 0} assets; skipped {dict(skip)}; {r}")
+    return dict(r, rows=len(df), skipped=dict(skip))
