@@ -296,6 +296,7 @@ def summary(res: dict) -> str:
     pr = "; ".join(f"{p['kind']}({p['expect']}) " + ("untestable" if p.get("holds") is None else "held" if p["holds"] else "failed")
                    for p in res["predictions"])
     return (f"{res['events']} events on {res['coins']} coins; primary h={P['horizon']}: net mean {fmt(P['mean'])} t {P['t']:.2f} "
+            f"(before costs and funding {fmt(P.get('gross_mean'))}) "
             f"(needed {v['t_required']}), median {fmt(P['median'])}, 5th pct {fmt(P['p5'])}, top-5 coins share "
             f"{'n/a' if P['top5_share'] is None else format(P['top5_share'], '.0%')}, without them {fmt(P['mean_ex_top5'])}, funding {fmt(P.get('funding_mean'))}"
             f" | by horizon {hz} | predictions: {pr} | " + ("PASSED development" if v["pass"] else "failed: " + "; ".join(v["reasons"])))
