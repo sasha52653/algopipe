@@ -60,6 +60,10 @@ def test_a_round_tests_theses_and_keeps_validation_out_of_prompts(tcfg, monkeypa
     # resumed: the registry and the plan come back, and the bar counts tested theses
     co2 = TC.ThesisCouncil(LP.Pilot(tcfg, None, log=lambda m: None), SPEC, "brief", None)
     assert co2.n_tested() == 1 and co2.round == 1 and co2.plan["economist"] == "forced sellers"
+    assert e1["campaign"] == "th"
+    # the thesis budget counts this campaign's theses only (the registry is shared across campaigns)
+    co3 = TC.ThesisCouncil(LP.Pilot(dict(tcfg, campaign="th-next"), None, log=lambda m: None), dict(SPEC, max_theses=2), "brief", None)
+    assert co3.run(max_rounds=3)["rounds"] == 2
 
 
 def test_revisions_duplicates_confirmation_and_the_engineer(tcfg, monkeypatch):

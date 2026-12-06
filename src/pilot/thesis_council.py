@@ -313,7 +313,7 @@ class ThesisCouncil(Council):
         if req and self.desk and th is None and not err:                       # a data request only
             rid = self.desk.file(req, {"round": self.round, "role": a["role"], "thesis": None})
             self.log_calls(calls)
-            return {"id": i, "round": self.round, "member": a["role"], "model": self.members[a["role"]]["id"], "task": a["task"], "thesis": None,
+            return {"id": i, "campaign": self.P.campaign, "round": self.round, "member": a["role"], "model": self.members[a["role"]]["id"], "task": a["task"], "thesis": None,
                     "request_only": rid, "cost": round(sum(c.get("cost") or 0 for c in calls), 5)}
         rev = None
         try:
@@ -330,7 +330,7 @@ class ThesisCouncil(Council):
             except TH.ThesisError as ex:
                 err = f"{err} (repair failed: {ex})"
         self.log_calls(calls)
-        e = {"id": i, "round": self.round, "member": a["role"], "model": self.members[a["role"]]["id"], "task": a["task"],
+        e = {"id": i, "campaign": self.P.campaign, "round": self.round, "member": a["role"], "model": self.members[a["role"]]["id"], "task": a["task"],
              "thesis": th if isinstance(th, dict) else None, "cost": round(sum(c.get("cost") or 0 for c in calls), 5)}
         if req and self.desk:
             e["request"] = self.desk.file(req, {"round": self.round, "role": a["role"], "thesis": i})
@@ -578,7 +578,7 @@ class ThesisCouncil(Council):
                 stop = f"dollar budget reached (${P.spent:.2f} of ${P.usd_max:.2f})"
             elif len(P.rows) >= P.n_max:
                 stop = f"strategy budget reached ({P.n_max})"
-            elif sum(1 for e in self.reg if e.get("round") is not None) >= max_theses:
+            elif sum(1 for e in self.reg if e.get("campaign") == P.campaign) >= max_theses:   # this campaign's theses (the registry is shared)
                 stop = f"thesis budget reached ({max_theses})"
             elif max_rounds is not None and done >= max_rounds:
                 stop = f"{max_rounds} rounds done"
