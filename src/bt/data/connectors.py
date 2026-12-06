@@ -161,6 +161,23 @@ def aggregate_fills(lines, hour_end_ns: int | None = None) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _fills_hour(bucket: str, pre: str, day: str, hour: int, tmp: str) -> tuple[pd.DataFrame, int]:
+    """One hour file: download, aggregate, delete (a worker process: JSON parsing needs its own core)."""
+    import lz4.frame
+    f = os.path.join(tmp, f"{day}_{hour}.lz4")
+    r = subprocess.run(["aws", "s3", "cp", "--quiet", f"{bucket}/{pre}/{day}/{hour}.lz4", f, "--request-payer", "requester"],
+                       capture_output=True, text=True, timeout=900)
+    if r.returncode != 0 or not os.path.exists(f):
+        return pd.DataFrame(), 0
+    n = os.path.getsize(f)
+    try:
+        end = int(pd.Timestamp(day, tz="UTC").value) + (hour + 1) * HOUR_NS
+        with lz4.frame.open(f, "rt") as fh:
+            return aggregate_fills((x.rstrip("\n") for x in fh), end), n
+    finally:
+        os.remove(f)
+
+
 class HyperliquidFills:
     name, table, source, venue = "hl_fills", "hl_flow", "hyperliquid_node", "hyperliquid"
     BUCKET = "s3://hl-mainnet-node-data"
@@ -200,32 +217,21 @@ class HyperliquidFills:
                 "note": f"{len(days)} days, streamed hour by hour (little disk); about {gb * S3_EGRESS_USD_GB:.0f} USD of S3 egress"}
 
     def one(self, pre: str, day: str, hour: int, tmp: str) -> tuple[pd.DataFrame, int]:
-        import lz4.frame
-        f = os.path.join(tmp, f"{day}_{hour}.lz4")
-        r = self._aws("cp", "--quiet", f"{self.BUCKET}/{pre}/{day}/{hour}.lz4", f)
-        if r.returncode != 0 or not os.path.exists(f):
-            return pd.DataFrame(), 0
-        n = os.path.getsize(f)
-        try:
-            end = int(pd.Timestamp(day, tz="UTC").value) + (hour + 1) * HOUR_NS
-            with lz4.frame.open(f, "rt") as fh:
-                return aggregate_fills((x.rstrip("\n") for x in fh), end), n
-        finally:
-            os.remove(f)
+        return _fills_hour(self.BUCKET, pre, day, hour, tmp)
 
     def run(self, store: Store, args: dict, log=print, stop=lambda: False) -> dict:
         p, prog = _progress(store, self.name); done = set(prog.setdefault("days", []))
         tmp = os.path.expanduser(args.get("tmp", "~/hl-fills-tmp")); os.makedirs(tmp, exist_ok=True)
         tot = {"days": 0, "rows": 0, "bytes": 0}
         budget = float(args.get("usd_max", 1e9))
-        with cf.ThreadPoolExecutor(int(args.get("workers", 4))) as pool:
+        with cf.ProcessPoolExecutor(int(args.get("workers", 4))) as pool:
             for pre, d in self.hours(args):
                 if stop() or tot["bytes"] / 1e9 * S3_EGRESS_USD_GB >= budget or not disk_ok(store.root):
                     tot["stopped"] = ("stop requested" if stop() else "budget reached" if tot["bytes"] / 1e9 * S3_EGRESS_USD_GB >= budget
                                       else f"less than {MIN_FREE_GB} GB of disk free"); break
                 if d in done:
                     continue
-                res = list(pool.map(lambda h: self.one(pre, d, h, tmp), range(24)))
+                res = list(pool.map(_fills_hour, [self.BUCKET] * 24, [pre] * 24, [d] * 24, range(24), [tmp] * 24))
                 df = pd.concat([x for x, _ in res if len(x)], ignore_index=True) if any(len(x) for x, _ in res) else pd.DataFrame()
                 if len(df):
                     df = df.groupby(["time", "instrument"], as_index=False).sum()  # an hour's fills split over two files
