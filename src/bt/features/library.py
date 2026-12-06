@@ -232,6 +232,28 @@ def prem(cx: Context, bars: int = 6) -> np.ndarray:
     return _ctx(cx, "premium").rolling(bars, min_periods=max(1, bars // 2)).mean().to_numpy()
 
 
+def _join(cx: Context, field: str, join: str) -> pd.DataFrame:
+    k = f"{join}.{field}"
+    if k not in cx.panel.fields:
+        raise ValueError(f"this feature needs the data's join {join!r} with its {field} (the Hyperliquid data joins Binance as 'bn' with bars and funding)")
+    return _F(cx, cx.panel[k])
+
+
+@feature("fund_gap")
+def fund_gap(cx: Context, bars: int, join: str = "bn") -> np.ndarray:
+    """Funding paid on this market minus funding on the same asset on the joined exchange, summed over `bars` bars
+    (fractions of notional; > 0: longs pay more here). The carry of a hedged pair short here and long there."""
+    d = _F(cx, cx.panel["funding"]) - _join(cx, "funding", join)
+    return d.rolling(bars, min_periods=bars).sum().to_numpy()
+
+
+@feature("px_gap")
+def px_gap(cx: Context, join: str = "bn") -> np.ndarray:
+    """log(close here / close of the same asset on the joined exchange): the price gap between the two venues."""
+    o = _join(cx, "close", join)
+    return np.log(_F(cx, cx.panel["close"]) / o.where(o > 0)).to_numpy()
+
+
 @feature("listing_age_days")
 def listing_age_days(cx: Context) -> np.ndarray:
     """Days since the instrument's first bar in the snapshot; NaN where it was present from the data's first bar."""

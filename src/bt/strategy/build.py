@@ -26,7 +26,7 @@ class InvalidSpec(ValueError):
 PORTFOLIO_KEYS = {"top_bottom": {"n_long", "n_short", "gross", "weight", "min_names"},
                   "bucket_neutral": {"share_per_side", "weight", "neutral_to", "gross", "min_names", "min_per_bucket", "min_held", "buckets"},
                   "basket": {"side", "gross", "weight", "exclude_after_rise", "hedge", "when"},
-                  "pair": {"join", "main_side", "partner_side", "size", "when"},
+                  "pair": {"join", "main_side", "partner_side", "size", "when", "by_sign"},
                   "fixed_weights": {"weights"}}
 REQUIRED = {"pair": ("join",), "fixed_weights": ("weights",)}
 RISK_KEYS = {"max_weight": ("per_instrument",), "max_gross": ("gross",), "vol_target": ("annual_vol",), "kill_switch": ("drawdown_pct",)}
@@ -230,9 +230,15 @@ def _decisions(spec: dict, cx: Context, x, full) -> np.ndarray:
             act &= E.truth(E.evaluate(E.parse(pf["when"], cx.bpd), cx))
         ix = {c: j for j, c in enumerate(full.instruments)}
         act_full = np.zeros(full.shape, bool); act_full[:, [ix[c] for c in pn.instruments]] = act
+        sign = None
+        if pf.get("by_sign"):                                 # the formula's sign sets each asset's direction
+            if x is None:
+                raise ValueError("pair by_sign needs an expression signal: its sign sets the direction of each asset's two legs")
+            sign = np.zeros(full.shape); sign[:, [ix[c] for c in pn.instruments]] = np.sign(np.nan_to_num(x))
+            act_full &= sign != 0
         return PF.apply_risk(PF.pair(act_full, full.meta["joins"][join], full.instruments, pf.get("main_side", -1.0),
-                                     pf.get("partner_side", 1.0), pf.get("size", 1.0), len(spec["universe"].get("include", [])) or None),
-                             spec.get("risk"))
+                                     pf.get("partner_side", 1.0), pf.get("size", 1.0), len(spec["universe"].get("include", [])) or None,
+                                     sign=sign), spec.get("risk"))
     elif kind == "fixed_weights":
         Wt = PF.fixed_weights(pf["weights"], pn.instruments, len(pn.times), np.isfinite(pn["close"]))
     Wt = PF.apply_risk(Wt, spec.get("risk"))

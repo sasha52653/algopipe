@@ -27,6 +27,8 @@ DESCRIBE = {
     "size_z": "log(volume per trade) minus its 7-day mean",
     "funding_ann": "funding rate over the last `bars` bars, annualized (positive = longs pay shorts)",
     "dollar_volume": "volume x close of the bar",
+    "fund_gap": "funding here minus funding on the same coin on Binance, summed over `bars` bars (4h Hyperliquid, whose data joins Binance as 'bn')",
+    "px_gap": "log(close here / close of the same coin on Binance): the price gap between the venues (4h Hyperliquid)",
     "oi_chg": "change in log open interest (in coins) over `bars` bars (Hyperliquid data with the asset_ctx table only)",
     "oi_turn": "log(open interest in dollars / 24h dollar volume) (Hyperliquid, asset_ctx)",
     "spread": "log mean impact spread in bps over `bars` bars, the cost of trading a standard size (Hyperliquid, asset_ctx)",
@@ -118,13 +120,13 @@ Formula language: numbers, + - * /, comparisons (< <= > >= == !=), parentheses, 
      rank(x) is the percentile rank minus 0.5; top(x, n)/bottom(x, n) are 1 for the n largest/smallest, else 0;
      winsor(x, q) clips at the q and 1-q quantiles; demean_within(x, group) demeans within groups of a bucket feature
      (at most 64 distinct values, e.g. vol_bucket; a continuous feature is an error).
-  Time-series (per instrument, windows in bars; 6 bars = 1 day): {fn(TS)}; mean/std/sum take an optional third
+  Time-series (per instrument, windows in bars of the strategy's timeframe: on 4h 6 bars = 1 day, on 1d 1 bar = 1 day): {fn(TS)}; mean/std/sum take an optional third
      argument min_periods; corr(x, y, n).
   Element-wise: {fn(EL)}; where(cond, a, b); conditions treat NaN as false.
-  Limits: at most {MAX_NODES} nodes, depth {MAX_DEPTH}, windows up to {MAX_DAYS} days ({MAX_DAYS * 6} bars).
+  Limits: at most {MAX_NODES} nodes, depth {MAX_DEPTH}, windows up to {MAX_DAYS} days ({MAX_DAYS * 6} bars on 4h).
   Every value at bar T uses only data up to the close of T (the engine guarantees it; you cannot look ahead).
 
-Features (call by name with keyword parameters; windows `bars` are 4h bars, `days` are days):
+Features (call by name with keyword parameters; windows `bars` are bars of the strategy's timeframe, `days` are days):
 {features()}
 
 Portfolio (positions are weights on a fixed capital of 1; gross = sum of absolute weights):
@@ -135,6 +137,12 @@ Portfolio (positions are weights on a fixed capital of 1; gross = sum of absolut
      "exclude_after_rise": {{"pct": p, "bars": n}}, "hedge": {{"instrument": "factor"|"majors", "ratio": r}}}} - equal
      weights on every eligible instrument where `when` is true; optional squeeze guard (a member that rose more than p
      over n bars is dropped) and hedge with the factor (BTC) or the 10 most liquid coins.
+  pair (two exchanges, 4h Hyperliquid only): {{"type": "pair", "join": "bn", "by_sign": true, "size": 1.0, "hold_bars": H,
+     "when": "<formula>"}} with an expression signal - for each eligible coin where `when` is true and the signal is not
+     zero, the Hyperliquid perp is held at -sign(signal) x size/n and the same coin's Binance perp at +sign(signal) x
+     size/n (n = coins that could be paired so far): a hedged position with no market exposure that earns the funding
+     difference (fund_gap) and the convergence of the price gap (px_gap), and pays both venues' fees and funding. A
+     positive signal shorts Hyperliquid and buys Binance. Without by_sign the legs are short Hyperliquid, long Binance.
   Only weight "equal" is available.
   hold_bars H: each bar a new sub-book is decided; the position is the average of the last H sub-books (staggered).
   A sub-book decided at a bar's close trades at that close.

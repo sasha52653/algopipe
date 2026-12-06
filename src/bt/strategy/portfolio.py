@@ -121,7 +121,7 @@ def basket(members: np.ndarray, close: np.ndarray, side: str = "short", gross: f
 
 
 def pair(active: np.ndarray, partner_of: dict, instruments, main_side: float = -1.0, partner_side: float = 1.0,
-         size: float = 1.0, n_listed: int | None = None, **_) -> np.ndarray:
+         size: float = 1.0, n_listed: int | None = None, sign: np.ndarray | None = None, **_) -> np.ndarray:
     """Two legs per asset: main instrument and its partner (another venue or market of the same asset).
     Where active[t, i], the main leg holds main_side x w and the partner partner_side x w, w = size / n_listed
     (n_listed = number of main instruments the strategy lists, so an asset's size does not jump when another drops out)."""
@@ -134,9 +134,9 @@ def pair(active: np.ndarray, partner_of: dict, instruments, main_side: float = -
         w = size / np.maximum(seen, 1)
     for i, ins in enumerate(instruments):
         if ins in partner_of and active[:, i].any():
-            j = col[partner_of[ins]]
-            Wt[:, i] += np.where(active[:, i], main_side * w, 0.0)
-            Wt[:, j] += np.where(active[:, i], partner_side * w, 0.0)
+            j = col[partner_of[ins]]; sg = 1.0 if sign is None else sign[:, i]   # sign: flips both legs per asset and bar
+            Wt[:, i] += np.where(active[:, i], main_side * w * sg, 0.0)
+            Wt[:, j] += np.where(active[:, i], partner_side * w * sg, 0.0)
     return Wt
 
 

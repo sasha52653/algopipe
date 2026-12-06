@@ -689,9 +689,10 @@ class Pilot:
         dates, each with its own gate): {name: {net, sharpe, tstat, ok}}. Unrecorded backtests on development data; a model
         strategy's walk-forward predictions there come from the same training data and refits."""
         out = {}; model = s["signal"]["type"] == "model"
-        if uses_ctx(s):
-            return {a["name"]: {"ok": True, "skipped": "uses Hyperliquid-only inputs (open interest, premium, spread), which other exchanges' data lack"}
-                    for a in self.tcfg["dev"]["also"]}
+        if uses_ctx(s) or s["portfolio"]["type"] == "pair" or re.search(r"\b(fund_gap|px_gap)\b", json.dumps(s.get("signal"))):
+            why = ("trades both exchanges at once" if s["portfolio"]["type"] == "pair" else
+                   "uses Hyperliquid-only inputs (open interest, premium, spread, or the gap to Binance), which the other data lack")
+            return {a["name"]: {"ok": True, "skipped": why} for a in self.tcfg["dev"]["also"]}
         for a in self.tcfg["dev"]["also"]:
             sig = None
             if model:

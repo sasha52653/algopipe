@@ -343,6 +343,10 @@
     "partner_side": {
      "type": "number"
     },
+    "by_sign": {
+     "type": "boolean",
+     "description": "pair: the signal's sign sets each asset's direction (both legs flip)"
+    },
     "size": {
      "type": "number",
      "exclusiveMinimum": 0

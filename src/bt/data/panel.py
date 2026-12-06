@@ -23,7 +23,8 @@ from .store import Store
 
 DAY_NS = 86400 * 10**9
 
-SOURCE_OF = {"hyperliquid": ("hyperliquid_api",), "binance": ("binance_repair", "binance_archive", "binance_api", "binance_from_1m")}     # first wins
+SOURCE_OF = {"hyperliquid": ("hyperliquid_api", "hyperliquid_from_4h"),                     # first wins; *_from_4h hold only
+             "binance": ("binance_repair", "binance_archive", "binance_api", "binance_from_1m", "binance_from_4h")}   # daily bars built from 4h
 VENUE_CODE = {"hyperliquid": "hl", "binance": "binance"}
 CTX_SOURCES = ("hyperliquid_api", "hyperliquid_s3")           # asset contexts: live hourly snapshots, then the S3 archive (first wins)
 CTX_LAG_NS = 30 * 60 * 10**9                                  # a bar at T reads the newest snapshot taken at or before T - 30 min ...
@@ -406,6 +407,10 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
                 if m in pm:
                     a[:, i] = efw[:, col[pm[m]]]
             fields[f"{alias}.funding"] = a
+            if ex.get("trade"):                                      # a traded partner pays its own venue's funding
+                for p in extra_cols:
+                    if p in col:
+                        extra_cols[p]["funding"] = efw[:, col[p]].copy()
     if extra_cols:                                                   # partner instruments as tradable columns
         add = sorted(p for p in extra_cols if p not in insts)
         allc = sorted(insts + add); pos = {c: j for j, c in enumerate(allc)}
