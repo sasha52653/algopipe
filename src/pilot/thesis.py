@@ -8,7 +8,8 @@ vanish, stability across years). The event study then runs mechanically:
   - events: bars where the formula is true for a universe member, at most one per coin per `cooldown` bars;
   - entry `delay` bars after the event bar's close, exit `h` bars later; simple returns (a short loses the full rise);
   - market-adjusted against the equal-weight universe over the same bars, signed by the direction;
-  - net of the traded side's funding and of a round-trip cost for the coin and for the hedge;
+  - net of the traded side's funding, a round trip for the coin and half a round trip for the hedge (a book of
+    overlapping events nets much of its hedge trading);
   - t-statistics clustered by period (one day, or the horizon when longer), so overlapping events are not counted
     as independent; the median, the 5th percentile and how much of the result comes from the five best coins.
 
@@ -119,6 +120,7 @@ class Study:
     universe and reused across theses."""
 
     def __init__(self, panel, factor: str, cost_rt: float):
+        """cost_rt: a round trip's cost (fees and slippage, both sides) as a fraction of notional."""
         self.pn = panel.main_view(); self.cost = float(cost_rt)
         self.factor = factor; self._cx = {}
         self.close = self.pn["close"]
@@ -154,8 +156,8 @@ class Study:
         return np.asarray(ii, int)[o], np.asarray(jj, int)[o]
 
     def returns(self, ii, jj, cx: Context, delay: int, h: int, sign: float) -> dict:
-        """Per event: gross (market-adjusted, signed), funding earned by the side, and net (plus funding, minus two round
-        trips: the coin and the hedge) returns."""
+        """Per event: gross (market-adjusted, signed), funding earned by the side, and net (plus funding, minus a round
+        trip for the coin and half one for the hedge) returns."""
         c = self.close; e = ii + delay; x = e + h
         r = c[x, jj] / c[e, jj] - 1
         with np.errstate(all="ignore"):
@@ -165,7 +167,7 @@ class Study:
         g = sign * (r - mkt)
         fund = (self.cumf[x, jj] - self.cumf[e, jj]) if self.cumf is not None else 0.0
         earned = -sign * np.asarray(fund, float) if self.cumf is not None else np.zeros_like(g)   # positive rate: longs pay
-        return {"gross": g, "net": g + earned - 2 * self.cost, "fund": earned}
+        return {"gross": g, "net": g + earned - 1.5 * self.cost, "fund": earned}
 
     def clusters(self, ii, delay, h) -> np.ndarray:
         span = max(DAY_NS, h * self.bar_ns)

@@ -83,7 +83,7 @@ def test_funding_and_costs_are_charged_to_the_traded_side():
     th = TH.check(TH0, BARS)
     a = study(panel(), cost=0.0).run(th, "2024-01-05", "2025-04-01")["primary"]
     b = study(panel(), cost=0.001).run(th, "2024-01-05", "2025-04-01")["primary"]
-    assert abs((a["mean"] - b["mean"]) - 0.002) < 1e-6                       # two round trips: the coin and the hedge
+    assert abs((a["mean"] - b["mean"]) - 0.0015) < 1e-6                      # a round trip for the coin, half one for the hedge
     c = study(panel(funding=0.0002), cost=0.0).run(th, "2024-01-05", "2025-04-01")["primary"]
     assert abs((c["mean"] - a["mean"]) - 6 * 0.0002) < 1e-6                  # a short receives positive funding for 6 bars
     assert abs(c["funding_mean"] - 6 * 0.0002) < 1e-6

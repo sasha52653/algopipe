@@ -56,8 +56,8 @@ Side predictions (each must follow from the mechanism, not from hope):
   {{"kind": "stable", "why": "..."}}                                                    the effect has the predicted sign in at least two thirds of the years
 
 How the study measures: simple returns from entry to entry + h (a short loses the full rise), minus the equal-weight universe
-over the same bars, signed by the direction, plus the funding the traded side earns, minus two round trips of cost (the
-coin and a hedge); t-statistics clustered by day (or by the horizon when longer), median, 5th percentile, and the share
+over the same bars, signed by the direction, plus the funding the traded side earns, minus a round trip of cost for the
+coin and half one for the hedge; t-statistics clustered by day (or by the horizon when longer), median, 5th percentile, and the share
 of the five best coins. A thesis passes development when: the net mean has the predicted sign with t at or above the
 current bar (shown below; it rises as the campaign tests more theses), at least {min_events} events, the median event
 wins, the result is still positive without the five best coins and those coins carry at most half of it, and at least
@@ -206,7 +206,7 @@ class ThesisCouncil(Council):
             from bt.execution import cost_rates
             P = self.P; ds = P.datas[data_key]; pn = P.sess.panel(data_key)
             fee, slip = cost_rates(P.ex, pn.main_view().instruments)
-            self.studies[data_key] = TH.Study(pn, ds.get("factor") or DEFAULT_FACTOR[ds["venue"]], float((fee + slip).mean()))
+            self.studies[data_key] = TH.Study(pn, ds.get("factor") or DEFAULT_FACTOR[ds["venue"]], 2 * float((fee + slip).mean()))
         return self.studies[data_key]
 
     def event_set(self, e: dict) -> set:
@@ -241,7 +241,9 @@ class ThesisCouncil(Council):
         e["dev"] = self.study(tc["dev"]["data"]).run(t, w["from"], w["to"], n_tested=self.n_tested())
         for a in tc["dev"].get("also") or []:
             try:
-                e["also"] = self.study(a["data"]).run(t, a.get("from", w["from"]), a.get("to", w["to"]), n_tested=self.n_tested())
+                x = self.study(a["data"]).run(t, a.get("from", w["from"]), a.get("to", w["to"]), n_tested=self.n_tested())
+                if x["events"]:                                                 # inputs that do not exist there give no events
+                    e["also"] = x
             except Exception as ex:                                             # noqa: BLE001 - a robustness view, not the test
                 e["also_error"] = f"{type(ex).__name__}: {str(ex)[:150]}"
             break
