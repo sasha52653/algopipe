@@ -73,3 +73,13 @@ def test_a_funding_pair_backtests_and_earns_the_funding_gap(tmp_path):
           "fees": {"default": {"taker_bps": 0.0, "maker_bps": 0.0}}, "funding": {"enabled": True}}
     o = api.backtest(s, spec, ex, st, str(pd.Timestamp(T0 + 34 * H4, tz="UTC")), spec["to"])
     assert o["metrics"]["funding"] > 0                               # short where funding is higher, long where lower
+
+
+def test_gap_features_are_missing_on_another_exchanges_rows(tmp_path):
+    st, spec = mk(tmp_path)
+    bn = dict(spec, venue="binance", factor="binance:perp:BBBUSDT"); bn.pop("extra")
+    pn = P.build(st, bn); cx = Context(pn, np.isfinite(pn["close"]), "binance:perp:BBBUSDT")
+    assert np.isnan(cx.get("fund_gap", bars=3)).all() and np.isnan(cx.get("px_gap")).all()
+    hl = dict(spec); hl.pop("extra"); ph = P.build(st, hl)
+    with pytest.raises(ValueError, match="join"):
+        Context(ph, np.isfinite(ph["close"]), "hl:perp:BBB").get("fund_gap", bars=3)

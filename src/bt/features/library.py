@@ -235,6 +235,8 @@ def prem(cx: Context, bars: int = 6) -> np.ndarray:
 def _join(cx: Context, field: str, join: str) -> pd.DataFrame:
     k = f"{join}.{field}"
     if k not in cx.panel.fields:
+        if not any(str(i).startswith("hl:") for i in cx.panel.instruments):   # rows of another exchange (a pooled model's training data)
+            return _F(cx, np.full(cx.panel.shape, np.nan))
         raise ValueError(f"this feature needs the data's join {join!r} with its {field} (the Hyperliquid data joins Binance as 'bn' with bars and funding)")
     return _F(cx, cx.panel[k])
 

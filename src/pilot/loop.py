@@ -448,8 +448,15 @@ class Pilot:
             return f"model signals are available on {' and '.join(b for b, t in self.T.items() if t['ml'])} bars only"
         if s["signal"]["type"] not in self.signals:
             return f"signal type must be one of {', '.join(self.signals)}"
-        if s["portfolio"]["type"] not in PORTFOLIOS:
-            return f"portfolio type must be one of {', '.join(PORTFOLIOS)}"
+        if s["portfolio"]["type"] == "pair":                                # two exchanges: the data must carry a tradable partner
+            j = s["portfolio"].get("join", "bn")
+            if not any(e.get("as") == j and e.get("trade") for e in self.datas[self.dk].get("extra") or []):
+                return f"a pair needs a tradable joined exchange {j!r}; on {s['bar']} the data has none (pairs are available on: " + \
+                    (", ".join(b for b, t in tf_configs(self.cfg).items() if any(e.get("trade") for e in self.datas[t["dev"]["data"]].get("extra") or [])) or "no timeframe") + ")"
+            if s["signal"]["type"] != "expression" and s["portfolio"].get("by_sign"):
+                return "pair with by_sign needs an expression signal (its sign sets each coin's direction)"
+        elif s["portfolio"]["type"] not in PORTFOLIOS:
+            return f"portfolio type must be one of {', '.join(PORTFOLIOS)}, or pair"
         if self.cfg.get("judge_on_strategy_venue"):
             vs = sorted({self.datas[w["data"]]["venue"] for w in judge_windows(self.tcfg)})
             if s["universe"].get("venue") not in vs:

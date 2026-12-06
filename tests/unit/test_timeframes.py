@@ -247,3 +247,12 @@ def test_an_exact_copy_of_the_reference_is_refused(cfg):
     pl = LP.Pilot(c, PR.ScriptedProposer([dict(copy.deepcopy(ref), name="a renamed copy")]), log=lambda m: None)
     assert "identical to the reference strategy" in pl.check(dict(copy.deepcopy(ref), name="a renamed copy"))
     assert pl.check(strat("-vsurge()", name="different")) is None
+
+
+def test_a_pair_is_checked_against_the_data(cfg):
+    c = copy.deepcopy(cfg)
+    pl = LP.Pilot(c, PR.ScriptedProposer([]), log=lambda m: None)
+    p = strat("vsurge()", name="pair"); p["portfolio"] = {"type": "pair", "join": "bn", "by_sign": True, "size": 1.0, "hold_bars": 3}
+    assert "needs a tradable joined exchange" in pl.check(p)
+    q = strat("vsurge()", name="x"); q["portfolio"] = {"type": "fixed_weights", "weights": {}}
+    assert "or pair" in (pl.check(q) or "")
