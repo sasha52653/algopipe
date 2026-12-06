@@ -1,6 +1,7 @@
 """python -m pilot run --config pilots/... [--proposer random --seed 0] [--runs DIR --out DIR --campaign NAME]
 python -m pilot council --config pilots/... [--rounds N]
-python -m pilot theses --config pilots/... [--rounds N]   the thesis council (mechanism first; the config's "theses" section)
+python -m pilot theses --config pilots/... [--rounds N]
+python -m pilot data list|show D1|approve D1|reject D1 --config pilots/...   the data desk: requests, jobs, drafts awaiting approval   the thesis council (mechanism first; the config's "theses" section)
 python -m pilot backfill --config pilots/... earlier strategies run on the config's whole development window (no new trials)
 python -m pilot fingerprint                  the backtester's code fingerprint (what a config pins as bt_fingerprint)
 python -m pilot report OUT [OUT ...] [--md report.md]
@@ -49,6 +50,8 @@ def main(argv=None):
         p.add_argument("--model", help="OpenRouter model id in place of the config's"); p.add_argument("--no-kb", action="store_true", help="without the knowledge base")
         if name in ("council", "theses"):
             p.add_argument("--rounds", type=int, help="stop after this many rounds")
+    p = sub.add_parser("data"); p.add_argument("action", choices=["list", "show", "approve", "reject"]); p.add_argument("draft", nargs="?")
+    p.add_argument("--config", required=True)
     p = sub.add_parser("report"); p.add_argument("outs", nargs="+"); p.add_argument("--md"); p.add_argument("--json")
     p.add_argument("--first", type=int, help="only the first N proposals of each arm")
     a = ap.parse_args(argv)
@@ -56,6 +59,24 @@ def main(argv=None):
     if a.cmd == "fingerprint":
         from .loop import bt_fingerprint
         print(bt_fingerprint()); return 0
+    if a.cmd == "data":
+        from .loop import load_config
+        from .data_requests import DataDesk
+        from . import data_drafts as DR
+        from bt.data.store import Store
+        c = load_config(a.config); dd = c["theses"]["data_desk"]
+        desk = DataDesk(dd["dir"], Store(c["store"]), c["campaign"], dd.get("usd_max", 200.0))
+        if a.action == "list":
+            print("REQUESTS\n" + desk.requests_text(100))
+            print("\nJOBS\n" + "\n".join(f"- {j['id']} {j['connector']} {desk.job_state(j)['status']} {j.get('usd', j.get('estimate', {}).get('usd', ''))} USD" for j in desk.jobs()))
+            print("\nDRAFTS\n" + "\n".join(f"- {m['id']} [{m['status']}] {(m.get('spec') or {}).get('name', '')}: {m['source'][:100]}" for m in DR.drafts(desk)))
+            print("\n" + desk.budget_text())
+        elif a.action == "show":
+            print(DR.show(desk, a.draft))
+        else:
+            m = DR.decide(desk, a.draft, a.action == "approve", os.environ.get("USER", ""))
+            print(f"{a.draft}: {m['status']} (an approved draft is downloaded, parsed and imported at the council's next round)")
+        return 0
     if a.cmd == "report":
         from . import report as RP
         outs = [os.path.expanduser(o) for o in a.outs]

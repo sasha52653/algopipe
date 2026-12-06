@@ -16,6 +16,7 @@ one instrument and the start of another, never a gap the close is carried across
 from __future__ import annotations
 import re
 import os
+import json
 from dataclasses import dataclass, field
 import numpy as np, pandas as pd
 from ..util import BAR_NS, to_ns, month_of, hash_obj
@@ -220,6 +221,35 @@ def _unlocks(store: Store, man: dict, insts: list, verify: bool) -> dict:
         d = g.get(asset_of(i, sym))
         if d is not None:
             out[i] = {"time": d["time"].to_numpy(np.int64), "size": d["size"].to_numpy(float), "insider": (d["kind"] == "insider").to_numpy()}
+    return out
+
+
+def _ext(store: Store, man: dict, name: str, times, insts, bar_ns: int, t0: int, t1: int, verify: bool) -> dict:
+    """An approved external table on the bar grid as fields "ext.<name>.<field>": snapshots read the newest value whose
+    avail_time is at or before the bar (and at most max_age_hours old); intervals sum the rows ending in the bar.
+    Rows keyed by asset symbol map to every instrument of that asset."""
+    p = snap.meta_path(store, man, f"ext_{name}.json")
+    if not p or not os.path.exists(p):
+        raise ValueError(f"external table {name!r} is not in snapshot {man['id']} (approve and import it first)")
+    m = json.load(open(p))
+    df, _ = _read(store, man, [f"ext_{name}"], "ext", None, None, verify, key=("time", "instrument", "field"))
+    if m.get("key") == "asset" and len(df):
+        sym = _symbols(store, man); sym = dict(zip(sym["instrument"], sym["asset"]))
+        a2i = {}
+        for i in insts:
+            a2i.setdefault(asset_of(i, sym), []).append(i)
+        df = df.assign(instrument=df["instrument"].map(a2i)).explode("instrument").dropna(subset=["instrument"])
+    wide = df.pivot_table(index=["time", "avail_time", "instrument"], columns="field", values="value", aggfunc="last").reset_index() if len(df) else df
+    fl = list(m["fields"]); out = {}
+    if m.get("kind") == "interval":
+        part = sum_on_grid(wide, times, insts, [f for f in fl if f in wide.columns], f"ext.{name}", bar_ns) if len(wide) else {}
+    else:                                                                       # snapshots: the bar reads values known by its time
+        if len(wide):
+            wide = wide.assign(time=wide["avail_time"])
+        part = latest_on_grid(wide, times, insts, [f for f in fl if f in wide.columns], f"ext.{name}", 0,
+                              int(float(m.get("max_age_hours", 48)) * 3600 * 10**9)) if len(wide) else {}
+    for f in fl:
+        out[f"ext.{name}.{f}"] = part.get(f"ext.{name}.{f}", np.full((len(times), len(insts)), np.nan))
     return out
 
 
@@ -448,6 +478,8 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     if "hl_flow" in spec.get("tables", []):
         fd_, _ = _read(store, man, list(FLOW_SOURCES), "hl_flow", None, _months(t0 - bar_ns, t1), verify, instruments=insts)
         fields.update(sum_on_grid(fd_, times, insts, FLOW_FIELDS, "flow", bar_ns))
+    for tb in [t for t in spec.get("tables", []) if t.startswith("ext:")]:
+        fields.update(_ext(store, man, tb[4:], times, insts, bar_ns, t0, t1, verify))
     if "asset_ctx" in spec.get("tables", []):
         cd, _ = _read(store, man, list(CTX_SOURCES), "asset_ctx", None, _months(t0 - CTX_LAG_NS - CTX_MAX_AGE_NS, t1), verify, instruments=insts)
         fields.update(_asset_ctx(cd, times, insts))

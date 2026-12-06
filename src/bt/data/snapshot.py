@@ -50,7 +50,9 @@ def create(store: Store, snapshot_id: str | None = None, note: str = "", lock_wa
                 shutil.copy2(os.path.join(store.root, rel), dst)
             files[rel] = {"sha256": sha256_file(dst), "rows": pq.ParquetFile(dst).metadata.num_rows}
         meta = {}
-        for name in META_FILES:                                       # reference tables travel with the snapshot
+        ext = sorted(f for f in os.listdir(os.path.join(store.root, "meta")) if f.startswith("ext_") and f.endswith(".json")) \
+            if os.path.isdir(os.path.join(store.root, "meta")) else []
+        for name in list(META_FILES) + ext:                           # reference tables (and approved external tables' descriptions)
             src = os.path.join(store.root, "meta", name)
             if os.path.exists(src):
                 dst = os.path.join(tmp, "meta", name); os.makedirs(os.path.dirname(dst), exist_ok=True)

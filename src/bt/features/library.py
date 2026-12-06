@@ -328,6 +328,15 @@ def close_flow(cx: Context, bars: int) -> np.ndarray:
     return (d / dv.where(dv > 0)).to_numpy()
 
 
+@feature("ext")
+def ext(cx: Context, name: str, field: str) -> np.ndarray:
+    """A field of an approved external table (the data desk's new sources), aligned to the bar: ext(name='...', field='...')."""
+    k = f"ext.{name}.{field}"
+    if k not in cx.panel.fields:
+        raise ValueError(f"no external field {name}.{field} in this data (tables needs \"ext:{name}\")")
+    return cx.panel[k]
+
+
 def _unlock_events(cx: Context, min_size: float, kind: str):
     """Per column: (event times, sizes) of the asset's scheduled unlocks of at least min_size and the kind, or None when
     the asset has no documented schedule. A schedule is known ahead, so future dates may be read."""

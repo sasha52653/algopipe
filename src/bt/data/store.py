@@ -26,10 +26,13 @@ TABLES = {
     "positioning": ["time", "instrument", "oi", "oi_usd", "top_ls_accounts", "top_ls_positions", "ls_accounts", "taker_ls_ratio"],
     # Hyperliquid fills aggregated per coin and hour (time = the hour's end): taker notional (USD) by direction, and
     # liquidated notional by the side that was liquidated
+    # approved external tables (pilot.data_drafts), long form: one row per time, instrument (or asset symbol) and field;
+    # source ext_<name>; meta/ext_<name>.json says whether a row is a snapshot or an interval and what instrument holds
+    "ext": ["time", "instrument", "field", "value", "avail_time"],
     "hl_flow": ["time", "instrument", "tk_open_long", "tk_open_short", "tk_close_long", "tk_close_short", "liq_long", "liq_short", "n_liq", "fills"],
 }
 T_MIN, T_MAX = 1420070400 * 10**9, 4102444800 * 10**9          # 2015-01-01 .. 2100-01-01, ns
-KEYS = {"book_snapshots": ["time", "instrument", "side", "level"], "unlocks": ["time", "instrument", "kind"]}
+KEYS = {"book_snapshots": ["time", "instrument", "side", "level"], "unlocks": ["time", "instrument", "kind"], "ext": ["time", "instrument", "field"]}
 
 
 def by_day(table: str, bar: str | None) -> bool:
@@ -64,12 +67,12 @@ class Store:
         df = df.copy()
         for c in cols:
             if c not in df.columns:
-                df[c] = df["time"] if c == "avail_time" else (np.nan if c not in ("instrument", "side", "venue", "kind", "asset", "symbol") else "")
+                df[c] = df["time"] if c == "avail_time" else (np.nan if c not in ("instrument", "side", "venue", "kind", "asset", "symbol", "field") else "")
         df = df[cols]
         for c in cols:
             if c in ("time", "avail_time"):
                 df[c] = df[c].astype("int64")
-            elif c in ("instrument", "side", "venue", "kind", "asset", "symbol"):
+            elif c in ("instrument", "side", "venue", "kind", "asset", "symbol", "field"):
                 df[c] = df[c].astype(str)
             elif c in ("level",):
                 df[c] = df[c].astype("int64")

@@ -42,6 +42,16 @@ class ThesisError(ValueError):
     pass
 
 
+DERIVED: dict = {}                                                             # named formulas d_<name>() (the data desk's), set by the council
+
+
+def _x(s: str) -> str:
+    if DERIVED and "d_" in s:
+        from .data_requests import expand
+        return expand(s, DERIVED)
+    return s
+
+
 def t_required(n_tested: int) -> float:
     """The primary t a thesis needs, given how many theses the campaign tested before it: 2.0 at the start, 2.5 after
     10, 2.8 after 30, 3.0 after 50 (a multiple-testing bar that rises slowly)."""
@@ -109,7 +119,7 @@ def _formula(s, bpd, what):
     if not isinstance(s, str):
         raise ThesisError(f"{what} must be a formula (a string)")
     try:
-        E.parse(s, bpd)
+        E.parse(_x(s), bpd)
     except Exception as e:                                                    # noqa: BLE001
         raise ThesisError(f"{what}: {e}") from None
 
@@ -135,7 +145,7 @@ class Study:
         return self._cx[key]
 
     def values(self, formula: str, cx: Context) -> np.ndarray:
-        return np.asarray(E.evaluate(E.parse(formula, cx.bpd), cx), dtype=float)
+        return np.asarray(E.evaluate(E.parse(_x(formula), cx.bpd), cx), dtype=float)
 
     def events(self, formula: str, cx: Context, frm: str, to: str, cooldown: int, delay: int, h_max: int):
         """Event (bar, coin) pairs inside [frm, to): exits (entry + h_max) also before `to`, so a development study never

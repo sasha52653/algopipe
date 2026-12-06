@@ -46,15 +46,23 @@
   "tables": {
    "type": "array",
    "items": {
-    "enum": [
-     "bars",
-     "funding",
-     "spot",
-     "premium",
-     "asset_ctx",
-     "unlocks",
-     "positioning",
-     "hl_flow"
+    "anyOf": [
+     {
+      "enum": [
+       "bars",
+       "funding",
+       "spot",
+       "premium",
+       "asset_ctx",
+       "unlocks",
+       "positioning",
+       "hl_flow"
+      ]
+     },
+     {
+      "type": "string",
+      "pattern": "^ext:[a-z][a-z0-9_]{1,30}$"
+     }
     ]
    },
    "uniqueItems": true
