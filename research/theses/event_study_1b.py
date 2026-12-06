@@ -2,10 +2,12 @@
 import glob, json
 import numpy as np, pandas as pd
 x = pd.concat([pd.read_parquet(f, columns=["bar", "coin", "mark_px", "open_interest", "day_ntl_vlm", "n"]) for f in sorted(glob.glob("/home/sasha/hl-archive/hourly/*.parquet"))])
-x = x[(x["bar"] >= "2023-06-01") & (x["bar"] < "2026-01-02") & (x["n"] >= 30)]
+import sys
+W0, W1 = (sys.argv[1], sys.argv[2]) if len(sys.argv) > 2 else ("2023-07-01", "2026-01-01")
+x = x[(x["bar"] >= str(pd.Timestamp(W0) - pd.Timedelta(days=30))) & (x["bar"] < str(pd.Timestamp(W1) + pd.Timedelta(days=1))) & (x["n"] >= 30)]
 px = x.pivot(index="bar", columns="coin", values="mark_px"); idx = pd.date_range(px.index.min(), px.index.max(), freq="h"); px = px.reindex(idx)
 oi = x.pivot(index="bar", columns="coin", values="open_interest").reindex(idx); vol = x.pivot(index="bar", columns="coin", values="day_ntl_vlm").reindex(idx)
-dev = (idx >= "2023-07-01") & (idx < "2026-01-01"); day = idx.floor("D")
+dev = (idx >= W0) & (idx < W1); day = idx.floor("D")
 lr = np.log(px).diff(); uni = (vol >= 1e6) & px.notna() & lr.notna()
 sig = lr.rolling(336, min_periods=168).std().shift(1); z = lr / sig
 doi = np.log(oi.where(oi > 0)).diff()
@@ -42,4 +44,4 @@ p3 = r["h4"]["coin_cascade_raw"].get("mean_pct", 0) > r["h4"]["control_drop_raw"
 p4 = r["h4"]["cascade_largest_oi_drop_raw"].get("mean_pct", 0) > r["h4"]["cascade_other_raw"].get("mean_pct", 0)
 r["verdict"] = {"P1": p1, "P2": p2, "P3": p3, "P4": p4, "visible": bool((p1 or p2) and (p3 or p4))}
 print(json.dumps(r, indent=1))
-json.dump(r, open("/home/sasha/algopipe-runs/tmp/thesis1b.json", "w"), indent=1)
+json.dump(r, open(f"/home/sasha/algopipe-runs/tmp/thesis1b_{W0}_{W1}.json", "w"), indent=1)
