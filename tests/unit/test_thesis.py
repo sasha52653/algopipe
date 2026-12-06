@@ -117,3 +117,10 @@ def test_the_bar_rises_with_tests():
     assert 2.0 <= t < 4.0 and r["verdict"]["pass"], (t, r["verdict"])
     hi = study(pn, 0.0).run(th, "2024-01-05", "2025-04-01", n_tested=200)
     assert hi["verdict"]["t_required"] > t and not hi["verdict"]["pass"]
+
+
+def test_events_without_a_market_return_are_dropped_not_fatal():
+    pn = panel(); pn.fields["close"][100:140, :] = np.nan                  # bars where no coin has a price
+    th = TH.check({**TH0, "predictions": [{"kind": "stable"}]}, BARS)
+    r = study(pn).run(th, "2024-01-05", "2025-04-01")
+    assert r["predictions"][0]["holds"] is not None and r["primary"]["n"] > 0

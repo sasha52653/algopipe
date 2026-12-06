@@ -17,7 +17,7 @@ The verdict is mechanical too: the primary net mean has the predicted sign with 
 number of theses already tested in the campaign), at least half of the side predictions hold, and the tail check
 passes (median of the same sign, still positive without the five best coins, those coins under half of the total)."""
 from __future__ import annotations
-import math
+import math, warnings
 import numpy as np, pandas as pd
 from bt.util import BAR_NS, to_ns
 from bt.features import Context
@@ -163,7 +163,9 @@ class Study:
         with np.errstate(all="ignore"):
             allr = c[h:] / c[:-h] - 1                                          # every coin, entry at row e -> exit e + h
         allr = np.where(cx.universe[:-h], allr, np.nan)
-        mkt = np.nanmean(allr[e], axis=1) if len(e) else np.array([])
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)                   # a bar with no universe member: NaN, dropped
+            mkt = np.nanmean(allr[e], axis=1) if len(e) else np.array([])
         g = sign * (r - mkt)
         fund = (self.cumf[x, jj] - self.cumf[e, jj]) if self.cumf is not None else 0.0
         earned = -sign * np.asarray(fund, float) if self.cumf is not None else np.zeros_like(g)   # positive rate: longs pay
@@ -231,7 +233,8 @@ class Study:
                 out["holds"] = bool(s["t"] < 1.0 and s["mean"] < 0.5 * max(m0, 0))
         else:                                                                   # stable across years
             yr = pd.to_datetime(self.pn.times[ii + th["delay"]], unit="ns", utc=True).year.to_numpy()
-            ys = {int(y): _r(float(np.mean(net[yr == y]))) for y in np.unique(yr) if (yr == y).sum() >= 10}
+            fin = np.isfinite(net)
+            ys = {int(y): _r(float(np.mean(net[fin & (yr == y)]))) for y in np.unique(yr) if (fin & (yr == y)).sum() >= 10}
             out["years"] = ys
             if len(ys) < 2:
                 out.update(holds=None, note="fewer than two years with 10 events")
