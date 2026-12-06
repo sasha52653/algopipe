@@ -1,0 +1,498 @@
+{
+  "schema": "pilot/2",
+  "name": "council-tf-13",
+  "campaign": "council-tf-13",
+  "store": "~/algopipe-research/btstore",
+  "runs": "~/algopipe-runs",
+  "out": "~/algopipe-runs/pilots/council-tf-13",
+  "bt_fingerprint": "045a6bd51db4ee09",
+  "model": {
+    "id": "anthropic/claude-sonnet-5.5",
+    "key_file": "~/.config/algopipe/openrouter.key",
+    "max_tokens": 32000,
+    "reasoning": {
+      "enabled": true,
+      "effort": "medium"
+    },
+    "timeout": 900
+  },
+  "budget": {
+    "proposals": 120,
+    "usd": 35
+  },
+  "execution": "../specs/exec/hl_measured.json",
+  "data": {
+    "bn_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-01",
+      "venue": "binance",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2020-12-01 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none"
+    },
+    "bn15m_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-02-tf",
+      "venue": "binance",
+      "bar": "15m",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2023-06-15 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none",
+      "instruments": [
+        "binance:perp:BTCUSDT",
+        "binance:perp:ETHUSDT",
+        "binance:perp:SOLUSDT",
+        "binance:perp:XRPUSDT",
+        "binance:perp:DOGEUSDT",
+        "binance:perp:1000PEPEUSDT",
+        "binance:perp:BNBUSDT",
+        "binance:perp:SUIUSDT",
+        "binance:perp:ZECUSDT",
+        "binance:perp:ADAUSDT",
+        "binance:perp:LINKUSDT",
+        "binance:perp:AVAXUSDT",
+        "binance:perp:LTCUSDT",
+        "binance:perp:WLDUSDT",
+        "binance:perp:BCHUSDT",
+        "binance:perp:1000SHIBUSDT",
+        "binance:perp:NEARUSDT",
+        "binance:perp:ARBUSDT",
+        "binance:perp:APTUSDT",
+        "binance:perp:FILUSDT",
+        "binance:perp:ORDIUSDT",
+        "binance:perp:OPUSDT",
+        "binance:perp:DOTUSDT",
+        "binance:perp:UNIUSDT",
+        "binance:perp:1000BONKUSDT",
+        "binance:perp:AAVEUSDT",
+        "binance:perp:TRBUSDT",
+        "binance:perp:ETCUSDT",
+        "binance:perp:TIAUSDT",
+        "binance:perp:INJUSDT"
+      ]
+    },
+    "bn1h_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-02-tf",
+      "venue": "binance",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2023-06-15 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none",
+      "instruments": [
+        "binance:perp:BTCUSDT",
+        "binance:perp:ETHUSDT",
+        "binance:perp:SOLUSDT",
+        "binance:perp:XRPUSDT",
+        "binance:perp:DOGEUSDT",
+        "binance:perp:1000PEPEUSDT",
+        "binance:perp:BNBUSDT",
+        "binance:perp:SUIUSDT",
+        "binance:perp:ZECUSDT",
+        "binance:perp:ADAUSDT",
+        "binance:perp:LINKUSDT",
+        "binance:perp:AVAXUSDT",
+        "binance:perp:LTCUSDT",
+        "binance:perp:WLDUSDT",
+        "binance:perp:BCHUSDT",
+        "binance:perp:1000SHIBUSDT",
+        "binance:perp:NEARUSDT",
+        "binance:perp:ARBUSDT",
+        "binance:perp:APTUSDT",
+        "binance:perp:FILUSDT",
+        "binance:perp:ORDIUSDT",
+        "binance:perp:OPUSDT",
+        "binance:perp:DOTUSDT",
+        "binance:perp:UNIUSDT",
+        "binance:perp:1000BONKUSDT",
+        "binance:perp:AAVEUSDT",
+        "binance:perp:TRBUSDT",
+        "binance:perp:ETCUSDT",
+        "binance:perp:TIAUSDT",
+        "binance:perp:INJUSDT"
+      ]
+    },
+    "bn_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-01",
+      "venue": "binance",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none"
+    },
+    "hl_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-ext",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ]
+    },
+    "bn1h_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-02-tf",
+      "venue": "binance",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none",
+      "instruments": [
+        "binance:perp:BTCUSDT",
+        "binance:perp:ETHUSDT",
+        "binance:perp:SOLUSDT",
+        "binance:perp:XRPUSDT",
+        "binance:perp:DOGEUSDT",
+        "binance:perp:1000PEPEUSDT",
+        "binance:perp:BNBUSDT",
+        "binance:perp:SUIUSDT",
+        "binance:perp:ZECUSDT",
+        "binance:perp:ADAUSDT",
+        "binance:perp:LINKUSDT",
+        "binance:perp:AVAXUSDT",
+        "binance:perp:LTCUSDT",
+        "binance:perp:WLDUSDT",
+        "binance:perp:BCHUSDT",
+        "binance:perp:1000SHIBUSDT",
+        "binance:perp:NEARUSDT",
+        "binance:perp:ARBUSDT",
+        "binance:perp:APTUSDT",
+        "binance:perp:FILUSDT",
+        "binance:perp:ORDIUSDT",
+        "binance:perp:OPUSDT",
+        "binance:perp:DOTUSDT",
+        "binance:perp:UNIUSDT",
+        "binance:perp:1000BONKUSDT",
+        "binance:perp:AAVEUSDT",
+        "binance:perp:TRBUSDT",
+        "binance:perp:ETCUSDT",
+        "binance:perp:TIAUSDT",
+        "binance:perp:INJUSDT"
+      ]
+    },
+    "bn15m_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-02-tf",
+      "venue": "binance",
+      "bar": "15m",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-07-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none",
+      "instruments": [
+        "binance:perp:BTCUSDT",
+        "binance:perp:ETHUSDT",
+        "binance:perp:SOLUSDT",
+        "binance:perp:XRPUSDT",
+        "binance:perp:DOGEUSDT",
+        "binance:perp:1000PEPEUSDT",
+        "binance:perp:BNBUSDT",
+        "binance:perp:SUIUSDT",
+        "binance:perp:ZECUSDT",
+        "binance:perp:ADAUSDT",
+        "binance:perp:LINKUSDT",
+        "binance:perp:AVAXUSDT",
+        "binance:perp:LTCUSDT",
+        "binance:perp:WLDUSDT",
+        "binance:perp:BCHUSDT",
+        "binance:perp:1000SHIBUSDT",
+        "binance:perp:NEARUSDT",
+        "binance:perp:ARBUSDT",
+        "binance:perp:APTUSDT",
+        "binance:perp:FILUSDT",
+        "binance:perp:ORDIUSDT",
+        "binance:perp:OPUSDT",
+        "binance:perp:DOTUSDT",
+        "binance:perp:UNIUSDT",
+        "binance:perp:1000BONKUSDT",
+        "binance:perp:AAVEUSDT",
+        "binance:perp:TRBUSDT",
+        "binance:perp:ETCUSDT",
+        "binance:perp:TIAUSDT",
+        "binance:perp:INJUSDT"
+      ]
+    },
+    "hl_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-ext",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx"
+      ],
+      "from": "2023-06-01 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ],
+      "sources": [
+        "hyperliquid_api",
+        "hyperliquid_s3"
+      ]
+    }
+  },
+  "gate": "net > 0 and tstat >= 2",
+  "robustness": [
+    {
+      "delay_bars": 1
+    },
+    {
+      "cost_multiplier": 2
+    }
+  ],
+  "pass": "all(confirm, net > 0 and tstat >= 2 and top_instrument_share <= 0.3 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+  "same_idea_corr": 0.7,
+  "timeframes": {
+    "4h": {
+      "dev": {
+        "data": "hl_dev",
+        "from": "2023-07-01 04:00",
+        "to": "2026-01-01 00:00",
+        "also": [
+          {
+            "name": "binance, same period",
+            "data": "bn_dev",
+            "from": "2023-07-01 04:00",
+            "to": "2026-01-01 00:00",
+            "gate": "net > 0"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 2)",
+        "windows": [
+          {
+            "name": "hyperliquid_2026",
+            "data": "hl_v",
+            "from": "2026-01-01 00:00",
+            "to": "2026-12-01 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "ml": {
+        "refit": {
+          "every": "90d",
+          "from": "2023-07-01 04:00"
+        },
+        "seeds": [
+          0,
+          1,
+          2
+        ],
+        "subsample_every_bars": 3,
+        "min_train_rows": 2000,
+        "compute": {
+          "vps_workers": 1,
+          "runpod": {
+            "api_key_file": "~/.config/algopipe/runpod.key",
+            "ssh_key": "~/.ssh/algopipe_runpod",
+            "workers": 2
+          }
+        },
+        "train_extra": [
+          "bn_dev"
+        ],
+        "train_note": "Binance data from December 2020 and Hyperliquid data from August 2024, both only up to each refit and never past 2026-01-01"
+      },
+      "gate": "net > 0 and tstat >= 1.5"
+    },
+    "1h": {
+      "dev": {
+        "data": "bn1h_dev",
+        "from": "2024-01-01 00:00",
+        "to": "2026-01-01 00:00"
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 2)",
+        "windows": [
+          {
+            "name": "binance_2026_1h",
+            "data": "bn1h_v",
+            "from": "2026-01-01 00:00",
+            "to": "2026-12-01 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "tradable_check": false,
+      "gate": "net > 0 and tstat >= 2"
+    },
+    "15m": {
+      "dev": {
+        "data": "bn15m_dev",
+        "from": "2024-01-01 00:00",
+        "to": "2026-01-01 00:00"
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 2)",
+        "windows": [
+          {
+            "name": "binance_2026h1_15m",
+            "data": "bn15m_v",
+            "from": "2026-01-01 00:00",
+            "to": "2026-07-01 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "tradable_check": false,
+      "gate": "net > 0 and tstat >= 2"
+    }
+  },
+  "kb": {
+    "path": "~/algopipe-kb/kb.sqlite",
+    "sources": [
+      {
+        "name": "research",
+        "runs": "~/algopipe-runs"
+      },
+      {
+        "name": "baselines",
+        "runs": "~/algopipe-baselines"
+      }
+    ],
+    "pilots": [
+      "~/algopipe-runs/pilots",
+      "~/algopipe-baselines"
+    ],
+    "read_sources": [
+      "research"
+    ],
+    "digest_chars": 12000,
+    "analyst": true
+  },
+  "council": {
+    "orchestrator": {
+      "id": "anthropic/claude-opus-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "members": [
+      {
+        "role": "explorer",
+        "id": "openai/gpt-6.2-sol",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "refiner",
+        "id": "anthropic/claude-sonnet-5.5",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "contrarian",
+        "id": "qwen/qwen4-max",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900,
+        "blocking": false
+      }
+    ],
+    "repairer": {
+      "id": "anthropic/claude-haiku-5.5",
+      "max_tokens": 16000,
+      "timeout": 300
+    },
+    "lead_rows": 24,
+    "lead_digest_chars": 5000
+  },
+  "brief": "Find strategies on crypto USDT-margined perpetual futures that keep earning after costs on later data. Each strategy picks its timeframe (\"bar\"): 4h, 1h or 15m; the TIMEFRAMES section gives each one's periods and coins. What earlier campaigns taught: about 1,200 strategies developed on Binance averaged a validation Sharpe ratio of zero. Developing on Hyperliquid's own data fixed most of that: in the last campaign the five learned models judged on validation averaged a Sharpe ratio of 1.9 and one passed. It is the REFERENCE STRATEGY below (the earlier model C with a 10% weight cap and a 35% volatility target; validation Sharpe 3.9) and it is now paper traded. Two near misses were ideas uncorrelated with it: a ridge model on taker flow, funding and beta held 12 days (validation Sharpe 2.4, failed only because one coin made 36% of its profit) and a LightGBM model on a different input mix (Sharpe 1.9, t 1.8). 4h strategies trade Hyperliquid and are developed on Hyperliquid's own data, October 2024 to December 2025 (the data starts in August 2024, so use min_history_days of 30 or less and filters its coins pass, for example min_adv_usd of 1 to 5 million or the 30 to 60 most liquid; universe venue must be hyperliquid on 4h). A 4h strategy that passes the development gate is also run on Binance over the same months and must be profitable there too, unless it uses the new Hyperliquid-only inputs below, which Binance data lacks. They are validated on Hyperliquid, January to November 2026. NEW INPUTS (4h, Hyperliquid): open interest, premium and impact spread, from hourly snapshots of every perp: oi_chg(bars) (change in log open interest in coins), oi_turn() (open interest per unit of 24h volume), spread(bars) (log mean impact spread: the cost of trading a standard size), spread_chg(bars, long) (liquidity drying up or improving), prem(bars) (premium of the perp over its oracle price), and the model feature set portable64_ctx (portable64 plus open interest and spread, 76 inputs). A research test on the development data found that adding open interest and spread to model C's inputs helped the books (open interest the market-neutral book, spread the top-5 book) without a clear gain in ranking; premium and funding inputs hurt. The snapshots are complete except from mid-September to late November 2026, where most hours are missing (those bars see missing inputs in validation). The development gate is a t-statistic, so that luck alone rarely passes: the daily net returns on development must be positive with a t-statistic of at least 1.5 on 4h (fifteen months: a Sharpe ratio of about 1.35) and at least 2 on 1h and 15m; every result shows its t. Every 4h result is compared with the reference on the same days (net difference and the paired t of the daily differences). A strategy whose daily returns are correlated 0.7 or more with one already judged (including the reference, judged in the last campaign) is the same idea and is not judged again, unless it is better than the reference beyond noise (paired t of at least 2 on development); changing only the book or the risk rules of the reference is the same family and cannot be judged again either way. So the useful work is: new inputs or labels that beat the reference beyond noise, and different ideas with low correlation to it that pass the gate on their own (the near misses above show such ideas exist; spreading a book over more coins fixes concentration). 1h and 15m strategies trade 30 of the most traded Binance coins (all listed throughout 2024-2026; universe venue binance), are developed on 2024-2025 and validated from January 2026: 1h to November, 15m to June. Formula strategies on these coins have a poor record (34 judged, average validation Sharpe below zero); propose one only with a mechanism earlier campaigns did not try. There is no holdout: validation is the final judgement, and a strategy that passes it goes on to paper trading on live data, which is the real out-of-sample test. Costs on every timeframe: 4.5 bps taker fee plus 5.9 bps slippage on every trade, and funding on every position, so a round trip costs about 21 bps. Validation requires the daily net returns to have a t-statistic of at least 2 (about Sharpe 2.1 over eleven months, 2.8 over six), a positive result with costs doubled and with trades one bar late, no single coin making more than 30% of the profit, and a profit without its best stretch of a tenth of the period; you see only whether it passed. Each idea is validated once per timeframe, across campaigns. The council has {n_max} strategies in all; on 4h a strategy can be a learned model (LightGBM or ridge), retrained walk-forward every 90 days from October 2024 on Binance and Hyperliquid data before each refit. The knowledge base below shows what earlier campaigns' strategies did on each timeframe's development period (4h has no earlier results on the Hyperliquid development period).",
+  "paper_enroll": "~/algopipe-paper/enroll",
+  "judge_on_strategy_venue": true,
+  "memory": "lean",
+  "reference": {
+    "4h": "../specs/strategies/ref_tf11_16.json"
+  },
+  "improvement_t": 2.0
+}

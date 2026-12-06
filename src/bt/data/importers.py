@@ -80,7 +80,7 @@ def import_hl_bars_archive(store: Store, archive_dir: str, bar: str = "4h", log=
         g = d.groupby(["coin", "T"], sort=False)
         o = g.agg(open=("mark_px", "first"), high=("mark_px", "max"), low=("mark_px", "min"), close=("mark_px", "last"),
                   dvol=("day_ntl_vlm", "last"), n=("time", "size")).reset_index()
-        o = o[o["n"] >= min_share * B / MIN]
+        o = o[(o["n"] >= min_share * B / MIN) & (o["dvol"] > 0)]             # (the archive keeps quoting delisted coins with no volume)
         if len(o):                                                          # a bar belongs to the month its span ends in: (T - 1 ns)
             o = o[pd.to_datetime(o["T"] - 1, utc=True).dt.strftime("%Y%m") == m]
         out = pd.DataFrame({"time": o["T"].to_numpy(np.int64), "instrument": [hl_id(c) for c in o["coin"]],
