@@ -118,3 +118,26 @@ def test_paper_takes_one_snapshot_an_hour_from_minute_ten(tmp_path, monkeypatch)
     assert SY.asset_ctx_hourly(st, h + 10 * MIN, log=lambda m: None) == 1
     assert SY.asset_ctx_hourly(st, h + 15 * MIN, log=lambda m: None) == 0                     # this hour's is stored
     assert SY.asset_ctx_hourly(st, h + HOUR + 12 * MIN, log=lambda m: None) == 1 and len(calls) == 2
+
+
+def test_rebuilt_bars_from_the_archive(tmp_path):
+    lz4 = pytest.importorskip("lz4.frame")
+    d = tmp_path / "arch"; d.mkdir()
+    for day, start in (("20250101", "2025-01-01 00:00"), ("20250102", "2025-01-02 00:00")):
+        ts = pd.date_range(start, periods=1440, freq="1min", tz="UTC")
+        px = 100 + np.arange(1440) / 100.0
+        rows = pd.DataFrame({"time": [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in ts], "coin": "ETH", "funding": 0.0, "open_interest": 1.0,
+                             "prev_day_px": 1.0, "day_ntl_vlm": 6e6, "premium": 0.0, "oracle_px": px, "mark_px": px, "mid_px": px,
+                             "impact_bid_px": px, "impact_ask_px": px})
+        if day == "20250101":                                               # an hour missing in the 04:00-08:00 bar (180 of 240 minutes, kept);
+            rows = rows[((ts.hour < 7) | (ts.hour >= 8)) & ~((ts.hour >= 12) & (ts.hour < 16))]   # the 16:00 bar has no minutes
+        (d / f"{day}.csv.lz4").write_bytes(lz4.compress(rows.to_csv(index=False).encode()))
+    st = Store(str(tmp_path / "store"))
+    r = IM.import_hl_bars_archive(st, str(d), log=lambda m: None)
+    b = st.read(st.files("hyperliquid_s3", "bars", "4h")).sort_values("time")
+    T = (b["time"] - pd.Timestamp("2025-01-01", tz="UTC").value) // HOUR
+    assert list(T[:6]) == [4, 8, 12, 20, 24, 28] and r["added"] == len(b)
+    first = b.iloc[0]
+    assert abs(first["open"] - 100.01) < 1e-9 and abs(first["close"] - (100 + 240 / 100.0)) < 1e-9 and first["high"] == first["close"]
+    at24 = b[T == 24].iloc[0]                                               # closed by the next day's first snapshot
+    assert abs(at24["close"] - 100.0) < 1e-9 and abs(at24["volume"] - 6e6 / 6 / 100.0) < 1e-9 and at24["avail_time"] == at24["time"]

@@ -51,6 +51,49 @@ def import_hl_ctx_archive(store: Store, archive_dir: str, log=print, minute: int
     return tot
 
 
+def import_hl_bars_archive(store: Store, archive_dir: str, bar: str = "4h", log=print, months: tuple | None = None,
+                           min_share: float = 0.6, source: str = "hyperliquid_s3") -> dict:
+    """Hyperliquid bars rebuilt from the S3 asset-context archive (1-minute snapshots of every perp, from May 2023),
+    for the history before the API's candles. A bar labelled T covers snapshots in (T - bar, T]: open, high, low and
+    close of the mark price (not traded prices, so ranges are a little narrower), and a volume proxy: the 24h traded
+    dollar volume at the bar's last snapshot x bar / 24h, in coins (the archive has no per-bar volume, so this is the
+    day's average pace). Bars with fewer than min_share of their minutes are left out. months: ('YYYYMM', 'YYYYMM')."""
+    import io, lz4.frame
+    from ..util import BAR_NS
+    B = BAR_NS[bar]; per_day = 86400 * 10**9 / B; MIN = 60 * 10**9
+    files = sorted(glob.glob(f"{archive_dir}/*.csv.lz4"))
+    by_month: dict = {}
+    for f in files:
+        by_month.setdefault(os.path.basename(f)[:6], []).append(f)
+    ms = sorted(m for m in by_month if not months or months[0] <= m <= months[1])
+    tot = {"months": 0, "added": 0, "conflicts": 0}
+
+    def load(f):
+        d = pd.read_csv(io.BytesIO(lz4.frame.decompress(open(f, "rb").read())), usecols=["time", "coin", "mark_px", "day_ntl_vlm"])
+        return d.assign(time=iso_ns(d["time"]))
+    for m in ms:
+        nxt = sorted(f for k, v in by_month.items() if k > m for f in v)[:1]    # the next day's first snapshots close the last bar
+        d = pd.concat([load(f) for f in by_month[m]] + [load(f).pipe(lambda x: x[x["time"] <= x["time"].min()]) for f in nxt], ignore_index=True)
+        d = d[np.isfinite(d["mark_px"]) & (d["mark_px"] > 0)]
+        d["T"] = -(-d["time"].to_numpy(np.int64) // B) * B                      # (T - bar, T] -> T
+        d = d.sort_values(["coin", "time"], kind="stable")
+        g = d.groupby(["coin", "T"], sort=False)
+        o = g.agg(open=("mark_px", "first"), high=("mark_px", "max"), low=("mark_px", "min"), close=("mark_px", "last"),
+                  dvol=("day_ntl_vlm", "last"), n=("time", "size")).reset_index()
+        o = o[o["n"] >= min_share * B / MIN]
+        if len(o):                                                          # a bar belongs to the month its span ends in: (T - 1 ns)
+            o = o[pd.to_datetime(o["T"] - 1, utc=True).dt.strftime("%Y%m") == m]
+        out = pd.DataFrame({"time": o["T"].to_numpy(np.int64), "instrument": [hl_id(c) for c in o["coin"]],
+                            "open": o["open"], "high": o["high"], "low": o["low"], "close": o["close"],
+                            "volume": (o["dvol"] / per_day / o["close"]).to_numpy(), "quote_volume": np.nan, "taker_buy_volume": np.nan,
+                            "trades": np.nan, "avail_time": o["T"].to_numpy(np.int64)})
+        if len(out):
+            r = store.write(source, "bars", bar, out)
+            tot["added"] += r["added"]; tot["conflicts"] += r["conflicts"]; log(f"hl rebuilt {bar} bars {m}: {r}")
+        tot["months"] += 1
+    return tot
+
+
 def import_hl(store: Store, data_dir: str, log=print) -> dict:
     tot = {"bars": 0, "funding": 0}
     for bar in ("4h", "1h"):
