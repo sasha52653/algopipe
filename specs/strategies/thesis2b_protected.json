@@ -1,0 +1,39 @@
+{
+ "schema": "strategy/1",
+ "name": "Thesis 2b, squeeze-protected: liquid coins only, no coin already in an extreme funding squeeze, 15% stop per short, 10% cap per coin",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "min_adv_usd": 5000000,
+  "adv_days": 7,
+  "min_history_days": 30
+ },
+ "signal": {
+  "type": "none"
+ },
+ "portfolio": {
+  "type": "basket",
+  "side": "short",
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 18,
+  "when": "and(and(rank(funding_sum(bars=18)) <= -0.4, oi_chg(bars=42) > 0), funding_sum(bars=18) > -0.015)",
+  "hedge": {
+   "instrument": "majors",
+   "ratio": 1.0
+  }
+ },
+ "risk": [
+  {
+   "rule": "stop",
+   "side": "short",
+   "pct": 0.15,
+   "check": "close"
+  },
+  {
+   "rule": "max_weight",
+   "per_instrument": 0.1
+  }
+ ]
+}
