@@ -130,6 +130,16 @@ IC_HORIZONS = (1, 3, 6, 12, 18, 36, 72)
 CTX_RE = re.compile(r"\b(oi_chg|oi_turn|spread|spread_chg|prem)\b|portable64_ctx")
 
 
+NOT_LIVE = {"unlocks": ("unlock_days", "unlock_since", "unlock_size"), "positioning": ("ls_ratio", "ls_chg", "taker_ls"),
+            "hl_flow": ("liq", "open_flow", "close_flow")}                  # research tables paper trading has no live feed for
+
+
+def tables_used(s: dict) -> set:
+    """The research-only tables a strategy's formulas read (by their features' names)."""
+    txt = json.dumps(s)
+    return {t for t, fs in NOT_LIVE.items() if any(re.search(rf"\b{f}\(", txt) for f in fs)}
+
+
 def uses_ctx(s: dict) -> bool:
     """Whether a strategy reads Hyperliquid asset-context inputs (open interest, premium, impact spread)."""
     return bool(CTX_RE.search(json.dumps({k: s.get(k) for k in ("signal", "portfolio", "risk")})))
@@ -914,8 +924,14 @@ class Pilot:
         d = self.cfg.get("paper_enroll")
         if not d:
             return
-        d = os.path.expanduser(d); os.makedirs(d, exist_ok=True)
+        d = os.path.expanduser(d)
         tmpl = {k: v for k, v in self.datas[self.judged_on(row["strategy"])[0]["data"]].items() if k not in ("snapshot", "from", "to")}   # the venue it was judged on
+        used = tables_used(row["strategy"])
+        tmpl["tables"] = [t for t in tmpl.get("tables", []) if t not in NOT_LIVE or t in used]       # research-only tables it does not read
+        if used & set(NOT_LIVE):                                          # paper trading has no live feed for these yet
+            d = os.path.join(os.path.dirname(d.rstrip("/")), "enroll_pending_live")
+            self.log(f"  needs live data paper trading does not collect yet ({', '.join(sorted(used & set(NOT_LIVE)))}): enrollment held in {d}")
+        os.makedirs(d, exist_ok=True)
         e = {"name": f"{self.campaign}#{row['n']}", "campaign": self.campaign, "n": row["n"], "config": row.get("config"),
              "enrolled_at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "strategy": row["strategy"], "execution": self.ex, "data": tmpl}
         if row["strategy"]["signal"]["type"] == "model":

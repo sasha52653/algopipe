@@ -256,6 +256,78 @@ def px_gap(cx: Context, join: str = "bn") -> np.ndarray:
     return np.log(_F(cx, cx.panel["close"]) / o.where(o > 0)).to_numpy()
 
 
+def _tab(cx: Context, key: str, venue: str, table: str) -> pd.DataFrame:
+    """A field of an optional table: missing on another exchange's panel, an error on the table's own exchange without it."""
+    if key not in cx.panel.fields:
+        if not any(str(i).startswith(venue + ":") for i in cx.panel.instruments):
+            return _F(cx, np.full(cx.panel.shape, np.nan))
+        raise ValueError(f"this feature needs the {table} table: data with \"{table}\" in its tables")
+    return _F(cx, cx.panel[key])
+
+
+_LS = {"accounts": "ls_accounts", "top_accounts": "top_ls_accounts", "top_positions": "top_ls_positions"}
+
+
+def _ls(cx, kind):
+    if kind not in _LS:
+        raise ValueError(f"kind must be one of {sorted(_LS)}")
+    r = _tab(cx, f"pos.{_LS[kind]}", "binance", "positioning")
+    return np.log(r.where(r > 0))
+
+
+@feature("ls_ratio")
+def ls_ratio(cx: Context, kind: str = "accounts") -> np.ndarray:
+    """log of Binance's long/short ratio: 'accounts' (all accounts with a position), 'top_accounts' or 'top_positions'
+    (the top 20% of traders by margin, counted by accounts or by position size); > 0: more long than short."""
+    return _ls(cx, kind).to_numpy()
+
+
+@feature("ls_chg")
+def ls_chg(cx: Context, bars: int, kind: str = "accounts") -> np.ndarray:
+    """Change of log long/short ratio (as ls_ratio) over `bars` bars: positioning turning long (> 0) or short."""
+    return _ls(cx, kind).diff(bars).to_numpy()
+
+
+@feature("taker_ls")
+def taker_ls(cx: Context, bars: int) -> np.ndarray:
+    """Mean over `bars` bars of log(taker buy volume / taker sell volume) from Binance's hourly positioning snapshots."""
+    r = _tab(cx, "pos.taker_ls_ratio", "binance", "positioning")
+    return np.log(r.where(r > 0)).rolling(bars, min_periods=max(1, bars // 2)).mean().to_numpy()
+
+
+def _hlflow(cx, k):
+    return _tab(cx, f"flow.{k}", "hl", "hl_flow")
+
+
+@feature("liq")
+def liq(cx: Context, bars: int, side: str = "long") -> np.ndarray:
+    """Liquidated notional on Hyperliquid over `bars` bars as a share of the coin's dollar volume over them: side 'long'
+    (longs liquidated: forced selling), 'short' (forced buying) or 'net' (long minus short)."""
+    if side not in ("long", "short", "net"):
+        raise ValueError("side must be 'long', 'short' or 'net'")
+    a = _hlflow(cx, "liq_long") if side == "long" else _hlflow(cx, "liq_short") if side == "short" else _hlflow(cx, "liq_long") - _hlflow(cx, "liq_short")
+    dv = _dv(cx).rolling(bars, min_periods=bars).sum()
+    return (a.rolling(bars, min_periods=bars).sum() / dv.where(dv > 0)).to_numpy()
+
+
+@feature("open_flow")
+def open_flow(cx: Context, bars: int) -> np.ndarray:
+    """Hyperliquid taker notional opening longs minus opening shorts over `bars` bars, as a share of dollar volume:
+    new positions taken aggressively (> 0: new longs)."""
+    d = (_hlflow(cx, "tk_open_long") - _hlflow(cx, "tk_open_short")).rolling(bars, min_periods=bars).sum()
+    dv = _dv(cx).rolling(bars, min_periods=bars).sum()
+    return (d / dv.where(dv > 0)).to_numpy()
+
+
+@feature("close_flow")
+def close_flow(cx: Context, bars: int) -> np.ndarray:
+    """Hyperliquid taker notional closing shorts (buying) minus closing longs (selling) over `bars` bars, as a share of
+    dollar volume: positions abandoned aggressively (> 0: shorts covering)."""
+    d = (_hlflow(cx, "tk_close_short") - _hlflow(cx, "tk_close_long")).rolling(bars, min_periods=bars).sum()
+    dv = _dv(cx).rolling(bars, min_periods=bars).sum()
+    return (d / dv.where(dv > 0)).to_numpy()
+
+
 def _unlock_events(cx: Context, min_size: float, kind: str):
     """Per column: (event times, sizes) of the asset's scheduled unlocks of at least min_size and the kind, or None when
     the asset has no documented schedule. A schedule is known ahead, so future dates may be read."""

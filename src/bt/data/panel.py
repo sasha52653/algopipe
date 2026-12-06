@@ -153,6 +153,48 @@ def _funding(df: pd.DataFrame, times: np.ndarray, insts: list, bar_ns: int, roun
 
 
 UNLOCK_SOURCES = ("defillama",)
+POS_SOURCES, POS_LAG_NS, POS_MAX_AGE_NS = ("binance_vision",), 5 * 60 * 10**9, 3 * 3600 * 10**9
+POS_FIELDS = ("oi", "oi_usd", "top_ls_accounts", "top_ls_positions", "ls_accounts", "taker_ls_ratio")
+FLOW_SOURCES = ("hyperliquid_node",)
+FLOW_FIELDS = ("tk_open_long", "tk_open_short", "tk_close_long", "tk_close_short", "liq_long", "liq_short", "n_liq", "fills")
+
+
+def latest_on_grid(df: pd.DataFrame, times: np.ndarray, insts: list, fields, prefix: str, lag: int, max_age: int) -> dict:
+    """Snapshot tables on the bar grid: at bar T, the newest row with time <= T - lag and newer than T - lag - max_age."""
+    out = {f"{prefix}.{k}": np.full((len(times), len(insts)), np.nan) for k in fields}
+    if not len(df):
+        return out
+    df = df[df["instrument"].isin(insts)].sort_values(["instrument", "time"], kind="stable")
+    col = {c: j for j, c in enumerate(insts)}; t_all = df["time"].to_numpy(np.int64); ins = df["instrument"].astype(str).to_numpy()
+    vals = {k: df[k].to_numpy(np.float64) for k in fields}; cut = times - lag
+    starts = np.flatnonzero(np.r_[True, ins[1:] != ins[:-1]]) if len(ins) else np.array([], int); ends = np.r_[starts[1:], len(ins)]
+    for a, z in zip(starts, ends):
+        j = col[ins[a]]; ts = t_all[a:z]
+        pos = np.searchsorted(ts, cut, side="right") - 1
+        ok = (pos >= 0) & (ts[np.maximum(pos, 0)] > cut - max_age)
+        for k in fields:
+            out[f"{prefix}.{k}"][ok, j] = vals[k][a:z][pos[ok]]
+    return out
+
+
+def sum_on_grid(df: pd.DataFrame, times: np.ndarray, insts: list, fields, prefix: str, bar_ns: int) -> dict:
+    """Interval tables (rows stamped at the end of their interval) on the bar grid: bar T sums the rows with time in
+    (T - bar, T]. Missing (not zero) before the table's first row and after its last, so coverage gaps stay visible."""
+    out = {f"{prefix}.{k}": np.full((len(times), len(insts)), np.nan) for k in fields}
+    if not len(df):
+        return out
+    df = df[df["instrument"].isin(insts)]
+    lo, hi = int(df["time"].min()), int(df["time"].max())
+    covered = (times - bar_ns >= lo - 3600 * 10**9) & (times <= hi)
+    b = np.searchsorted(times, df["time"].to_numpy(np.int64), side="left")    # the bar whose interval holds the row
+    keep = b < len(times)
+    col = {c: j for j, c in enumerate(insts)}; j = df["instrument"].astype(str).map(col).to_numpy()
+    for k in fields:
+        a = np.zeros((len(times), len(insts)))
+        np.add.at(a, (b[keep], j[keep]), np.nan_to_num(df[k].to_numpy(np.float64)[keep]))
+        a[~covered] = np.nan
+        out[f"{prefix}.{k}"] = a
+    return out
 
 
 def asset_of(inst: str, symbols: dict) -> str:
@@ -361,6 +403,10 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     funding) so a pair strategy can hold them; meta["main"] marks the main columns, meta["joins"][A] the mapping."""
     if "asset_ctx" in spec.get("tables", []) and spec["venue"] != "hyperliquid":
         raise ValueError("the asset_ctx table (open interest, premium, impact spread) exists for Hyperliquid only")
+    if "positioning" in spec.get("tables", []) and spec["venue"] != "binance":
+        raise ValueError("the positioning table (long/short ratios) exists for Binance only")
+    if "hl_flow" in spec.get("tables", []) and spec["venue"] != "hyperliquid":
+        raise ValueError("the hl_flow table (liquidations and taker flow by direction) exists for Hyperliquid only")
     man = snap.load(store, spec["snapshot"])
     bar = spec["bar"]; bar_ns = BAR_NS[bar]; sources = spec.get("sources") or list(SOURCE_OF[spec["venue"]])
     kind = spec.get("kind", "perp"); table = TABLE_OF_KIND[kind]
@@ -396,6 +442,12 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
         if not len(fd):
             fd = pd.DataFrame({"time": np.array([], "int64"), "instrument": [], "rate": []})
         fields["funding"] = _funding(fd[fd["instrument"].isin(insts)], times, insts, bar_ns, rnd)
+    if "positioning" in spec.get("tables", []):
+        pd_, _ = _read(store, man, list(POS_SOURCES), "positioning", None, _months(t0 - POS_LAG_NS - POS_MAX_AGE_NS, t1), verify, instruments=insts)
+        fields.update(latest_on_grid(pd_, times, insts, POS_FIELDS, "pos", POS_LAG_NS, POS_MAX_AGE_NS))
+    if "hl_flow" in spec.get("tables", []):
+        fd_, _ = _read(store, man, list(FLOW_SOURCES), "hl_flow", None, _months(t0 - bar_ns, t1), verify, instruments=insts)
+        fields.update(sum_on_grid(fd_, times, insts, FLOW_FIELDS, "flow", bar_ns))
     if "asset_ctx" in spec.get("tables", []):
         cd, _ = _read(store, man, list(CTX_SOURCES), "asset_ctx", None, _months(t0 - CTX_LAG_NS - CTX_MAX_AGE_NS, t1), verify, instruments=insts)
         fields.update(_asset_ctx(cd, times, insts))

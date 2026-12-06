@@ -52,7 +52,9 @@
      "spot",
      "premium",
      "asset_ctx",
-     "unlocks"
+     "unlocks",
+     "positioning",
+     "hl_flow"
     ]
    },
    "uniqueItems": true

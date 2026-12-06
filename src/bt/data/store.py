@@ -21,6 +21,12 @@ TABLES = {
     # scheduled token unlocks (cliffs) by asset: instrument holds the asset's symbol (e.g. "ARB"), kind insider | other,
     # size = tokens / supply unlocked before the day
     "unlocks": ["time", "instrument", "kind", "tokens", "supply_before", "size"],
+    # Binance futures positioning (data.binance.vision metrics), one 5-minute snapshot per hour (minute 55): open interest,
+    # top traders' long/short ratios by accounts and by positions, all accounts' long/short ratio, taker buy/sell volume ratio
+    "positioning": ["time", "instrument", "oi", "oi_usd", "top_ls_accounts", "top_ls_positions", "ls_accounts", "taker_ls_ratio"],
+    # Hyperliquid fills aggregated per coin and hour (time = the hour's end): taker notional (USD) by direction, and
+    # liquidated notional by the side that was liquidated
+    "hl_flow": ["time", "instrument", "tk_open_long", "tk_open_short", "tk_close_long", "tk_close_short", "liq_long", "liq_short", "n_liq", "fills"],
 }
 T_MIN, T_MAX = 1420070400 * 10**9, 4102444800 * 10**9          # 2015-01-01 .. 2100-01-01, ns
 KEYS = {"book_snapshots": ["time", "instrument", "side", "level"], "unlocks": ["time", "instrument", "kind"]}
