@@ -146,3 +146,20 @@ def test_an_approved_draft_is_imported_and_read_as_ext(tmp_path, monkeypatch):
     v = Context(pn, np.ones(pn.shape, bool), "binance:perp:BTCUSDT").get("ext", name="etf_flows", field="flows")[:, 0]
     assert v[t.index(T0 + H4)] == 1.0 and v[t.index(T0 + 2 * H4)] == 2.0         # the row stamped T0 + 4h is known an hour later: read at 8h
     assert v[t.index(T0 + 3 * H4)] == 3.0
+
+
+def test_the_engineer_gets_its_errors_back_and_a_failing_source_is_not_redrafted(tmp_path):
+    d = DQ.DataDesk(str(tmp_path / "desk"), None, "c")
+    assert len(DR.urls_of({"urls": {"pattern": "https://x.org/a?page={page}", "pages": [1, 5]}})) == 5
+    seen = []
+
+    def chat(system, user):
+        seen.append(user)
+        return json.dumps(dict(MANI, name="Bad-Name", parser=GOOD)) if len(seen) == 1 else json.dumps(dict(MANI, parser=GOOD))
+    did = DR.queue(d, [d.file("flows", {})], "issuer pages on data.example.org", "c")
+    m = DR.draft(d, did, chat)
+    assert m["status"] == "awaiting approval" and m["attempts"] == 2 and "FAILED THESE CHECKS" in seen[1] and "name must" in seen[1]
+    for _ in range(2):                                                       # two drafts for one source fail, even with feedback
+        x = DR.queue(d, ["R1"], "the archive at data.example.org", "c"); DR.draft(d, x, lambda s, u: "not json")
+    assert DR.failed_twice(d, "data.example.org announcements") and not DR.failed_twice(d, "other.org feed")
+    assert "rejected by checks" in DR.drafts_text(d)

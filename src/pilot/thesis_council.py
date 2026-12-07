@@ -24,6 +24,7 @@ from .council import Council, _obj, advance_round
 from .llm import Client
 from .loop import Pilot, visible, system_for, timeframe_lines, dev_window
 from .data_requests import DataDesk, STEWARD, expand
+from . import data_drafts as DR
 
 from bt.data.connectors import CONNECTORS as _CONN
 CONNECTORS_NAMES = set(_CONN)
@@ -470,7 +471,7 @@ class ThesisCouncil(Council):
         """The steward decides on the open requests; fetches start in the background."""
         bpd = DAY_NS_BPD.get(self.P.bars[0], 6)
         user = (f"RESEARCH BRIEF\n{self.brief}\n\nCATALOG OF CONNECTORS\n{self.desk.catalog_text(self.tables_held())}\n\n"
-                f"NAMED FORMULAS\n{self.desk.derived_text()}\n\nOPEN REQUESTS\n"
+                f"NAMED FORMULAS\n{self.desk.derived_text()}\n\nDRAFTS SO FAR (new sources; do not re-draft one that failed twice)\n{DR.drafts_text(self.desk)}\n\nOPEN REQUESTS\n"
                 + "\n".join(f"- {r['id']}: {r['what']} | {r.get('frequency', '')} | {', '.join(r.get('venues') or [])} | why: {r.get('why', '')}"
                             + (f" | thesis {r['thesis']}" if r.get("thesis") else "") for r in self.desk.open_requests())
                 + f"\n\n{self.desk.budget_text()}\n\nThe formula language and features:\n{formula_reference(self.P.cfg)}")
@@ -507,9 +508,13 @@ class ThesisCouncil(Council):
                 notes.append(f"data: new named formula {d['name']}() = {d['formula']} ({d.get('doc', '')})")
         for d in o.get("draft") or []:
             ids = [x for x in d.get("requests") or [] if x in open_ids]
+            blocked = DR.failed_twice(self.desk, str(d.get("source") or ""))
+            if ids and blocked:
+                for rid in ids:
+                    self.desk.update_request(rid, status="needs a person", resolution=f"drafts {', '.join(blocked)} for this source failed; not drafted again")
+                notes.append(f"data: {ids}: drafts {blocked} for this source failed twice; left for a person"); continue
             if ids:
                 try:
-                    from . import data_drafts as DR
                     did = DR.queue(self.desk, ids, str(d.get("source") or ""), self.P.campaign)
                     if self.data_engineer is not None:
                         def chat(system, user):

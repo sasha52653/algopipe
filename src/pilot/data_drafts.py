@@ -27,7 +27,8 @@ ENGINEER = """You are the research council's data engineer. Write a connector fo
 Answer with one JSON object:
 {"name": "<lowercase_name>", "description": "<what the table holds, one or two sentences>",
  "domain": "<the single https host the files come from, e.g. data.example.org>",
- "urls": ["https://<domain>/...", ...] or {"pattern": "https://<domain>/...{date}...", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD", "step_days": 1, "date_format": "%Y-%m-%d"},
+ "urls": ["https://<domain>/...", ...] (a few) or {"pattern": "https://<domain>/...{date}...", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD", "step_days": 1, "date_format": "%Y-%m-%d"}
+         or {"pattern": "https://<domain>/...{page}...", "pages": [1, 40]} for paged listings - never a long list,
  "max_mb": <total download cap>,
  "kind": "snapshot" | "interval",     <- a value as of a moment (read the newest known), or a total over the hour/day ending at time (summed into bars)
  "key": "instrument" | "asset",      <- rows carry instrument ids like binance:perp:BTCUSDT / hl:perp:BTC, or asset symbols like BTC
@@ -37,7 +38,10 @@ Answer with one JSON object:
  "point_in_time": "<when each value became known to the market, and how avail_time is set from it>",
  "license": "<terms of use, as stated by the source>",
  "parser": "<Python source defining parse(paths) -> pandas.DataFrame with columns time (int64 ns UTC), instrument (str), field (str), value (float), avail_time (int64 ns UTC)>"}
-Rules: the parser reads only the downloaded files it is given (paths: a list of local file paths, in the order of the URLs);
+Rules: name and fields are lowercase letters, digits and _ (at most 31 characters). Values are numbers: a category
+becomes one field per category (value 1 when it applies), a date becomes its own row time or a number of days. Keep the
+whole answer compact (the URL list as a pattern, a parser of tens of lines, no comments): an answer cut off is lost.
+The parser reads only the downloaded files it is given (paths: a list of local file paths, in the order of the URLs);
 it may import only pandas, numpy, json, csv, gzip, zipfile, io, datetime, math, re, collections, itertools, lz4; no
 network, no os/sys/subprocess, no eval. avail_time is when the value could have been known (publication time; never
 before time). Keep the download small: the date range the council's periods need (2021 to today at most)."""
@@ -74,6 +78,9 @@ def urls_of(m: dict) -> list[str]:
     u = m.get("urls")
     if isinstance(u, list):
         return [str(x) for x in u]
+    if isinstance(u, dict) and "pages" in u:                                     # paged listings: {page} from pages[0] to pages[1]
+        a, b = int(u["pages"][0]), int(u["pages"][1])
+        return [str(u["pattern"]).replace("{page}", str(k)) for k in range(a, min(b, a + MAX_URLS) + 1)]
     if isinstance(u, dict):
         d0, d1 = pd.Timestamp(u["from"]), pd.Timestamp(u["to"]); step = int(u.get("step_days", 1)); fmt = u.get("date_format", "%Y-%m-%d")
         out, d = [], d0
@@ -143,26 +150,53 @@ def check_manifest(m: dict) -> list[str]:
     return bad + check_parser(str(m.get("parser") or ""))
 
 
-def draft(desk, did: str, chat) -> dict:
-    """Ask the data engineer (chat(system, user) -> text) for the connector; static checks; awaiting approval."""
+def draft(desk, did: str, chat, attempts: int = 2) -> dict:
+    """Ask the data engineer (chat(system, user) -> text) for the connector, with the static checks' errors sent back
+    for one more attempt when the first fails; awaiting approval, or rejected by checks."""
+    from .proposers import _json
     m = _meta(desk, did)
-    user = (f"REQUESTED DATA\n" + "\n".join(f"- {a}" for a in m["asks"]) + f"\n\nTHE STEWARD'S SUGGESTED SOURCE\n{m['source']}\n\n"
+    base = (f"REQUESTED DATA\n" + "\n".join(f"- {a}" for a in m["asks"]) + f"\n\nTHE STEWARD'S SUGGESTED SOURCE\n{m['source']}\n\n"
             "Existing instrument ids look like binance:perp:BTCUSDT and hl:perp:BTC; the council's periods run from 2021 to today.")
-    text = chat(ENGINEER, user)
-    try:
-        from .proposers import _json
-        spec = _json(text)
-    except Exception as e:                                                      # noqa: BLE001
-        spec, m["errors"] = {}, [f"the answer is not JSON: {e}"]
-    if spec:
-        m["errors"] = check_manifest(spec)
-        m["spec"] = {k: v for k, v in spec.items() if k != "parser"}
-        open(os.path.join(_dir(desk, did), "parser.py"), "w").write(str(spec.get("parser") or ""))
-        m["n_urls"] = len(urls_of(spec))
+    user, m["attempts"] = base, 0
+    for k in range(attempts):
+        text = chat(ENGINEER, user); m["attempts"] = k + 1; spec = {}
+        try:
+            spec = _json(text)
+            m["errors"] = check_manifest(spec)
+        except Exception as e:                                                  # noqa: BLE001
+            m["errors"] = [f"the answer is not a complete JSON object ({e}); it may have been cut off: keep it shorter"]
+        if spec:
+            m["spec"] = {k2: v for k2, v in spec.items() if k2 != "parser"}
+            open(os.path.join(_dir(desk, did), "parser.py"), "w").write(str(spec.get("parser") or ""))
+            m["n_urls"] = len(urls_of(spec))
+        if not m["errors"]:
+            break
+        user = (base + "\n\nYOUR PREVIOUS ANSWER FAILED THESE CHECKS - fix each and answer again with the whole JSON object:\n"
+                + "\n".join(f"- {e}" for e in m["errors"]) + f"\n\nYOUR PREVIOUS ANSWER (start):\n{(text or '')[:6000]}")
     m["status"] = "awaiting approval" if not m["errors"] else "rejected by checks"
     m["drafted"] = time.strftime("%Y-%m-%d %H:%M", time.gmtime())
     _save(desk, did, m)
     return m
+
+
+def source_key(text: str) -> str:
+    """The host a draft's source names (e.g. binance.com), to stop re-drafting a source that keeps failing."""
+    hs = re.findall(r"(?:[a-z0-9-]+\.)+(?:com|org|io|net|fi|xyz|co|finance|gov|info)\b", (text or "").lower())
+    return re.sub(r"^www\.", "", hs[0]) if hs else (text or "").lower()[:40]
+
+
+def failed_twice(desk, source: str) -> list[str]:
+    """Drafts (made with error feedback) for the same source that failed: two of them block a third."""
+    key = source_key(source)
+    bad = [m["id"] for m in drafts(desk) if m.get("attempts") and m["status"] in ("rejected by checks", "failed")
+           and source_key(m.get("source", "") + " " + (m.get("spec") or {}).get("domain", "")) == key]
+    return bad if len(bad) >= 2 else []
+
+
+def drafts_text(desk) -> str:
+    ds = drafts(desk)[-10:]
+    return "\n".join(f"- {m['id']} [{m['status']}] {(m.get('spec') or {}).get('name', '')}: {m['source'][:90]}"
+                     + (f" | errors: {'; '.join(m.get('errors', []))[:160]}" if m.get("errors") else "") for m in ds) or "(none)"
 
 
 def show(desk, did: str) -> str:

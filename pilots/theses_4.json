@@ -1,0 +1,345 @@
+{
+  "schema": "pilot/2",
+  "name": "theses-4",
+  "campaign": "theses-4",
+  "store": "~/algopipe-research/btstore",
+  "runs": "~/algopipe-runs",
+  "out": "~/algopipe-runs/pilots/theses-4",
+  "bt_fingerprint": "71976e98b5e211d2",
+  "model": {
+    "id": "anthropic/claude-sonnet-5.5",
+    "key_file": "~/.config/algopipe/openrouter.key",
+    "max_tokens": 32000,
+    "reasoning": {
+      "enabled": true,
+      "effort": "medium"
+    },
+    "timeout": 900
+  },
+  "budget": {
+    "proposals": 30,
+    "usd": 30
+  },
+  "execution": "../specs/exec/hl_measured.json",
+  "data": {
+    "bn_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-unl",
+      "venue": "binance",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "unlocks"
+      ],
+      "from": "2020-12-01 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none"
+    },
+    "hl_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-unl",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx",
+        "unlocks"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding"
+          ],
+          "join": "asset",
+          "as": "bn",
+          "trade": true
+        }
+      ]
+    },
+    "hl_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-unl",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx",
+        "unlocks"
+      ],
+      "from": "2023-06-01 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding"
+          ],
+          "join": "asset",
+          "as": "bn",
+          "trade": true
+        }
+      ],
+      "sources": [
+        "hyperliquid_api",
+        "hyperliquid_s3"
+      ]
+    },
+    "bn1d_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-unl",
+      "venue": "binance",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding",
+        "unlocks"
+      ],
+      "from": "2020-06-01 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none"
+    },
+    "bn1d_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-unl",
+      "venue": "binance",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding",
+        "unlocks"
+      ],
+      "from": "2025-06-01 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "none"
+    },
+    "hl1d_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-unl",
+      "venue": "hyperliquid",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding",
+        "unlocks"
+      ],
+      "from": "2023-06-01 00:00",
+      "to": "2026-01-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ]
+    }
+  },
+  "gate": "net > 0 and tstat >= 2",
+  "robustness": [
+    {
+      "delay_bars": 1
+    },
+    {
+      "cost_multiplier": 2
+    }
+  ],
+  "pass": "all(confirm, net > 0 and tstat >= 2 and top_instrument_share <= 0.3 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+  "same_idea_corr": 0.7,
+  "timeframes": {
+    "4h": {
+      "dev": {
+        "data": "hl_dev",
+        "from": "2023-07-01 04:00",
+        "to": "2026-01-01 00:00",
+        "also": [
+          {
+            "name": "binance, same period",
+            "data": "bn_dev",
+            "from": "2023-07-01 04:00",
+            "to": "2026-01-01 00:00",
+            "gate": "net > 0"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 2)",
+        "windows": [
+          {
+            "name": "hyperliquid_2026",
+            "data": "hl_v",
+            "from": "2026-01-01 00:00",
+            "to": "2026-12-01 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "gate": "net > 0 and tstat >= 2"
+    },
+    "1d": {
+      "dev": {
+        "data": "bn1d_dev",
+        "from": "2021-01-01 00:00",
+        "to": "2026-01-01 00:00",
+        "also": [
+          {
+            "name": "hyperliquid daily, same period",
+            "data": "hl1d_dev",
+            "from": "2023-07-01 00:00",
+            "to": "2026-01-01 00:00",
+            "gate": "net > 0"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 2)",
+        "windows": [
+          {
+            "name": "binance_2026_1d",
+            "data": "bn1d_v",
+            "from": "2026-01-01 00:00",
+            "to": "2026-12-01 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "tradable_check": false,
+      "gate": "net > 0 and tstat >= 2"
+    }
+  },
+  "brief": "Find economic mechanisms that move the prices of crypto perpetual futures relative to the market, and trade the ones that hold. Mechanism first: a thesis names a trader who is forced or biased into trading (liquidated longs, vesting insiders, crowded retail, funding-driven hedgers), who loses, and why the effect is not arbitraged away; it is then tested as written, as an event study, so the data judges the mechanism, not a pattern found by search. Timeframes: 4h on Hyperliquid (development July 2023 to December 2025; open interest, premium and spread inputs; the same coins' Binance perps joined as 'bn'; checked on Binance over the same period), and 1d on Binance (development 2021 to December 2025, checked on Hyperliquid daily bars over July 2023 to December 2025). Data: the scheduled token unlock calendar (unlock_days, unlock_since, unlock_size; from DefiLlama's documentation of each project's vesting: a schedule documented today, so a few past unlocks may have been resized or announced late). NEW in this campaign: the DATA DESK. When a mechanism needs data the council does not have, an economist files a structured request (data_needed); a steward reads the requests every few rounds and fetches data through vetted connectors (Binance long/short positioning; Hyperliquid liquidations by side and taker flow opening or closing positions, from mid-2025), defines named formulas from data already held, or has a data engineer write a connector for a new public source, which a person approves before anything is downloaded. Data being fetched arrives in a later round (or campaign) and is announced. Three campaigns (about 140 theses tested) found nothing confirmed on 2026 data: T73 (retail accounts averaging down into idiosyncratic drops, Binance positioning) and T195 (shorting new listings whose funding stays negative, launch inventory hedging) missed only the t bar and were not confirmed; eight theses on the Hyperliquid liquidation and taker-flow data (liquidation rebounds, squeeze overshoots, fresh shorts) all failed. Data at hand: Binance positioning, Hyperliquid fills (liquidations by side, taker flow opening or closing positions, from 2025-05-25), the unlock calendar, open interest, premium and spread on Hyperliquid, cross-venue gaps. The t bar is counted per data source; a thesis that misses only the t bar (t at least 2, every other check passed) goes to its one confirmation. The data desk's engineer now gets the checks' errors back for a second attempt, so a new public source (for example Binance's announcement archive: delistings, monitoring tags, listings) can be drafted for a person's approval. Earlier hand research (below) tested five theses: liquidation cascades, crowded longs, informed shorts, cascades at hourly resolution, insider unlocks and supply cliffs; build on what it found and do not repeat it. A thesis that passes development is confirmed once on 2026 data (each thesis family once; you see only whether it was confirmed). A confirmed thesis goes to the engineer, who builds strategies that trade it; they are judged like every strategy (development gate t >= 2, validation on 2026, then paper trading), but their validation is on the same 2026 data that confirmed the thesis, so paper trading is the real test. Costs: about 21 bps a round trip (4.5 bps fee and 5.9 bps slippage each way) and funding on every position. The engineer has {n_max} strategies in all.",
+  "paper_enroll": "~/algopipe-paper/enroll",
+  "judge_on_strategy_venue": true,
+  "theses": {
+    "orchestrator": {
+      "id": "anthropic/claude-opus-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "members": [
+      {
+        "role": "economist",
+        "id": "openai/gpt-6.2-sol",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "behaviouralist",
+        "id": "anthropic/claude-sonnet-5.5",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "microstructure",
+        "id": "qwen/qwen4-max",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      }
+    ],
+    "skeptic": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "engineer": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 32000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "repairer": {
+      "id": "anthropic/claude-haiku-5.5",
+      "max_tokens": 16000,
+      "timeout": 300
+    },
+    "registry": "~/algopipe-research/theses/registry.jsonl",
+    "prior_notes": "../research/theses/RESULTS.md",
+    "max_horizon": {
+      "4h": 42,
+      "1d": 30
+    },
+    "max_theses": 75,
+    "build_attempts": 3,
+    "build_per_round": 2,
+    "steward": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "data_engineer": {
+      "id": "anthropic/claude-opus-5.5",
+      "max_tokens": 32000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "data_desk": {
+      "dir": "~/algopipe-research/data",
+      "usd_max": 200,
+      "steward_every": 3
+    }
+  }
+}
