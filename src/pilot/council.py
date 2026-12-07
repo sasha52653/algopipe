@@ -251,6 +251,8 @@ class Council:
             dg = {b: v.digest(part(b), P.idea_corr, top=6, worst=3, insights=3) for b, v in views.items()}
             self.lead_knowledge = "\n\n".join(d if len(dg) == 1 else f"--- {b} ---\n{d}" for b, d in dg.items())
         P.write_config("council")
+        if P.cfg.get("screen"):
+            P.screens()                                                       # measured once, shown to every member
         self.reference = "\n\n".join(x for x in (PR.reference_text(P.reference(b), b) for b in P.bars) if x)
         if not self.plan:
             d = self.orchestrate(); self.plan = d.get("next") if isinstance(d.get("next"), dict) else {}

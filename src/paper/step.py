@@ -105,8 +105,40 @@ class Paper:
                 if bar not in self.cfg.get("bars", ["4h", "1h"]):
                     skipped.append(f"{e['name']}: {bar} books are not paper traded yet"); continue
                 out.append({"name": e["name"], "strategy": e["strategy"], "execution": e["execution"], "data": e["data"],
-                            "start": ts(-(-to_ns(e["enrolled_at"]) // BAR_NS[bar]) * BAR_NS[bar]), "enrolled": True})
+                            "start": ts(-(-to_ns(e["enrolled_at"]) // BAR_NS[bar]) * BAR_NS[bar]), "enrolled": True,
+                            **{k: e[k] for k in ("group", "probation", "own_validation") if k in e}})
+        st = self.probation_state()
+        for b in out:                                                      # dropped on probation: no longer traded, still reported
+            if st.get(b["name"], {}).get("status") == "dropped":
+                b["dropped"] = st[b["name"]]["at"]
         return out, skipped
+
+    # ---------------------------------------------------------------- probation
+    def probation_state(self) -> dict:
+        p = os.path.join(self.dir, "probation.json")
+        return json.load(open(p)) if os.path.exists(p) else {}
+
+    def probation_rule(self) -> dict:
+        return {"min_days": 30, "drop_t": -1.5, "promote_days": 60, "promote_t": 2.0, **(self.cfg.get("probation") or {})}
+
+    @staticmethod
+    def daily_net(l: pd.DataFrame) -> pd.Series:
+        return l.assign(day=l["time"].astype(str).str[:10]).groupby("day")["net"].sum() if len(l) else pd.Series(dtype=float)
+
+    def judge_probation(self, name: str, x: pd.Series, now: int, state: dict) -> dict:
+        """The sequential rule for a book (or a group of books) on probation, on its daily net returns: dropped when,
+        after min_days, its t is at or below drop_t; promoted when, after promote_days, its t is at or above promote_t;
+        otherwise it continues. Decisions are final and kept in probation.json."""
+        r = self.probation_rule(); cur = state.get(name)
+        n = len(x); t = float(x.mean() / x.std() * np.sqrt(n)) if n > 2 and x.std() > 0 else None
+        out = {"days": n, "t": round(t, 2) if t is not None else None, "status": (cur or {}).get("status", "on probation")}
+        if cur and cur["status"] in ("dropped", "promoted"):
+            return dict(out, at=cur["at"])
+        if t is not None and n >= r["min_days"] and t <= r["drop_t"]:
+            state[name] = {"status": "dropped", "at": ts(now), "days": n, "t": out["t"]}
+        elif t is not None and n >= r["promote_days"] and t >= r["promote_t"]:
+            state[name] = {"status": "promoted", "at": ts(now), "days": n, "t": out["t"]}
+        return dict(out, status=state.get(name, {}).get("status", "on probation"))
 
     def _step(self, now: int, sync: bool) -> dict:
         t_run = time.time(); notes = []
@@ -121,6 +153,8 @@ class Paper:
         dec = self.decisions(); logged = {(d["book"], d["t"]) for d in dec}
         for b in books_all:
             B = BAR_NS[bar_of(b)]; T = now // B * B
+            if b.get("dropped"):
+                continue
             if T >= to_ns(b["start"]) and (b["name"], ts(T)) not in logged:
                 due.append((b, T))
         if not due:
@@ -134,13 +168,15 @@ class Paper:
             if hl:
                 SY.hyperliquid(self.store, self.bar, since, now, self.log)
             extra = sorted({i.split(":")[2] for b in books_all for i in ((b.get("data") or {}).get("instruments") or []) if i.startswith("binance:perp:")})
-            for k, bar in enumerate(sorted(({self.bar} if hl else set()) | {bar_of(b) for b, _ in due if venue(b) == "binance"})):
+            src_bar = lambda x: "4h" if x == "1d" else x                    # daily bars are built from the 4h bars (derive_daily)
+            for k, bar in enumerate(sorted(({self.bar} if hl else set()) | {src_bar(bar_of(b)) for b, _ in due if venue(b) == "binance"})):
                 # the main bar: every mapped symbol (the research books, enrolled whole-market books); faster bars: the
                 # enrolled books' own coins only
                 r = SY.binance(self.store, bar, since, c.get("spot", []) if bar == self.bar else [], now, self.log, extra=extra, funding=k == 0,
                                mapped=bar == self.bar)
                 if len(r["failed"]) > 10:
                     notes.append(f"binance {bar} sync: {len(r['failed'])} symbols failed (first: {r['failed'][0]})")
+        self.derive_daily([b for b, _ in due], notes)
         T0 = max(T for _, T in due)
         sid = f"paper-{pd.Timestamp(T0, tz='UTC'):%Y%m%d-%H%M}"
         if os.path.exists(os.path.join(self.store.root, "snapshots", sid + ".json")):
@@ -189,7 +225,8 @@ class Paper:
             cols = [c for c in ("time", "gross", "fees", "slippage", "funding", "net", "turnover", "gross_exposure", "net_exposure") if c in led]
             l2 = led[cols].assign(time=lambda x: [ts(t) for t in x["time"]])
             l2.to_csv(os.path.join(self.dir, "ledger", f"{name.replace('/', '_')}.csv"), index=False)
-            books[name] = {"bars": len(l2), "ledger": l2, "now": target(last), "alarms": out.get("alarms", []), "bar": bar_of(b), "B": B}
+            books[name] = {"bars": len(l2), "ledger": l2, "now": target(last), "alarms": out.get("alarms", []), "bar": bar_of(b), "B": B,
+                           **{k: b[k] for k in ("group", "probation", "own_validation", "dropped") if k in b}}
         T = T0; last = T0
         for b in books_all:                                                # books not due this step: as at their last step
             if b["name"] in books:
@@ -197,7 +234,8 @@ class Paper:
             p = os.path.join(self.dir, "ledger", f"{b['name'].replace('/', '_')}.csv")
             l = pd.read_csv(p) if os.path.exists(p) else pd.DataFrame(columns=["time", "gross", "fees", "slippage", "funding", "net"])
             mine = [d for d in dec if d["book"] == b["name"]]
-            books[b["name"]] = {"bars": len(l), "ledger": l, "now": mine[-1]["weights"] if mine else {}, "bar": bar_of(b), "B": BAR_NS[bar_of(b)]}
+            books[b["name"]] = {"bars": len(l), "ledger": l, "now": ({} if b.get("dropped") else mine[-1]["weights"]) if mine else {}, "bar": bar_of(b),
+                                "B": BAR_NS[bar_of(b)], **{k: b[k] for k in ("group", "probation", "own_validation", "dropped") if k in b}}
         with open(self.p_dec, "a") as f:
             for r in new:
                 f.write(json.dumps(r) + "\n")
@@ -214,6 +252,17 @@ class Paper:
                 "skipped": skipped, "summary": summ}
 
     # ---------------------------------------------------------------- output
+    def derive_daily(self, due: list, notes: list):
+        """Daily books read daily bars built from the stored 4h bars, as in research (the 4h bars of their exchange were
+        synced just before); idempotent."""
+        from bt.data import derive as DV
+        from bt.data.panel import SOURCE_OF
+        for venue in sorted({(b.get("data") or self.cfg["data"])["venue"] for b in due if (b.get("data") or self.cfg["data"])["bar"] == "1d"}):
+            try:
+                DV.derive_from_bars(self.store, venue, [x for x in SOURCE_OF[venue] if not x.endswith("_from_4h")], "4h", "1d")
+            except Exception as e:                                        # noqa: BLE001 - the step goes on with the data that is there
+                notes.append(f"daily bars for {venue} could not be built: {type(e).__name__}: {str(e)[:200]}")
+
     def alert(self, notes: list, now: int):
         p = os.path.join(self.dir, "ALERT.json")
         if notes:
@@ -247,6 +296,36 @@ class Paper:
             s["books"][name] = x
             L.append(f"| {name} | {x['bars']} | {x['net_pct']:+.2f} | {x['gross_pct']:+.2f} | {x['funding_pct']:+.2f} | {x['cost_pct']:.2f} | "
                      f"{x['ann_pct']:+.1f} | {x['sharpe'] if x['sharpe'] is not None else ''} | {x['maxdd_pct']:.2f} |")
+        # groups (a campaign's book: its members at their weights) and probation (the sequential rule)
+        state = self.probation_state(); before = json.dumps(state, sort_keys=True); s["groups"], s["probation"] = {}, {}
+        groups = {}
+        for name, b in books.items():
+            if b.get("group"):
+                groups.setdefault(b["group"]["name"], []).append((name, float(b["group"]["weight"]), b))
+        for g, mem in groups.items():
+            d = pd.DataFrame({n: self.daily_net(b["ledger"]) * w for n, w, b in mem}).fillna(0.0)
+            x = d.sum(axis=1) if len(d) else pd.Series(dtype=float)
+            v = self.judge_probation(g, x, now, state)
+            s["groups"][g] = {"members": {n: w for n, w, _ in mem}, "net_pct": round(100 * float(x.sum()), 2) if len(x) else 0.0, **v}
+        for name, b in books.items():
+            if b.get("probation") and b.get("own_validation") and not b.get("group"):
+                s["probation"][name] = self.judge_probation(name, self.daily_net(b["ledger"]), now, state)
+            elif b.get("probation") and b.get("own_validation"):          # a group member that also passed its own validation
+                s["probation"][name] = self.judge_probation(name, self.daily_net(b["ledger"]), now, {**state})   # reported, not dropped alone
+        for g, mem in groups.items():                                      # a dropped group drops its members
+            if state.get(g, {}).get("status") == "dropped":
+                for n, _, _ in mem:
+                    state.setdefault(n, {"status": "dropped", "at": state[g]["at"], "with": g})
+        if json.dumps(state, sort_keys=True) != before:
+            json.dump(state, open(os.path.join(self.dir, "probation.json"), "w"), indent=1)
+        if s["groups"] or s["probation"]:
+            r = self.probation_rule()
+            L += ["", f"Probation (dropped at t <= {r['drop_t']} after {r['min_days']} days, promoted at t >= {r['promote_t']} after {r['promote_days']} days; "
+                  "t of daily net returns):", "", "| book or group | days | net % | t | status |", "|---|---|---|---|---|"]
+            for g, v in s["groups"].items():
+                L.append(f"| {g} (group of {len(v['members'])}) | {v['days']} | {v['net_pct']:+.2f} | {v['t'] if v['t'] is not None else ''} | {v['status']} |")
+            for n, v in s["probation"].items():
+                L.append(f"| {n} | {v['days']} | {s['books'].get(n, {}).get('net_pct', 0):+.2f} | {v['t'] if v['t'] is not None else ''} | {v['status']} |")
         if any(len(b["ledger"]) for b in books.values()):
             d = pd.concat([b["ledger"].assign(book=n) for n, b in books.items() if len(b["ledger"])])
             d = d.assign(day=d["time"].str[:10]).pivot_table(index="day", columns="book", values="net", aggfunc="sum")

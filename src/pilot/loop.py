@@ -915,6 +915,34 @@ class Pilot:
             self.enroll(row)
         return row
 
+    # ---------------------------------------------------------------- the screen (pilot.screen)
+    def screen(self, bar: str) -> dict:
+        """The feature screen on a timeframe's development data (computed once per campaign, kept in the out folder)."""
+        from . import screen as SC
+        p = os.path.join(self.out, f"screen_{bar}.json")
+        if os.path.exists(p):
+            return json.load(open(p))
+        spec = self.cfg.get("screen") or {}
+        self.use(bar)
+        cx = self.sess.context(self.dk, {"universe": {**SC.UNIVERSE, **(spec.get("universe") or {})}})
+        mv = cx.panel; w = dev_window(self.tcfg)
+        fee, slip = EX.cost_rates(self.ex, list(mv.instruments))
+        sc = SC.run(cx, mv["close"], mv.times, w["from"], w["to"], bar, float(np.median(fee + slip)) if len(fee) else 0.0, float(spec.get("q", 0.1)))
+        with open(p + ".tmp", "w") as f:
+            json.dump(sc, f, default=float)
+        os.replace(p + ".tmp", p)
+        self.log(f"screen {bar}: {sc['tests']} tests, {sc['discoveries']} discoveries, {len(sc['survivors'])} inputs pay after costs")
+        return sc
+
+    def screens(self) -> str:
+        """The screens of every timeframe, as text for the council (sets self.screen_text)."""
+        from . import screen as SC
+        if not self.cfg.get("screen"):
+            self.screen_text = ""; return ""
+        top = int(self.cfg["screen"].get("top", 25))
+        self.screen_text = "\n\n".join(SC.text(self.screen(b), top) for b in self.bars if b in SC.LOOKBACKS)
+        return self.screen_text
+
     # ---------------------------------------------------------------- the book (pilot.book)
     def book_members(self) -> list[dict]:
         """The book's members so far: strategies sent to validation, by development t, each correlated below the book's

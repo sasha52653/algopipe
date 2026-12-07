@@ -82,3 +82,17 @@ def test_a_strategy_failing_the_folds_is_not_validated(wf_cfg, monkeypatch):
     r = pl.rows[0]
     assert not r.get("validation") and "walk-forward rule" in r["stage"] and "of at least 9" in r["stage"]
     assert pl.book_members() == [] and "no members yet" in pl.book_text()
+
+
+def test_the_screen_measures_every_input_and_controls_false_discoveries(wf_cfg):
+    from pilot import screen as SC
+    assert SC.bh([0.001, 0.2, 0.04, 0.9], 0.1) == [True, False, True, False] and SC.bh([0.01, 0.02, 0.03], 0.1) == [True, True, True]
+    assert "mom(bars=6)" in SC.candidates("4h") and "liq(bars=3, side='long')" in SC.candidates("4h") and "mom(bars=30)" in SC.candidates("1d")
+    c = dict(wf_cfg, screen={"q": 0.9, "top": 5, "universe": {"min_adv_usd": 0, "min_history_days": 5}})
+    pl = LP.Pilot(LP.load_config(c), None, log=lambda m: None)
+    sc = pl.screen("4h")
+    assert sc["tests"] > 50 and sc["candidates"] > 20 and all(r["net"] > 0 and 0 <= r["years_held"] <= r["years"] for r in sc["survivors"])
+    assert any("liq(" in k for k in sc["skipped"])                           # inputs this data does not have are skipped, not fatal
+    t = pl.screens()
+    assert t.startswith("THE SCREEN on 4h") and "false-discovery rate" in t and os.path.exists(os.path.join(c["out"], "screen_4h.json"))
+    assert pl.screen("4h") == json.load(open(os.path.join(c["out"], "screen_4h.json")))          # cached

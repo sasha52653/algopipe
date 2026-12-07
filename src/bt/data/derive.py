@@ -53,9 +53,11 @@ def derive_from_bars(store: Store, venue: str, sources: list, src_bar: str = "4h
         k = -(-m["time"].to_numpy() // b) * b
         m = m.assign(_t=k, _n=1)
         a = aggregate(m.drop(columns=["_p", "_t", "_n"]), bar)
-        n = m.groupby(["instrument", "_t"], observed=True)["_n"].sum().rename("n").reset_index().rename(columns={"_t": "time"})
+        g = m.groupby(["instrument", "_t"], observed=True)
+        n = pd.concat([g["_n"].sum().rename("n"), g["time"].max().rename("last")], axis=1).reset_index().rename(columns={"_t": "time"})
         a = a.merge(n, on=["instrument", "time"])
-        a = a[(a["n"] >= need) & (a["time"] > t0.value) & (a["time"] <= t1.value)].drop(columns="n")
+        # enough parts, and the part that closes the bar is there: a day still in progress is never written short
+        a = a[(a["n"] >= need) & (a["last"] == a["time"]) & (a["time"] > t0.value) & (a["time"] <= t1.value)].drop(columns=["n", "last"])
         if len(a):
             r = store.write(out_src, "bars", bar, a.assign(avail_time=lambda d: d["time"]))
             tot["added"] += r["added"]; tot["conflicts"] += r["conflicts"]; log(f"{venue} {bar} from {src_bar} {mo}: {r}")

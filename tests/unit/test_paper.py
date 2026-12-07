@@ -136,3 +136,49 @@ def test_max_drawdown_counts_from_the_starting_equity(paper):
     eq = np.r_[0.0, led["net"].cumsum().to_numpy()]
     assert abs(s["maxdd_pct"] - round(100 * float((np.maximum.accumulate(eq) - eq).max()), 2)) < 1e-9
     assert s["maxdd_pct"] >= -min(0.0, s["net_pct"]) - 1e-9
+
+
+def enroll(d, name, n, **kw):
+    e = {"name": name, "campaign": "c", "n": n, "enrolled_at": "2026-04-20 00:00", "strategy": dict(TOP, name=name),
+         "execution": MG.EXEC["research"], "data": {k: v for k, v in MG.DATA.items() if k not in ("snapshot", "from", "to")}, **kw}
+    (d / f"c-{n}.json").write_text(json.dumps(e))
+
+
+def test_groups_and_probation(paper, tmp_path):
+    d = tmp_path / "enroll"; d.mkdir(); paper.cfg["enroll"] = str(d)
+    paper.cfg["probation"] = {"min_days": 3, "drop_t": 100.0, "promote_days": 1000}       # everything on probation is dropped after 3 days
+    g = {"name": "c-book"}
+    enroll(d, "c#1", 1, group=dict(g, weight=0.6), probation=True, own_validation=False)
+    enroll(d, "c#2", 2, group=dict(g, weight=0.4), probation=True, own_validation=True)
+    b2 = dict(TOP, name="other", signal={"type": "expression", "expr": "mom(bars=6)"})
+    enroll(d, "c#3", 3, probation=True, own_validation=True); json.dump(dict(json.load(open(d / "c-3.json")), strategy=b2), open(d / "c-3.json", "w"))
+    paper.step(NS("2026-04-21 00:05"), sync=False)
+    s = json.load(open(os.path.join(paper.dir, "summary.json")))
+    assert s["groups"]["c-book"]["members"] == {"c#1": 0.6, "c#2": 0.4} and s["groups"]["c-book"]["status"] == "on probation"
+    l1 = pd.read_csv(os.path.join(paper.dir, "ledger", "c#1.csv")); l2 = pd.read_csv(os.path.join(paper.dir, "ledger", "c#2.csv"))
+    assert abs(s["groups"]["c-book"]["net_pct"] - 100 * (0.6 * l1["net"].sum() + 0.4 * l2["net"].sum())) < 0.011
+    assert set(s["probation"]) == {"c#2", "c#3"} and "Probation" in open(os.path.join(paper.dir, "README.md")).read()
+    paper.step(NS("2026-04-24 00:05"), sync=False)                               # four days: past min_days, t below the (absurd) bar
+    st = json.load(open(os.path.join(paper.dir, "probation.json")))
+    assert st["c-book"]["status"] == "dropped" and st["c#1"]["with"] == "c-book" and st["c#3"]["status"] == "dropped"
+    n = len(paper.decisions())
+    r = paper.step(NS("2026-04-24 04:05"), sync=False)                            # dropped books are no longer traded; the config's books go on
+    new = paper.decisions()[n:]
+    assert {x["book"] for x in new} == {"top", "stop"}
+    s = json.load(open(os.path.join(paper.dir, "summary.json")))
+    assert s["groups"]["c-book"]["status"] == "dropped" and s["books"]["c#1"]["positions_now"] == 0
+
+
+def test_daily_books_trade_on_days_built_from_4h_bars(paper, tmp_path):
+    d = tmp_path / "enroll"; d.mkdir(); paper.cfg["enroll"] = str(d); paper.cfg["bars"] = ["4h", "1d"]
+    day = dict(TOP, name="daily", bar="1d"); day["portfolio"] = dict(day["portfolio"], hold_bars=1)
+    data = {k: v for k, v in MG.DATA.items() if k not in ("snapshot", "from", "to")}
+    e = {"name": "c#5", "campaign": "c", "n": 5, "enrolled_at": "2026-04-20 00:00", "strategy": day, "execution": MG.EXEC["research"], "data": dict(data, bar="1d")}
+    (d / "c-5.json").write_text(json.dumps(e))
+    paper.step(NS("2026-04-22 20:05"), sync=False)                              # mid-day: the day in progress is not written short
+    got = [x for x in paper.decisions() if x["book"] == "c#5"]
+    assert [x["t"] for x in got] == ["2026-04-20 00:00", "2026-04-21 00:00", "2026-04-22 00:00"] and got[-1]["weights"]
+    days = paper.store.read(paper.store.files("hyperliquid_from_4h", "bars", "1d"))
+    assert days["time"].max() == NS("2026-04-23 00:00") or days["time"].max() <= NS("2026-05-31 00:00")   # the golden store holds later 4h bars too
+    led = pd.read_csv(os.path.join(paper.dir, "ledger", "c#5.csv"))
+    assert led["time"].tolist() == ["2026-04-21 00:00", "2026-04-22 00:00"]

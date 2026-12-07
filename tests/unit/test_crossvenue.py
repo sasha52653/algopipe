@@ -25,6 +25,10 @@ def test_daily_bars_from_4h_need_all_but_one_part(tmp_path):
     x = d.iloc[0]
     assert x["open"] == day1["open"].iloc[0] and x["close"] == day1["close"].iloc[-1] and x["high"] == day1["high"].max()
     assert abs(x["volume"] - day1["volume"].sum()) < 1e-9 and x["avail_time"] == x["time"]
+    # a day in progress (five parts, its closing bar not there yet) is not written short
+    st2 = Store(str(tmp_path / "s2")); st2.write("binance_archive", "bars", "4h", bars("binance:perp:AAAUSDT", 11))
+    DV.derive_from_bars(st2, "binance", ["binance_archive"])
+    assert list((st2.read(st2.files("binance_from_4h", "bars", "1d"))["time"] - T0) // D1) == [1]
 
 
 def mk(tmp_path, n=40):
