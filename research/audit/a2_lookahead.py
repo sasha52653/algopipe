@@ -2,7 +2,9 @@
 computed on the full panel and on the panel cut off at several bars: row t must be identical (a value that changes
 when later rows are loaded used the future). Also a poison test: every value after t replaced by a huge number."""
 import sys, json, time
+import warnings
 import numpy as np, pandas as pd
+warnings.simplefilter("ignore", RuntimeWarning)
 sys.path.insert(0, "/home/sasha/algopipe/src")
 from bt.data.store import Store
 from bt.data import panel as P
@@ -43,7 +45,7 @@ def run(dk, frm, to, bar, cuts=6):
         for f, v in vals.items():
             w = np.asarray(E.evaluate(E.parse(f, cx.bpd), cx), float)
             a, b = v[t] if v.ndim > 1 else v[t:t + 1], w[t] if w.ndim > 1 else w[t:t + 1]
-            same = (np.isnan(a) & np.isnan(b)) | (np.abs(a - b) <= 1e-9 * np.maximum(1, np.abs(a)))
+            same = (a == b) | (np.isnan(a) & np.isnan(b)) | (np.abs(a - b) <= 1e-9 * np.maximum(1, np.abs(a)))
             if not same.all():
                 bad.setdefault(f, []).append(int(t))
     # poison: prices and volumes after t made absurd
@@ -57,7 +59,7 @@ def run(dk, frm, to, bar, cuts=6):
     for f, v in vals.items():
         w = np.asarray(E.evaluate(E.parse(f, cz.bpd), cz), float)
         a, b = (v[t], w[t]) if v.ndim > 1 else (v[t:t + 1], w[t:t + 1])
-        same = (np.isnan(a) & np.isnan(b)) | (np.abs(a - b) <= 1e-9 * np.maximum(1, np.abs(a)))
+        same = (a == b) | (np.isnan(a) & np.isnan(b)) | (np.abs(a - b) <= 1e-9 * np.maximum(1, np.abs(a)))
         if not same.all():
             bad.setdefault(f + " [poison]", []).append(int(t))
     r = {"panel": dk, "bars": T, "instruments": len(pn.instruments), "formulas": len(vals), "cuts": cut_at, "lookahead": bad, "skipped": skipped,
@@ -66,5 +68,7 @@ def run(dk, frm, to, bar, cuts=6):
     return r
 
 
+if len(sys.argv) > 1:                                           # only these formulas (a re-check)
+    EXTRA = sys.argv[1].split(";"); SC.candidates = lambda bar: []
 out = [run("hl_dev", "2025-03-01 00:00", "2026-06-01 00:00", "4h"), run("bn1d_dev", "2023-01-01 00:00", "2026-06-01 00:00", "1d")]
 json.dump(out, open("/home/sasha/algopipe-research/audit_a2.json", "w"), indent=1)
