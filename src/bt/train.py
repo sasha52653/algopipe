@@ -118,6 +118,10 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
     path = os.path.join(store.root, "cache", "rows", f"{key}.npz")
     if cache and os.path.exists(path):
         z = np.load(path, allow_pickle=False)
+        try:
+            os.utime(path)                                         # read now: the cache drops the files unread longest
+        except OSError:
+            pass
         return {k: z[k] for k in z.files}
     pn = panel if panel is not None else P.build(store, data_spec)
     mv = pn.main_view()
@@ -143,7 +147,32 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp.npz"      # workers computing the same rows never share a temporary file
         np.savez(tmp, **out); os.replace(tmp, path)
+        prune_rows(os.path.dirname(path))
     return out
+
+
+ROWS_CACHE_GB = float(os.environ.get("BT_ROWS_CACHE_GB", "40"))
+
+
+def prune_rows(d: str, cap_gb: float | None = None) -> int:
+    """Keep the training-row cache under a size cap (default 40 GB, BT_ROWS_CACHE_GB): the files read or written longest
+    ago go first. The cache only saves recomputation; anything dropped is rebuilt on demand. Returns the files removed."""
+    cap = (ROWS_CACHE_GB if cap_gb is None else cap_gb) * 1e9; fs = []
+    try:
+        for f in os.listdir(d):
+            if f.endswith(".npz") and ".tmp." not in f:
+                st = os.stat(os.path.join(d, f)); fs.append((st.st_mtime, st.st_size, f))
+    except OSError:
+        return 0
+    tot = sum(x[1] for x in fs); n = 0
+    for _, size, f in sorted(fs):
+        if tot <= cap:
+            break
+        try:
+            os.remove(os.path.join(d, f)); tot -= size; n += 1
+        except OSError:                                            # another worker removed it
+            pass
+    return n
 
 
 def blocks(start_ns: int, end_ns: int, every_ns: int) -> list[tuple[int, int]]:

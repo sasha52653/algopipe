@@ -96,3 +96,12 @@ def test_the_screen_measures_every_input_and_controls_false_discoveries(wf_cfg):
     t = pl.screens()
     assert t.startswith("THE SCREEN on 4h") and "false-discovery rate" in t and os.path.exists(os.path.join(c["out"], "screen_4h.json"))
     assert pl.screen("4h") == json.load(open(os.path.join(c["out"], "screen_4h.json")))          # cached
+
+
+def test_the_training_row_cache_is_capped(tmp_path):
+    from bt import train
+    for k in range(5):
+        p = tmp_path / f"{k}.npz"; p.write_bytes(b"x" * 1000); os.utime(p, (1000 + k, 1000 + k))
+    (tmp_path / "a.123.tmp.npz").write_bytes(b"x" * 1000)                    # a file being written is left alone
+    assert train.prune_rows(str(tmp_path), cap_gb=2500 / 1e9) == 3
+    assert sorted(f for f in os.listdir(tmp_path)) == ["3.npz", "4.npz", "a.123.tmp.npz"]     # the oldest went first
