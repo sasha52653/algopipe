@@ -53,10 +53,10 @@ def test_a_round_tests_theses_and_keeps_validation_out_of_prompts(tcfg, monkeypa
     assert co.status(e2) == "rejected by the skeptic"
     w = [json.loads(x) for x in open(co.p_wish)]
     assert w[0]["data"] == "token unlock calendar"
-    assert "THE CURRENT t BAR: 2.0" in Fake.prompts[0]
+    assert "base 2.0 (0 tested)" in Fake.prompts[0]
     assert all("v1" not in p for p in Fake.prompts)
     rounds = [json.loads(x) for x in open(co.p_rounds)]
-    assert rounds[1]["theses"] == ["T1", "T2"] and rounds[1]["t_bar"] == TH.t_required(1)
+    assert rounds[1]["theses"] == ["T1", "T2"] and rounds[1]["t_bar"]["base"] == TH.t_required(1)
     # resumed: the registry and the plan come back, and the bar counts tested theses
     co2 = TC.ThesisCouncil(LP.Pilot(tcfg, None, log=lambda m: None), SPEC, "brief", None)
     assert co2.n_tested() == 1 and co2.round == 1 and co2.plan["economist"] == "forced sellers"
@@ -93,7 +93,7 @@ def test_revisions_duplicates_confirmation_and_the_engineer(tcfg, monkeypatch):
     monkeypatch.setattr(co, "confirm", lambda e: dict.update(e, confirmed=True, build={"attempts": 0, "done": False}) or e)
     co.run(max_rounds=3)
     reg = {e["id"]: e for e in (json.loads(x) for x in open(co.p_reg))}
-    assert reg["T2"]["confirmed"] is True and co.status(reg["T2"]) == "CONFIRMED"
+    assert reg["T2"]["confirmed"] is True and co.status(reg["T2"]) == "passed development, CONFIRMED"
     assert reg["T3"]["family"] == "T1" and reg["T3"]["thesis"]["revises"] == "T1"           # one revision of a failed thesis
     assert "not tested: the same events as T2" in reg["T4"]["error"]                     # a copy of T2's events
     assert "already had its one revision" in reg["T5"]["error"]
@@ -102,3 +102,26 @@ def test_revisions_duplicates_confirmation_and_the_engineer(tcfg, monkeypatch):
     assert strat_rows and strat_rows[0]["member"] == "engineer" and reg["T2"]["strategies"] == [r["n"] for r in strat_rows]
     assert len(strat_rows) <= 3
     assert TC.formula_reference(pl.cfg).startswith("Universe filters") and "Portfolio (positions" not in TC.formula_reference(pl.cfg)
+
+
+def test_per_source_bars_and_near_misses_go_to_confirmation(tcfg, monkeypatch):
+    models = {"lead": lambda s, u: lead(u), "gpt": lambda s, u: th(T1), "sonnet": lambda s, u: th(T2),
+              "skep": lambda s, u: json.dumps({"decision": "test", "reason": "ok"}), "eng": lambda s, u: "{}", "haiku": lambda s, u: "{}"}
+    monkeypatch.setattr(TC, "Client", make(models))
+    pl = LP.Pilot(tcfg, None, log=lambda m: None)
+    co = TC.ThesisCouncil(pl, SPEC, "brief", None)
+    base = [{"id": f"T{k}", "family": f"T{k}", "thesis": dict(T1), "dev": {"verdict": {"pass": False, "reasons": ["x"]}, "primary": {"mean": -1, "t": -1}}}
+            for k in range(1, 31)]
+    co.reg = base + [{"id": "T31", "family": "T31", "thesis": dict(T1, event="liq(bars=6, side='long') > 0.01"),
+                      "dev": {"verdict": {"pass": False, "reasons": ["primary net mean +3.00% with t 2.80 (needs > 0 with t >= 3.0)"]},
+                              "primary": {"mean": 0.03, "t": 2.8}}}]
+    assert co.n_tested(T1) == 30 and co.n_tested(dict(T1, event="liq(bars=6, side='long') > 0.01")) == 1
+    assert co.n_tested(dict(T1, event="ls_ratio() > 0.5")) == 0
+    assert "hl_flow 2.07 (1 tested)" in co.bars_text() and "base 3.0 (30 tested)" in co.bars_text()
+    assert co.pending_confirmation(co.reg[-1]) and not co.pending_confirmation(co.reg[0])
+    assert co.status(co.reg[-1]) == "near miss (only the t bar), awaiting confirmation"
+    seen = []
+    monkeypatch.setattr(TC.TH, "summary", lambda r: "summary")              # the stand-in entries carry no full study
+    monkeypatch.setattr(co, "confirm", lambda e: seen.append(e["id"]) or e.update(confirmed=False) or e)
+    co.one_round()                                                          # an earlier near miss is confirmed at the round's start
+    assert seen[0] == "T31" and co.status(next(x for x in co.reg if x["id"] == "T31")) == "near miss (only the t bar), not confirmed (closed)"

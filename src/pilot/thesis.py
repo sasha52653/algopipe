@@ -278,6 +278,27 @@ def _r(v, k=5):
     return None if v is None or not np.isfinite(v) else round(float(v), k)
 
 
+SOURCES = {"hl_flow": ("liq", "open_flow", "close_flow"), "positioning": ("ls_ratio", "ls_chg", "taker_ls"),
+           "unlocks": ("unlock_days", "unlock_since", "unlock_size"), "asset_ctx": ("oi_chg", "oi_turn", "spread", "spread_chg", "prem"),
+           "cross_venue": ("fund_gap", "px_gap")}
+
+
+def sources(th: dict) -> list[str]:
+    """The data sources beyond prices, volume and funding a thesis's formulas read ("base" when none): its t bar counts
+    the theses tested before it on the same source, so a new dataset starts at the bottom of the bar."""
+    import json as _j, re as _re
+    txt = _x(_j.dumps({k: th.get(k) for k in ("event", "predictions")}))
+    out = [s for s, fs in SOURCES.items() if any(_re.search(rf"\b{f}\(", txt) for f in fs)]
+    out += sorted({"ext:" + m for m in _re.findall(r"ext\(name='([a-z0-9_]+)'", txt)})
+    return out or ["base"]
+
+
+def near_miss(v: dict, P: dict) -> bool:
+    """Failed development only on the rising t bar, with t >= 2: it goes to its one confirmation like a pass."""
+    return (not v["pass"] and len(v["reasons"]) == 1 and v["reasons"][0].startswith("primary net mean")
+            and (P.get("mean") or 0) > 0 and (P.get("t") or 0) >= 2.0)
+
+
 def verdict(res: dict, n_tested: int) -> dict:
     P = res["primary"]; tr = t_required(n_tested); why = []
     if P["n"] < MIN_EVENTS or P["clusters"] < MIN_CLUSTERS:
@@ -295,7 +316,9 @@ def verdict(res: dict, n_tested: int) -> dict:
     if not tested or sum(tested) < math.ceil(len(tested) / 2):
         why.append(f"side predictions: {sum(tested)} of {len(tested)} testable hold (needs at least half)" if tested else
                    "no side prediction could be tested")
-    return {"pass": not why, "t_required": tr, "reasons": why, "predictions_held": f"{sum(tested)}/{len(tested)}"}
+    v = {"pass": not why, "t_required": tr, "reasons": why, "predictions_held": f"{sum(tested)}/{len(tested)}"}
+    v["near_miss"] = near_miss(v, P)
+    return v
 
 
 def summary(res: dict) -> str:
@@ -309,4 +332,5 @@ def summary(res: dict) -> str:
             f"(before costs and funding {fmt(P.get('gross_mean'))}) "
             f"(needed {v['t_required']}), median {fmt(P['median'])}, 5th pct {fmt(P['p5'])}, top-5 coins share "
             f"{'n/a' if P['top5_share'] is None else format(P['top5_share'], '.0%')}, without them {fmt(P['mean_ex_top5'])}, funding {fmt(P.get('funding_mean'))}"
-            f" | by horizon {hz} | predictions: {pr} | " + ("PASSED development" if v["pass"] else "failed: " + "; ".join(v["reasons"])))
+            f" | by horizon {hz} | predictions: {pr} | " + ("PASSED development" if v["pass"] else
+                                                          ("NEAR MISS (only the t bar), sent to confirmation: " if v.get("near_miss") else "failed: ") + "; ".join(v["reasons"])))

@@ -124,3 +124,16 @@ def test_events_without_a_market_return_are_dropped_not_fatal():
     th = TH.check({**TH0, "predictions": [{"kind": "stable"}]}, BARS)
     r = study(pn).run(th, "2024-01-05", "2025-04-01")
     assert r["predictions"][0]["holds"] is not None and r["primary"]["n"] > 0
+
+
+def test_sources_and_near_misses():
+    assert TH.sources(TH0) == ["base"]
+    assert TH.sources({**TH0, "event": "liq(bars=6, side='long') > 0.01", "predictions": [{"kind": "dose", "by": "ls_ratio()"}]}) == ["hl_flow", "positioning"]
+    assert TH.sources({**TH0, "event": "ext(name='etf_flows', field='flows') > 0"}) == ["ext:etf_flows"]
+    P = {"mean": 0.03, "t": 2.8}
+    v = {"pass": False, "reasons": ["primary net mean +3.00% with t 2.80 (needs > 0 with t >= 3.4)"]}
+    assert TH.near_miss(v, P) and not TH.near_miss(v, {"mean": 0.03, "t": 1.9})
+    assert not TH.near_miss(dict(v, reasons=v["reasons"] + ["the median event loses"]), P)
+    pn = panel(effect=-0.006, seed=4)
+    r = study(pn, 0.0).run(TH.check(TH0, BARS), "2024-01-05", "2025-04-01", n_tested=200)
+    assert not r["verdict"]["pass"] and r["verdict"]["near_miss"] and "NEAR MISS" in TH.summary(r)

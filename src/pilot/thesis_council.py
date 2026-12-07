@@ -164,8 +164,32 @@ class ThesisCouncil(Council):
                 f.write(json.dumps(x, default=str) + "\n")
         os.replace(tmp, self.p_reg)
 
-    def n_tested(self) -> int:
-        return sum(1 for x in self.reg if x.get("dev"))
+    def n_tested(self, th: dict | None = None) -> int:
+        """Theses tested so far; for a thesis, those tested on its data sources (the most-tested of them), so each new
+        dataset starts at the bottom of the bar."""
+        tested = [x for x in self.reg if x.get("dev") and x.get("thesis")]
+        if th is None:
+            return len(tested)
+        mine = TH.sources(th)
+        return max(sum(1 for x in tested if s in TH.sources(x["thesis"])) for s in mine)
+
+    def bars_text(self) -> str:
+        """The current t bar per data source."""
+        tested = [x for x in self.reg if x.get("dev") and x.get("thesis")]
+        srcs = ["base"] + list(TH.SOURCES) + sorted({s for x in tested for s in TH.sources(x["thesis"]) if s.startswith("ext:")})
+        cnt = {s: sum(1 for x in tested if s in TH.sources(x["thesis"])) for s in srcs}
+        return ("THE CURRENT t BAR, by the data a thesis reads (it rises with the theses already tested on that data; a thesis "
+                "reading several sources takes the highest): " + ", ".join(f"{s} {TH.t_required(n)} ({n} tested)" for s, n in cnt.items())
+                + ". A thesis that misses only the t bar, with t >= 2 and every other check passed, is a near miss and goes to its one confirmation.")
+
+    def pending_confirmation(self, e: dict) -> bool:
+        """Passed development or missed only the t bar, and its family has not had its one confirmation."""
+        d = e.get("dev")
+        if not d or e.get("confirmed") is not None:
+            return False
+        v = d["verdict"]
+        ok = v["pass"] or v.get("near_miss") or TH.near_miss(v, d["primary"])
+        return bool(ok) and not any(x.get("confirmed") is not None for x in self.family_entries(e["family"]))
 
     def family_entries(self, fam: str) -> list:
         return [x for x in self.reg if x.get("family") == fam]
@@ -179,10 +203,11 @@ class ThesisCouncil(Council):
             return "rejected by the skeptic"
         if not e.get("dev"):
             return "untested"
-        if not e["dev"]["verdict"]["pass"]:
+        v = e["dev"]["verdict"]; nm = v.get("near_miss") or TH.near_miss(v, e["dev"]["primary"])
+        if not v["pass"] and not nm:
             return "failed development"
-        c = e.get("confirmed")
-        return "passed development, awaiting confirmation" if c is None else ("CONFIRMED" if c else "not confirmed (closed)")
+        c = e.get("confirmed"); w = "passed development" if v["pass"] else "near miss (only the t bar)"
+        return f"{w}, awaiting confirmation" if c is None else (f"{w}, CONFIRMED" if c else f"{w}, not confirmed (closed)")
 
     def registry_text(self, limit: int = 40) -> str:
         if not self.reg:
@@ -267,10 +292,11 @@ class ThesisCouncil(Council):
         dup = self.duplicate(e)
         if dup:
             e["error"] = f"not tested: {dup}"; return e
-        e["dev"] = self.study(tc["dev"]["data"]).run(t, w["from"], w["to"], n_tested=self.n_tested())
+        e["dev"] = self.study(tc["dev"]["data"]).run(t, w["from"], w["to"], n_tested=self.n_tested(t))
+        e["sources"] = TH.sources(t)
         for a in tc["dev"].get("also") or []:
             try:
-                x = self.study(a["data"]).run(t, a.get("from", w["from"]), a.get("to", w["to"]), n_tested=self.n_tested())
+                x = self.study(a["data"]).run(t, a.get("from", w["from"]), a.get("to", w["to"]), n_tested=self.n_tested(t))
                 if x["events"]:                                                 # inputs that do not exist there give no events
                     e["also"] = x
             except Exception as ex:                                             # noqa: BLE001 - a robustness view, not the test
@@ -297,7 +323,7 @@ class ThesisCouncil(Council):
     def propose(self, role: str, task: str) -> dict:
         user = (f"RESEARCH BRIEF\n{self.brief}\n\n" + (f"EARLIER HAND RESEARCH\n{self.prior}\n\n" if self.prior else "")
                 + f"MECHANISM CLASSES (theses so far)\n{self.class_map()}\n\nTHE REGISTRY OF THESES (development results only)\n{self.registry_text()}\n\n"
-                + f"THE CURRENT t BAR: {TH.t_required(self.n_tested())}\n\n" + (self.wishlist_text() + "\n\n" if self.desk else "")
+                + f"{self.bars_text()}\n\n" + (self.wishlist_text() + "\n\n" if self.desk else "")
                 + f"{ROLE.get(role, 'YOUR ROLE: economist.')}\n"
                 + (f"THE LEAD'S TASK FOR YOU: {task}\n" if task else "") + "\nState one thesis.")
         return {"role": role, "task": task, "call": self.chat(self.members[role]["client"], role, "thesis", self.thesis_system, user)}
@@ -514,7 +540,7 @@ class ThesisCouncil(Council):
         roles = ", ".join(f'"{k}": "<task>"' for k in self.members)
         system = LEAD.format(members="; ".join(f"{k} ({m['id']})" for k, m in self.members.items()), roles=roles)
         parts = [f"RESEARCH BRIEF\n{self.brief}", (f"EARLIER HAND RESEARCH\n{self.prior}" if self.prior else ""),
-                 f"MECHANISM CLASSES (theses so far)\n{self.class_map()}", f"THE CURRENT t BAR: {TH.t_required(self.n_tested())}",
+                 f"MECHANISM CLASSES (theses so far)\n{self.class_map()}", self.bars_text(),
                  f"THE REGISTRY OF THESES (development results only)\n{self.registry_text(30)}", self.wishlist_text(),
                  ("THIS ROUND\n" + "\n".join(notes)) if notes else "This is the start of the campaign: set each economist's first task.",
                  "Set each economist's next task."]
@@ -525,6 +551,9 @@ class ThesisCouncil(Council):
     def one_round(self) -> dict:
         P = self.P; P.frozen(); self.round += 1; t0 = time.time(); plan = dict(self.plan)
         data_notes = self.arrivals() if self.desk else []
+        for e in [x for x in self.reg if self.pending_confirmation(x)]:        # e.g. near misses from before the rule
+            self.confirm(e); self.save_entry(e)
+            data_notes.append(f"{e['id']} (earlier): {self.status(e)}")
         futs = [self.pool.submit(self.propose, role, plan.get(role, "")) for role in self.members]
         entries = [self.parse(f.result(), f"T{len(self.reg) + k + 1}") for k, f in enumerate(futs)]
         reviewed = list(self.pool.map(lambda e: self.review(e) if not e.get("error") and not e.get("request_only") else e, entries))
@@ -535,7 +564,7 @@ class ThesisCouncil(Council):
                     self.test(e)
                 except Exception as ex:                                         # noqa: BLE001 - a formula that fails on data
                     e["error"] = f"the event study failed: {type(ex).__name__}: {str(ex)[:200]}"
-                if e.get("dev") and e["dev"]["verdict"]["pass"] and not any(x.get("confirmed") is not None for x in self.family_entries(e["family"])):
+                if self.pending_confirmation(e):
                     self.confirm(e)
             self.save_entry(e)
             notes.append(f"{e['id']} by {e['member']}: {self.status(e)}" + (f" ({e['error'][:120]})" if e.get("error") else ""))
@@ -556,7 +585,8 @@ class ThesisCouncil(Council):
         self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
         rec = {"round": self.round, "tasks": plan, "theses": [e["id"] for e in reviewed], "status": {e["id"]: self.status(e) for e in reviewed},
                "strategies": [r["n"] for r in rows], "validated": sent, "successes": [r["n"] for r in rows if r.get("success")],
-               "notes": d.get("notes"), "lead_error": d.get("error"), "next": self.plan, "t_bar": TH.t_required(self.n_tested()),
+               "notes": d.get("notes"), "lead_error": d.get("error"), "next": self.plan, "t_bar": {s: TH.t_required(sum(1 for x in self.reg if x.get("dev") and x.get("thesis") and s in TH.sources(x["thesis"])))
+                         for s in ("base",) + tuple(TH.SOURCES)},
                "spent": round(P.spent, 4), "seconds": round(time.time() - t0, 1)}
         with open(self.p_rounds, "a") as f:
             f.write(json.dumps(rec, default=str) + "\n")
