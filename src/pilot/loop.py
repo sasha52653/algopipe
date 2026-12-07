@@ -440,6 +440,8 @@ class Pilot:
             if self.refit is not None:                                        # model strategies' development starts at the first refit
                 pm = dev_window(self.tcfg, model=True)
                 more.append([{"venue": v, "from": pm["from"], "to": pm["to"]} for v in api.venues(self.datas[self.dk])])
+            for pw in self.tcfg["dev"].get("prior_windows") or []:              # earlier campaigns' development windows inside this one:
+                more.append([{"venue": v, "from": pw["from"], "to": pw["to"]} for v in api.venues(self.datas[self.dk])])   # their returns still tell the same idea
             self.T[bar]["prior"] = view.prior(dev, *more)
             self.log(f"knowledge base {bar}: {len(self.T[bar]['prior'][1])} earlier strategies on the development window")
         total = int(k.get("digest_chars", 12000)); n = {b: len(self.T[b]["prior"][1]) for b in self.bars}
