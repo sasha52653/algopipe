@@ -45,6 +45,13 @@
   "4h",
   "1h",
   "15m",
-  "5m"
- ]
+  "5m",
+  "1d"
+ ],
+ "probation": {
+  "min_days": 30,
+  "drop_t": -1.5,
+  "promote_days": 60,
+  "promote_t": 2.0
+ }
 }
