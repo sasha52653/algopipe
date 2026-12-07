@@ -81,6 +81,8 @@ def check(name, dk, strat, frm, to):
         pf = s["portfolio"]
         W2 = ref_top_bottom(x, pf["n_long"], pf["n_short"], pf.get("gross", 1.0), pf.get("min_names", 15))
         W2 = ST.build.PF.apply_risk(W2, s.get("risk"))
+        if mv is not pn:                                                 # partner columns of a join: never traded by this book
+            full = np.zeros(pn.shape); full[:, mv.meta["full_index"]] = W2; W2 = full
         res["decisions_max_diff"] = float(np.abs(W2 - Wt).max())
         Wt = W2
     g, c, f = ref_sim(Wt, hold, delay, pn["close"], fund, fee, slip, start, end)
@@ -108,7 +110,8 @@ UNI = {"venue": "binance", "kind": "perp", "min_adv_usd": 5e6, "adv_days": 7, "m
 TB = lambda expr, bar, venue, hold, nl=10: {"schema": "strategy/1", "name": "audit", "bar": bar, "universe": dict(UNI, venue=venue),
                                              "signal": {"type": "expression", "expr": expr},
                                              "portfolio": {"type": "top_bottom", "n_long": nl, "n_short": nl, "gross": 1.0, "hold_bars": hold, "min_names": 30}}
-check("binance_4h_reversal", "bn_dev", TB("-res(bars=6)", "4h", "binance", 3), "2023-01-01 00:00", "2024-07-01 00:00")
+if "--skip1" not in sys.argv:
+    check("binance_4h_reversal", "bn_dev", TB("-res(bars=6)", "4h", "binance", 3), "2023-01-01 00:00", "2024-07-01 00:00")
 check("hl_4h_momentum_funding", "hl_dev", TB("rank(mom(bars=84)) + rank(funding_ann(bars=42))", "4h", "hyperliquid", 6), "2024-01-01 00:00", "2025-07-01 00:00")
 check("binance_1d_lowvol", "bn1d_dev", TB("-logsig()", "1d", "binance", 5, 15), "2022-01-01 00:00", "2026-01-01 00:00")
 bk = {"schema": "strategy/1", "name": "audit basket", "bar": "4h", "universe": dict(UNI, venue="hyperliquid"), "signal": {"type": "none"},
