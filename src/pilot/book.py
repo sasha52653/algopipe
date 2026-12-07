@@ -63,7 +63,12 @@ def stats(x: pd.Series) -> dict:
     eq = x.cumsum(); dd = float((eq.cummax() - eq).max())
     return {"days": int(len(x)), "net": round(float(x.mean() * 365 * 100), 1), "sharpe": round(float(x.mean() / x.std() * math.sqrt(365)), 2),
             "t": round(float(x.mean() / x.std() * math.sqrt(len(x))), 2), "maxdd": round(dd * 100, 1),
-            "by_year": {str(y): round(float(v.sum() * 100), 1) for y, v in x.groupby(pd.to_datetime(x.index).year)}}
+            "by_year": {str(y): round(float(v.sum() * 100), 1) for y, v in x.groupby(_dates(x.index).year)}}
+
+
+def _dates(idx) -> pd.DatetimeIndex:
+    """Daily returns are indexed by day number since 1970 (pilot.loop.daily) or by date."""
+    return pd.to_datetime(idx, unit="D") if pd.api.types.is_integer_dtype(idx) else pd.to_datetime(idx)
 
 
 def member_shares(daily: pd.DataFrame, members: list[dict]) -> dict:

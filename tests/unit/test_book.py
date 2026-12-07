@@ -30,6 +30,8 @@ def test_book_selection_weights_and_verdict():
     assert abs(sum(w.values()) - 1) < 1e-3 and w[3] < w[2] and abs(w[3] / w[4] - 0.5) < 0.1    # twice the volatility, half the weight
     x = BK.combine(daily, m); st = BK.stats(x)
     assert st["days"] == 400 and st["t"] > 0 and "2025" in st["by_year"]
+    by_day = BK.stats(pd.Series(x.to_numpy(), index=(d - pd.Timestamp("1970-01-01")).days))          # day numbers, as pilot.loop.daily gives
+    assert set(by_day["by_year"]) == {"2025", "2026"}
     v = BK.verdict(daily, m, spec)
     assert v["pass"] == (st["t"] >= 1.0 and max(v["member_shares"].values()) <= 0.5)
     bad = BK.verdict(-daily.abs(), m, spec)
