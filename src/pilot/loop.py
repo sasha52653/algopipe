@@ -27,7 +27,7 @@ from bt.validation import Session, validate, apply_overrides, daily, rules, gove
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation", "horizon", "vs_ref", "also")   # all a proposer ever sees of a row
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation", "horizon", "vs_ref", "also", "folds")   # all a proposer ever sees of a row
 DEV_KEYS = ("net", "sharpe", "sharpe_daily", "tstat", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")
@@ -48,7 +48,7 @@ def load_config(path_or_dict) -> dict:
     return cfg
 
 
-TF_KEYS = ("dev", "validation", "holdout", "ml", "gate", "pass", "robustness", "tradable_check", "min_lead_days")
+TF_KEYS = ("dev", "validation", "holdout", "ml", "gate", "pass", "robustness", "tradable_check", "min_lead_days", "folds")
 HEAVY_BARS = ("1m",)                                   # panels too large to keep several of in memory
 
 
@@ -307,6 +307,20 @@ def by_year(bars: pd.DataFrame, bar: str) -> dict:
     yr = pd.to_datetime(bars["time"].to_numpy() - 1, utc=True).year
     g = bars["net"].groupby(yr)
     return {str(y): round(float(s.sum() / (len(s) / ann) * 100), 1) for y, s in g if len(s) >= ann / 365 * 7}   # a week at least
+
+
+def fold_check(bars: pd.DataFrame, bar: str, spec: dict) -> dict:
+    """The walk-forward rule on development: the calendar years with at least min_days of trading are the folds; the
+    strategy must earn a positive net return in at least min_share of them (rounded up), on at least min_folds folds.
+    A strategy has no fitted parameters to refit (a model strategy's predictions are already walk-forward), so its
+    walk-forward test is this consistency across folds. {positive, of, need, ok, years}."""
+    per_day = 86400 * 10**9 // BAR_NS[bar]
+    yr = pd.to_datetime(bars["time"].to_numpy() - 1, utc=True).year
+    g = bars["net"].groupby(yr)
+    ys = {str(y): float(x.sum()) for y, x in g if len(x) >= float(spec.get("min_days", 90)) * per_day}
+    n = len(ys); pos = sum(v > 0 for v in ys.values()); need = int(np.ceil(float(spec.get("min_share", 0.67)) * n))
+    return {"positive": pos, "of": n, "need": need, "ok": bool(n >= int(spec.get("min_folds", 3)) and pos >= need),
+            "years": {y: round(v * 100, 1) for y, v in ys.items()}}
 
 
 def _true(v) -> bool:
@@ -671,8 +685,14 @@ class Pilot:
                 row["vs_ref"] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
             imp_t = self.cfg.get("improvement_t")                         # a change that beats the reference beyond noise is judged
             better = imp_t is not None and (row.get("vs_ref") or {}).get("t", -1e9) >= float(imp_t)
+            if self.tcfg.get("folds"):
+                row["folds"] = fold_check(mb, s["bar"], self.tcfg["folds"])
             if not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
+            elif row.get("folds") and not row["folds"]["ok"]:
+                f = row["folds"]
+                row["stage"] = (f"development only (passed the gate, but not the walk-forward rule: positive in {f['positive']} of {f['of']} "
+                                f"years, needs {f['need']}" + (f" of at least {self.tcfg['folds'].get('min_folds', 3)}" if f["of"] < int(self.tcfg["folds"].get("min_folds", 3)) else "") + ")")
             elif better and (fam in self.validated or R.family_ids(s) & self.judged_fams.get(s["bar"], set()) or seen):
                 row["stage"] = (f"passed the development gate (an idea already validated, but better than the reference beyond noise: "
                                 f"paired t {row['vs_ref']['t']:+.2f})"); row["eligible"] = True
@@ -895,6 +915,58 @@ class Pilot:
             self.enroll(row)
         return row
 
+    # ---------------------------------------------------------------- the book (pilot.book)
+    def book_members(self) -> list[dict]:
+        """The book's members so far: strategies sent to validation, by development t, each correlated below the book's
+        limit with those already in (development daily returns)."""
+        from . import book as BK
+        c = [{"n": r["n"], "t": float((r.get("dev") or {}).get("tstat") or 0.0)} for r in self.rows if r.get("status") == "ok" and r.get("validation")]
+        return BK.select(c, self.daily, BK.spec_of(self.cfg))
+
+    def book_text(self) -> str:
+        from . import book as BK
+        if not self.cfg.get("book"):
+            return ""
+        m = self.book_members()
+        return BK.dev_text(m, BK.stats(BK.combine(self.daily, m)) if m else {}, BK.spec_of(self.cfg), {r["n"]: r for r in self.rows})
+
+    def judge_book(self) -> dict | None:
+        """The book's one judgement on the validation windows (per membership): each member run on its timeframe's
+        windows, combined at the development weights. Figures go to book.json (never in a prompt); on a pass every
+        member is enrolled for paper trading as one group at its weight."""
+        from . import book as BK
+        if not self.cfg.get("book"):
+            return None
+        spec = BK.spec_of(self.cfg); mem = self.book_members(); p = os.path.join(self.out, "book.json")
+        key = ",".join(f"{m['n']}:{m['weight']}" for m in mem)
+        past = json.load(open(p)) if os.path.exists(p) else {"judgements": []}
+        if any(j["key"] == key for j in past["judgements"]):
+            return next(j for j in past["judgements"] if j["key"] == key)
+        by = {r["n"]: r for r in self.rows}; val = {}
+        for m in mem:
+            s = by[m["n"]]["strategy"]; self.use(s["bar"]); parts = []
+            for w in self.judged_on(s):
+                o = api.run(ST.load(s), self.datas[w["data"]], self.ex, self.store, w["from"], w["to"], runs=self.runs, panel=self.sess.panel(w["data"]),
+                            campaign=self.campaign, **self._signal_kw(s, w["data"]))
+                b = o["ledger"].bars
+                parts.append(daily(b[b["phase"] == "measure"]))
+            val[str(m["n"])] = pd.concat(parts).groupby(level=0).sum() if parts else pd.Series(dtype=float)
+        vd = pd.DataFrame(val)
+        v = BK.verdict(vd, mem, spec) if mem else {"pass": False, "reasons": ["no members"], "stats": {}, "member_shares": {}}
+        j = {"key": key, "time": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "members": mem, "spec": spec,
+             "development": BK.stats(BK.combine(self.daily, mem)) if mem else {}, "validation": v["stats"], "member_shares": v["member_shares"],
+             "pass": v["pass"], "reasons": v["reasons"], "own_validation": {m["n"]: by[m["n"]].get("validation") for m in mem}}
+        past["judgements"].append(j)
+        with open(p + ".tmp", "w") as f:
+            json.dump(past, f, indent=1, default=float)
+        os.replace(p + ".tmp", p)
+        vd.to_parquet(os.path.join(self.out, "book_validation_daily.parquet"))
+        self.log(f"the book ({len(mem)} members): validation {'PASSED' if v['pass'] else 'not passed'}")
+        if v["pass"]:
+            for m in mem:
+                self.enroll(by[m["n"]], group={"name": f"{self.campaign}-book", "weight": m["weight"]})
+        return j
+
     def freeze(self, s: dict) -> str:
         """The model that traded the end of the final judgement, stored as a bundle (model_id): the last walk-forward fit
         of the judged window's predictions (trained on data up to the development end; LightGBM boosters, one per seed)."""
@@ -918,9 +990,12 @@ class Pilot:
             jw = [w for w in jw if self.datas[w["data"]]["venue"] == s["universe"].get("venue")]
         return jw
 
-    def enroll(self, row: dict):
+    def enroll(self, row: dict, group: dict | None = None):
         """A successful strategy goes on to paper trading: one file in cfg['paper_enroll'] that the paper step reads
-        (strategy, execution, the development data spec as the template for live data)."""
+        (strategy, execution, the development data spec as the template for live data). group: {"name", "weight"} for a
+        member of the campaign's book (paper trading reports the group's combined result); own: whether the strategy
+        passed its own validation. With cfg["probation"], the enrollment is on probation (paper trading's sequential rule
+        promotes or drops it)."""
         d = self.cfg.get("paper_enroll")
         if not d:
             return
@@ -934,6 +1009,14 @@ class Pilot:
         os.makedirs(d, exist_ok=True)
         e = {"name": f"{self.campaign}#{row['n']}", "campaign": self.campaign, "n": row["n"], "config": row.get("config"),
              "enrolled_at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "strategy": row["strategy"], "execution": self.ex, "data": tmpl}
+        if self.cfg.get("probation"):
+            e["probation"] = True
+        e["own_validation"] = bool(row.get("success"))
+        prev = os.path.join(d, f"{self.campaign}-{row['n']}.json")
+        if os.path.exists(prev):                                          # enrolled before (its own pass): keep when, add the group
+            e["enrolled_at"] = json.load(open(prev)).get("enrolled_at", e["enrolled_at"])
+        if group:
+            e["group"] = group
         if row["strategy"]["signal"]["type"] == "model":
             try:
                 mid = self.freeze(row["strategy"])

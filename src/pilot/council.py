@@ -131,10 +131,17 @@ class Council:
     def history(self, hist: list[dict]) -> str:
         return PR.history_table(hist)
 
+    def extra(self) -> str:
+        """The book so far (development figures) and the feature screen, when the campaign has them."""
+        P = self.P
+        return "\n\n".join(x for x in (P.book_text() if hasattr(P, "book_text") else "", getattr(P, "screen_text", "")) if x)
+
     # ---------------------------------------------------------------- the steps of a round
     def ask(self, role: str, hist: list[dict], task: str) -> dict:
         n = len(hist) + 1
+        extra = self.extra()
         user = (f"RESEARCH BRIEF\n{self.brief}\n\n" + (f"{self.reference}\n\n" if self.reference else "") + (f"{self.knowledge}\n\n" if self.knowledge else "")
+                + (f"{extra}\n\n" if extra else "")
                 + f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{self.history(hist)}\n\n{ROLE.get(role, '')}\n"
                 + (f"THE RESEARCH LEAD'S TASK FOR YOU: {task}\n" if task else "") + f"\nPropose the council's strategy number {n} or later.")
         return {"role": role, "task": task, "call": self.chat(self.members[role]["client"], role, "propose", self.system, user)}
@@ -179,7 +186,7 @@ class Council:
         P = self.P
         kinds = {b: ("cross-sectional", "timing basket") + (("learned model",) if t["ml"] else ()) for b, t in P.T.items()}
         smap = SM.text(P.rows, P.bars, kinds, {b: len(t["prior"][1]) for b, t in P.T.items()})
-        parts = [f"RESEARCH BRIEF\n{self.brief}", self.reference, self.lead_knowledge or self.knowledge, f"SEARCH MAP\n{smap}",
+        parts = [f"RESEARCH BRIEF\n{self.brief}", self.reference, self.lead_knowledge or self.knowledge, self.extra(), f"SEARCH MAP\n{smap}",
                  f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table([visible(r) for r in self.P.rows], limit=self.lead_rows)}"]
         if rows:
             L = ["THIS ROUND"]
@@ -273,8 +280,15 @@ class Council:
                 pass
         self.pending.clear(); self.pool.shutdown(wait=False)
         P.log(f"stopped: {stop}")
+        book = None
+        if P.cfg.get("book"):
+            try:
+                book = P.judge_book()
+            except Exception as e:                                            # noqa: BLE001 - the campaign's rows are saved either way
+                P.log(f"the book could not be judged: {type(e).__name__}: {str(e)[:300]}")
         if P.kb is not None:
             P.kb.sync(P.cfg["kb"].get("sources", []), P.cfg["kb"].get("pilots", []))
         P.analyst()
         return {"stop": stop, "rounds": self.round, "proposals": len(P.rows), "spent": round(P.spent, 4),
-                "successes": [r["n"] for r in P.rows if r.get("success")]}
+                "successes": [r["n"] for r in P.rows if r.get("success")],
+                **({"book": {"members": [m["n"] for m in book["members"]], "passed": book["pass"]}} if book else {})}
