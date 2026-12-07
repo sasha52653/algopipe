@@ -49,8 +49,8 @@ def run(dk, frm, to, bar, cuts=6):
     # poison: prices and volumes after t made absurd
     t = cut_at[len(cut_at) // 2]
     pf = {k: v.copy() for k, v in pn.fields.items()}
-    for k in ("close", "open", "high", "low", "volume", "quote_volume", "taker_buy_volume", "funding"):
-        if k in pf:
+    for k in pf:                                                # every field: bars, flows, funding, joins, asset contexts
+        if k != "live":
             pf[k][t + 1:] = pf[k][t + 1:] * 1e6 + 7.0
     pz = P.Panel(pn.times, pn.instruments, pn.bar, pf, pn.snapshot_id, pn.spec_hash, dict(pn.meta))
     cz = Context(pz, universe_mask(UNI, pz), ds["factor"])
