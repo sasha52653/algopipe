@@ -3,7 +3,9 @@
 spec keys: min_adv_usd, adv_days (7), min_history_days, min_active_share, active_days (7), top_n_by_adv, exclude, include,
            min_dollar_volume_24h (sum of the last day's bars, from the first bar on), min_age_days / max_age_days
            (listing age in [min, max), from the instrument's first bar in the snapshot; unknown age is never in range).
-A check whose key is absent is not applied; an instrument must always have a price at the bar.
+A check whose key is absent is not applied; an instrument must always have a price at the bar, and must have traded
+in the last day (some volume over the last day's bars): the stores keep flat, zero-volume bars after a delisting, and a
+price nobody traded is not one a book can trade at (a position already held keeps its price and is valued on it).
 """
 from __future__ import annotations
 import numpy as np, pandas as pd
@@ -24,6 +26,7 @@ def eligible(panel, spec: dict) -> np.ndarray:
     close, vol = pd.DataFrame(panel["close"]), pd.DataFrame(panel["volume"])
     adv = pd.DataFrame(adv_usd(panel, spec.get("adv_days", 7)))
     ok = close.notna()
+    ok &= vol.fillna(0.0).rolling(bpd, min_periods=1).sum() > 0                # traded in the last day
     if "min_adv_usd" in spec:
         ok &= adv >= spec["min_adv_usd"]
     if "min_history_days" in spec:

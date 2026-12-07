@@ -150,7 +150,7 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
     """What the score earns per unit of time at each holding horizon h, after costs: a book long the top and short the
     bottom fifth of the universe by score (gross 1), each sub-book held h bars and staggered. For each h:
     [rank IC with the h-bar return, t of the spread (non-overlapping bars), gross %/yr, cost %/yr, net %/yr, churn]
-    where gross = mean (top - bottom) h-bar log return / 2 / h per bar, churn = share of the top and bottom names
+    where gross = mean (top - bottom) h-bar simple return / 2 / h per bar, churn = share of the top and bottom names
     replaced after h bars, cost = 2 x churn / h x cost per side per bar. A persistent signal ranks longer-horizon returns
     better (they are bigger), so the IC rises with h; net per year is what to compare across horizons. rows: bars that
     count; cost: fee + slippage per side, as a fraction of traded notional."""
@@ -159,14 +159,15 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
     rk = pd.DataFrame(X).rank(axis=1, pct=True).to_numpy()
     top, bot = rk >= 1 - q, rk <= q
     n_ok = np.isfinite(rk).sum(1)
-    lc = np.log(np.where(close > 0, close, np.nan))
+    px = np.where(close > 0, close, np.nan)                                   # simple returns: what a book earns (a log return
+    lc = px                                                                   # understates a short's loss on a rise: -sigma^2/2 drag)
     out = {}
     with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         for h in horizons:
             if h >= len(lc) - 1:
                 continue
-            f = np.full_like(lc, np.nan); f[:-h] = lc[h:] - lc[:-h]
+            f = np.full_like(lc, np.nan); f[:-h] = lc[h:] / lc[:-h] - 1
             ok = np.isfinite(rk) & np.isfinite(f)
             spread = np.nanmean(np.where(top & ok, f, np.nan), 1) - np.nanmean(np.where(bot & ok, f, np.nan), 1)
             a = pd.DataFrame(np.where(ok, rk, np.nan)).rank(axis=1).to_numpy(); b = pd.DataFrame(np.where(ok, f, np.nan)).rank(axis=1).to_numpy()

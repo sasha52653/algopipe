@@ -191,3 +191,14 @@ def test_collector_survives_failing_instruments(tmp_path):
     assert r["added"] == 2 and r["failed"] == 1
     with pytest.raises(RuntimeError):
         hl._collect(items[1:2], fetch, lambda d: st.write("s", "bars", "4h", d), "bars", 0.0, lambda m: None)
+
+
+def test_an_untraded_price_is_not_in_the_universe():
+    """Flat zero-volume bars (kept by the stores after a delisting) leave the universe once a whole day has no volume."""
+    from bt.data.panel import Panel
+    from bt.data import universe as U
+    T = 30; t = np.arange(1, T + 1) * 4 * 3600 * 10**9
+    close = np.full((T, 2), 10.0); vol = np.ones((T, 2)); vol[12:, 1] = 0.0               # the second coin stops trading at bar 12
+    p = Panel(t, ("a", "b"), "4h", {"close": close, "volume": vol})
+    u = U.eligible(p, {})
+    assert u[:, 0].all() and u[:17, 1].all() and not u[18:, 1].any()                      # six zero bars (a day) and it is out

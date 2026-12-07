@@ -266,3 +266,17 @@ def test_horizon_profile_picks_the_horizon_a_signal_pays_at_after_costs():
     line = horizon_text({"hold": 72, "ic": {str(k): v for k, v in p.items()}, "best": best, "cost_bps": 10.0})
     assert "best 6 bars" in line and "held 72 bars" in line
     assert horizon_text({"hold": 3, "ic": {"1": [0.01, 1.0]}}) == ""        # older rows: rank IC only
+
+
+def test_ic_profile_measures_what_a_book_earns_simple_returns():
+    """Volatile coins with zero mean simple return: shorting them earns nothing, though their mean log return is
+    negative (the -sigma^2/2 drag). The profile must not show that drag as profit."""
+    import numpy as np
+    from pilot.loop import ic_profile
+    rng = np.random.default_rng(3); T, N = 4000, 40
+    vol = np.where(np.arange(N) < N // 2, 0.002, 0.08)                        # half calm, half wild
+    r = rng.choice([-1.0, 1.0], (T, N)) * vol                                 # simple returns of mean exactly zero per coin
+    c = 100 * np.cumprod(1 + r, axis=0)
+    x = np.broadcast_to(-vol + 1e-6 * np.arange(N), (T, N)).copy()           # long the calm, short the wild (no ties)
+    p = ic_profile(x, c, np.ones((T, N), bool), np.ones(T, bool), horizons=(1,), cost=0.0, bars_per_year=365)
+    assert abs(p[1][2]) < 15, p                                                # %/yr: noise, not the ~58%/yr the log drag would show
