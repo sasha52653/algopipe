@@ -752,7 +752,11 @@ class Pilot:
                 if getattr(self, "jobs", None) is not None:
                     self.jobs.ensure([(s, a["data"], self.refit)])
                 sig = self.sess.model_signal(s, a["data"], self.refit)
-            o = api.backtest(s, self.datas[a["data"]], self.ex, self.store, a["from"], a["to"], panel=self.sess.panel(a["data"]), signal=sig)
+            pn = self.sess.panel(a["data"]); frm = a["from"]
+            need = int(s["portfolio"].get("hold_bars", 1)) + EX.delay_bars(self.ex) + int(s.get("schedule", {}).get("delay_bars", 0)) + 1
+            if int(np.searchsorted(pn.times, to_ns(frm), side="left")) < need < len(pn.times):   # a long hold on data that starts at the window:
+                frm = pd.Timestamp(int(pn.times[need]), tz="UTC").strftime("%Y-%m-%d %H:%M")   # measure from the first bar the book can build
+            o = api.backtest(s, self.datas[a["data"]], self.ex, self.store, frm, a["to"], panel=pn, signal=sig)
             m = o["metrics"]
             out[a["name"]] = {"net": round(float(m["net"]), 2), "sharpe": round(float(m["sharpe"]), 3), "tstat": round(float(m.get("tstat") or 0.0), 2),
                               "ok": gate_ok(rules.parse(a.get("gate", "net > 0")), m)}
