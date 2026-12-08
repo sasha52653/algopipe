@@ -1,0 +1,368 @@
+{
+  "schema": "pilot/2",
+  "name": "council-ideas-3",
+  "campaign": "council-ideas-3",
+  "store": "~/algopipe-research/btstore",
+  "runs": "~/algopipe-runs",
+  "out": "~/algopipe-runs/pilots/council-ideas-3",
+  "bt_fingerprint": "e5fdc6e2e35be792",
+  "model": {
+    "id": "anthropic/claude-sonnet-5.5",
+    "key_file": "~/.config/algopipe/openrouter.key",
+    "max_tokens": 32000,
+    "reasoning": {
+      "enabled": true,
+      "effort": "medium"
+    },
+    "timeout": 900
+  },
+  "budget": {
+    "proposals": 80,
+    "usd": 40
+  },
+  "execution": "../specs/exec/hl_measured.json",
+  "data": {
+    "hl_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-ext",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx"
+      ],
+      "from": "2023-06-01 00:00",
+      "to": "2026-06-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding"
+          ],
+          "join": "asset",
+          "as": "bn",
+          "trade": true
+        }
+      ],
+      "sources": [
+        "hyperliquid_api",
+        "hyperliquid_s3"
+      ]
+    },
+    "bn_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-01",
+      "venue": "binance",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2020-12-01 00:00",
+      "to": "2026-06-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    },
+    "hl_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-ext",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding"
+          ],
+          "join": "asset",
+          "as": "bn",
+          "trade": true
+        }
+      ]
+    },
+    "bn_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-01",
+      "venue": "binance",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    },
+    "bn1d_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-1d",
+      "venue": "binance",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2020-06-01 00:00",
+      "to": "2026-06-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    },
+    "hl1d_dev": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-1d",
+      "venue": "hyperliquid",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2023-06-01 00:00",
+      "to": "2026-06-01 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ]
+    },
+    "bn1d_v": {
+      "schema": "data/1",
+      "snapshot": "research-2026-12-06-1d",
+      "venue": "binance",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2025-06-01 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    }
+  },
+  "gate": "net > 0 and tstat >= 2",
+  "robustness": [
+    {
+      "delay_bars": 1
+    },
+    {
+      "cost_multiplier": 2
+    }
+  ],
+  "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+  "same_idea_corr": 0.7,
+  "timeframes": {
+    "4h": {
+      "dev": {
+        "data": "bn_dev",
+        "from": "2021-03-01 00:00",
+        "to": "2026-06-01 00:00",
+        "also": [
+          {
+            "name": "hyperliquid 4h, same period",
+            "data": "hl_dev",
+            "from": "2023-07-01 04:00",
+            "to": "2026-06-01 00:00",
+            "gate": "net > 0"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 1)",
+        "windows": [
+          {
+            "name": "binance_2026h2_4h",
+            "data": "bn_v",
+            "from": "2026-06-01 00:00",
+            "to": "2026-12-01 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "gate": "net > 0 and tstat >= 2",
+      "folds": {
+        "min_share": 0.66,
+        "min_days": 90,
+        "min_folds": 3,
+        "max_year_share": 0.5
+      },
+      "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+      "tradable_check": false
+    },
+    "1d": {
+      "dev": {
+        "data": "bn1d_dev",
+        "from": "2021-01-01 00:00",
+        "to": "2026-06-01 00:00",
+        "also": [
+          {
+            "name": "hyperliquid daily, same period",
+            "data": "hl1d_dev",
+            "from": "2023-07-01 00:00",
+            "to": "2026-06-01 00:00",
+            "gate": "net > 0"
+          }
+        ],
+        "prior_windows": [
+          {
+            "from": "2021-01-01 00:00",
+            "to": "2026-01-01 00:00"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 1)",
+        "windows": [
+          {
+            "name": "binance_2026h2_1d",
+            "data": "bn1d_v",
+            "from": "2026-06-01 00:00",
+            "to": "2026-12-01 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "tradable_check": false,
+      "gate": "net > 0 and tstat >= 2",
+      "folds": {
+        "min_share": 0.66,
+        "min_days": 90,
+        "min_folds": 3,
+        "max_year_share": 0.5
+      },
+      "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)"
+    }
+  },
+  "kb": {
+    "path": "~/algopipe-kb/kb.sqlite",
+    "sources": [
+      {
+        "name": "research",
+        "runs": "~/algopipe-runs"
+      },
+      {
+        "name": "baselines",
+        "runs": "~/algopipe-baselines"
+      }
+    ],
+    "pilots": [
+      "~/algopipe-runs/pilots",
+      "~/algopipe-baselines"
+    ],
+    "read_sources": [
+      "research"
+    ],
+    "digest_chars": 12000,
+    "analyst": true
+  },
+  "council": {
+    "orchestrator": {
+      "id": "anthropic/claude-opus-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "members": [
+      {
+        "role": "explorer",
+        "id": "openai/gpt-6.2-sol",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "refiner",
+        "id": "anthropic/claude-sonnet-5.5",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "contrarian",
+        "id": "qwen/qwen4-max",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900,
+        "blocking": false
+      }
+    ],
+    "repairer": {
+      "id": "anthropic/claude-haiku-5.5",
+      "max_tokens": 16000,
+      "timeout": 300
+    },
+    "lead_rows": 24,
+    "lead_digest_chars": 5000
+  },
+  "brief": "Find IDEAS that earn money on crypto USDT-margined perpetual futures and hold up out of sample. WHAT EARLIER CAMPAIGNS TAUGHT. Eighteen campaigns proposed finished strategies; almost all that passed development failed on the hidden months. A check afterwards showed why: the plain single inputs of THE SCREEN (one number per coin, long the top fifth and short the bottom fifth) mostly KEPT working on those months (slow premium, slow taker flow, price location, relative liquidity; fast versions lost to costs), and an equal-weight average of all of them held 7 to 14 days kept most of its development return. The strategies built on top did worse than their raw material: hand-picked numbers, stacked conditions, narrow universes and five-coin books fitted the development years (2025 above all). So: simple, broad and slow beats clever. HOW THIS CAMPAIGN WORKS. (1) You propose an idea: a mechanism, written as a strategy with a few named parameters and a small grid for each (see IDEAS AND GRIDS). You do not choose the numbers; the backtester tunes them walk-forward. (2) DEVELOPMENT. Each idea picks its timeframe, and both are developed on Binance, which has the long history: 4h (development March 2021 to May 2026) or 1d (development January 2021 to May 2026). The universe venue is binance. Inputs on Binance: prices and volumes, taker flow, funding; there is NO open interest, premium, spread or cross-exchange input in this campaign (formulas using oi, prem, spread or the 'bn' join are rejected). The combination picked at the end is also run on Hyperliquid bars of the same timeframe (2023 to May 2026), where it must be profitable: an idea has to hold on both exchanges. An idea passes development when (a) at least 60% of its grid's combinations are profitable over development, (b) its TUNED walk-forward result (parameters re-picked every 91 days on the trailing year, switches paid for) has net > 0 with t of at least 2, (c) the tuned result is profitable in at least two thirds of the calendar years and (d) no single year earns more than half of the tuned profit. Every result shows the grid's breadth, the tuned figures and how the picks moved over time: stable picks mean a stable effect, picks that jump around mean noise. (3) ITERATE ON DEVELOPMENT. An idea that comes close can be implemented again under the same idea name (a cleaner formula for the same mechanism, a broader universe, another book or range of horizons) as often as it takes; THE IDEAS SO FAR lists every idea and what its implementations showed. Use the earlier results: this is how the search learns. (4) ONE VALIDATION SHOT PER IDEA. The first implementation that passes development is run once on the most recent six months (June to November 2026), which you never see, with the combination picked at the end of development: it must be profitable there with t of at least 1, with costs doubled, with trades one bar late, and with no coin making more than 35% of the profit. You learn only passed or not passed, and the idea is closed either way. One that passes goes to paper trading. Passed-development ideas also join THE BOOK when their returns correlate below 0.5 with its members; the book is judged as a whole on the same months. WHAT THE FIRST TWO IDEAS CAMPAIGNS SHOWED (council-ideas-1 and -2, the same rules). Five ideas used their validation shot and are closed; do not propose them or close relatives: 'Slow taker accumulation' (1d: rank of 20- to 60-day taker-buy share, held 30 to 60 days; it PASSED), 'Quiet accumulation' (1d), 'Slow crowding and liquidity migration' (1d: taker flow minus funding minus relative liquidity), 'Broad slow screen composite' and 'Slow location, fast rebalance' (4h on Hyperliquid). Slow, simple, daily ideas did best. 4h ideas were developed on Hyperliquid then, where only 2024 to 2026 has enough coins, and almost all of them earned most of their profit in 2025; this campaign develops 4h on Binance from 2021 instead, so an idea must pay across five different years. What the book lacks: ideas different in kind from slow taker flow. Every proposal is a formula idea with a grid (no learned models). WHAT TO PROPOSE. Ideas with an economic reason someone is on the other side of (carry and crowding in funding and premium, slow flows, liquidity migration, price pressure and its reversal, open interest and leverage, listing and attention effects, cross-exchange gaps). Start from the data: THE SCREEN (measured on this campaign's development data) shows which inputs rank coins profitably, in which direction and at which horizon; combine inputs that are different in kind, in the simplest form (ranks added, not conditions stacked). SIZE THE BOOK TO THE UNIVERSE: a top_bottom book trades nothing while fewer than min_names coins pass the universe filters, and n_long + n_short should be about two fifths of the names. Typical names passing a 7-day average volume filter on Binance: at $5M a day about 110 in 2021, 135 in 2022, 170 in 2023, 240 to 280 since 2024; at $20M about 100 to 130. On Hyperliquid (the cross-check) far fewer: at $1M about 53 in 2024, 75 in 2025, 62 in 2026; at $5M about 18, 34, 25. A book that needs more names than Hyperliquid has (min_names above about 40 with a $1M filter) trades nothing there and fails the cross-check. Prefer holds of days over hours. Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade (about 21 bps a round trip) and funding on every position. An idea whose tuned daily returns correlate 0.7 or more with one already judged (in this or an earlier campaign) is the same idea and is not judged again. The council has {n_max} proposals in all. The knowledge base below shows what earlier campaigns' strategies did on development.",
+  "paper_enroll": "~/algopipe-paper/enroll",
+  "judge_on_strategy_venue": true,
+  "memory": "lean",
+  "book": {
+    "max_corr": 0.5,
+    "min_t": 1.0,
+    "max_member_share": 0.5,
+    "min_members": 3
+  },
+  "screen": {
+    "q": 0.1,
+    "top": 20
+  },
+  "probation": true,
+  "tune": {
+    "min_variants": 4,
+    "max_variants": 16,
+    "every_days": 91,
+    "min_history_days": 180,
+    "lookback_days": 365,
+    "min_obs": 60,
+    "breadth": 0.6
+  }
+}
