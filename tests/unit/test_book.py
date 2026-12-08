@@ -14,9 +14,22 @@ def test_fold_check_counts_positive_years():
     net = np.where(yr == 2024, -1e-4, 1e-4).astype(float)
     b = pd.DataFrame({"time": t[1:], "net": net[1:]})
     f = LP.fold_check(b, "4h", {"min_share": 0.67, "min_days": 90, "min_folds": 3})
-    assert f == {"positive": 2, "of": 3, "need": 3, "ok": False, "years": f["years"]} and set(f["years"]) == {"2023", "2024", "2025"}   # 2026: 59 days, no fold
+    assert {k: f[k] for k in ("positive", "of", "need", "ok")} == {"positive": 2, "of": 3, "need": 3, "ok": False} and set(f["years"]) == {"2023", "2024", "2025"}   # 2026: 59 days, no fold
     assert LP.fold_check(b, "4h", {"min_share": 0.6, "min_days": 90})["ok"]
     assert not LP.fold_check(b[yr[1:] == 2025], "4h", {"min_share": 0.5})["ok"]            # one fold, three needed
+
+
+def test_fold_check_caps_one_year_share():
+    t = pd.date_range("2023-01-01", "2026-03-01", freq="4h", tz="UTC").as_unit("ns").asi8
+    yr = pd.to_datetime(t, utc=True).year
+    spec = {"min_share": 0.67, "min_days": 90, "min_folds": 3, "max_year_share": 0.5}
+    even = pd.DataFrame({"time": t[1:], "net": np.full(len(t) - 1, 1e-4)})
+    f = LP.fold_check(even, "4h", spec)
+    assert f["ok"] and f["top_share"] < 0.5
+    hot = pd.DataFrame({"time": t[1:], "net": np.where(yr[1:] == 2025, 1e-3, 1e-5)})       # positive every year, 2025 dominates
+    f = LP.fold_check(hot, "4h", spec)
+    assert f["positive"] == f["of"] == 3 and f["top_year"] == "2025" and f["top_share"] > 0.9 and not f["ok"]
+    assert LP.fold_check(hot, "4h", {k: v for k, v in spec.items() if k != "max_year_share"})["ok"]   # off unless set
 
 
 def test_book_selection_weights_and_verdict():

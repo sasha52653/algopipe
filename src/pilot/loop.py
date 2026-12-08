@@ -314,13 +314,21 @@ def fold_check(bars: pd.DataFrame, bar: str, spec: dict) -> dict:
     """The walk-forward rule on development: the calendar years with at least min_days of trading are the folds; the
     strategy must earn a positive net return in at least min_share of them (rounded up), on at least min_folds folds.
     A strategy has no fitted parameters to refit (a model strategy's predictions are already walk-forward), so its
-    walk-forward test is this consistency across folds. {positive, of, need, ok, years}."""
+    walk-forward test is this consistency across folds. With max_year_share set, no single year may earn more than that
+    share of the development profit (all bars, partial years included): an edge earned mostly in one regime is not
+    consistent. {positive, of, need, top_year, top_share, ok, years}."""
     per_day = 86400 * 10**9 // BAR_NS[bar]
     yr = pd.to_datetime(bars["time"].to_numpy() - 1, utc=True).year
     g = bars["net"].groupby(yr)
     ys = {str(y): float(x.sum()) for y, x in g if len(x) >= float(spec.get("min_days", 90)) * per_day}
     n = len(ys); pos = sum(v > 0 for v in ys.values()); need = int(np.ceil(float(spec.get("min_share", 0.67)) * n))
-    return {"positive": pos, "of": n, "need": need, "ok": bool(n >= int(spec.get("min_folds", 3)) and pos >= need),
+    allv = {str(y): float(x.sum()) for y, x in g}; tot = sum(allv.values())
+    top = max(allv, key=allv.get) if allv else None
+    share = (allv[top] / tot) if (top is not None and tot > 0) else None
+    cap = spec.get("max_year_share")
+    conc_ok = cap is None or (share is not None and share <= float(cap))
+    return {"positive": pos, "of": n, "need": need, "top_year": top, "top_share": None if share is None else round(share, 3),
+            "ok": bool(n >= int(spec.get("min_folds", 3)) and pos >= need and conc_ok),
             "years": {y: round(v * 100, 1) for y, v in ys.items()}}
 
 
@@ -693,9 +701,14 @@ class Pilot:
             if not row["gate"]:
                 row["stage"] = "development only (did not pass the gate)"
             elif row.get("folds") and not row["folds"]["ok"]:
-                f = row["folds"]
-                row["stage"] = (f"development only (passed the gate, but not the walk-forward rule: positive in {f['positive']} of {f['of']} "
-                                f"years, needs {f['need']}" + (f" of at least {self.tcfg['folds'].get('min_folds', 3)}" if f["of"] < int(self.tcfg["folds"].get("min_folds", 3)) else "") + ")")
+                f = row["folds"]; fs = self.tcfg["folds"]
+                if f["positive"] >= f["need"] and f["of"] >= int(fs.get("min_folds", 3)):
+                    row["stage"] = (f"development only (passed the gate, but {f['top_year']} earned {f['top_share']:.0%} of the development profit "
+                                    f"(limit {float(fs['max_year_share']):.0%}): the edge is concentrated in one year)" if f.get("top_share") is not None else
+                                    "development only (passed the gate, but the development profit is not positive across years)")
+                else:
+                    row["stage"] = (f"development only (passed the gate, but not the walk-forward rule: positive in {f['positive']} of {f['of']} "
+                                    f"years, needs {f['need']}" + (f" of at least {fs.get('min_folds', 3)}" if f["of"] < int(fs.get("min_folds", 3)) else "") + ")")
             elif better and (fam in self.validated or R.family_ids(s) & self.judged_fams.get(s["bar"], set()) or seen):
                 row["stage"] = (f"passed the development gate (an idea already validated, but better than the reference beyond noise: "
                                 f"paired t {row['vs_ref']['t']:+.2f})"); row["eligible"] = True
