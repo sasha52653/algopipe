@@ -484,7 +484,9 @@ class Pilot:
             return f"the strategy file is invalid: {str(e)[:600]}"
         if s["bar"] not in self.T:
             return f"bar must be {' or '.join(self.bars)}"
-        self.use(s["bar"]); self.keep_panels(set())
+        self.use(s["bar"])
+        if not dry:
+            self.keep_panels(set())
         if s["signal"]["type"] == "model" and not self.T[s["bar"]]["ml"] and any(t["ml"] for t in self.T.values()):
             return f"model signals are available on {' and '.join(b for b, t in self.T.items() if t['ml'])} bars only"
         if s["signal"]["type"] not in self.signals:
