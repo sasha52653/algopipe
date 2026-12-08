@@ -57,6 +57,19 @@ Answer with one JSON object:
 
 REPAIR = """The strategy file below was rejected by the backtester. Fix only what the error requires and keep the idea.
 Answer with one JSON object in the same format: {"hypothesis": "...", "differs_from_earlier": "...", "strategy": {...}}"""
+REPAIR_IDEA = """The idea below was rejected by the backtester. Fix only what the error requires and keep the idea.
+Answer with one JSON object in the same format, with every key:
+{"idea": "...", "hypothesis": "...", "differs_from_earlier": "...", "strategy": {...}, "grid": {...}}"""
+
+ROLE_IDEAS = {
+    "explorer": "YOUR ROLE: explorer. Propose a NEW idea: an economic mechanism that neither the knowledge base nor this campaign has "
+                "tried, read from the data on offer (the screen shows which inputs carry information). Novelty matters more than a high result.",
+    "refiner": "YOUR ROLE: refiner. Take an OPEN idea from THE IDEAS SO FAR that came close (a broad grid, a tuned t near the gate) and "
+               "implement it another way under the same idea name: a cleaner formula for the same mechanism, another universe, book or "
+               "horizon range. Use what its earlier implementations showed (which combinations paid, how the picks moved over time).",
+    "contrarian": "YOUR ROLE: contrarian. Propose an idea whose returns should be unrelated to, or the opposite of, the ideas that "
+                  "dominate so far (see the closest-earlier correlations and the book). Do not re-implement an existing idea.",
+}
 
 
 def _parse(text: str):
@@ -84,7 +97,11 @@ def advance_round(rows: list, P, save=lambda r: None) -> list:
         if r.get("eligible"):
             done = sent + [x["n"] for x in rows if x is not r and x.get("family") in P.validated and x["n"] not in sent]
             again = [x for x in done if f"#{x}" in r.get("same_idea", [])]
-            if again or r["family"] in P.validated:
+            shot = P.idea_shot(r.get("idea")) if hasattr(P, "idea_shot") else None
+            if shot:
+                r["eligible"] = False
+                r["stage"] = f"development only (the idea {r['idea']!r} had its validation shot this round: #{shot})"
+            elif again or r["family"] in P.validated:
                 r["eligible"] = False
                 r["stage"] = (f"development only (same idea as #{again[0]}, validated this round)" if again else
                               "development only (an earlier strategy of this family was validated this round)")
@@ -134,7 +151,11 @@ class Council:
     def extra(self) -> str:
         """The book so far (development figures) and the feature screen, when the campaign has them."""
         P = self.P
-        return "\n\n".join(x for x in (P.book_text() if hasattr(P, "book_text") else "", getattr(P, "screen_text", "")) if x)
+        ideas = ""
+        if P.cfg.get("tune"):
+            from . import tune as TU
+            ideas = TU.ideas_text(P.rows)
+        return "\n\n".join(x for x in (ideas, P.book_text() if hasattr(P, "book_text") else "", getattr(P, "screen_text", "")) if x)
 
     # ---------------------------------------------------------------- the steps of a round
     def ask(self, role: str, hist: list[dict], task: str) -> dict:
@@ -142,35 +163,41 @@ class Council:
         extra = self.extra()
         user = (f"RESEARCH BRIEF\n{self.brief}\n\n" + (f"{self.reference}\n\n" if self.reference else "") + (f"{self.knowledge}\n\n" if self.knowledge else "")
                 + (f"{extra}\n\n" if extra else "")
-                + f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{self.history(hist)}\n\n{ROLE.get(role, '')}\n"
-                + (f"THE RESEARCH LEAD'S TASK FOR YOU: {task}\n" if task else "") + f"\nPropose the council's strategy number {n} or later.")
+                + f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{self.history(hist)}\n\n{(ROLE_IDEAS if self.P.cfg.get('tune') else ROLE).get(role, '')}\n"
+                + (f"THE RESEARCH LEAD'S TASK FOR YOU: {task}\n" if task else "") + f"\nPropose the council's {'idea' if self.P.cfg.get('tune') else 'strategy'} number {n} or later.")
         return {"role": role, "task": task, "call": self.chat(self.members[role]["client"], role, "propose", self.system, user)}
 
     def vet(self, a: dict) -> dict:
         """Parse, check (the development run) and, once, repair an answer; the pilot's proposal format."""
         P, calls, errors = self.P, [a["call"]], []
+        tuning = bool(P.cfg.get("tune")); tune = None
+        check = (lambda s, ans: P.check_idea(s, ans.get("grid"))) if tuning else (lambda s, ans: P.check(s))
         ans, s, err = _parse(a["call"].get("text") or "")
         if a["call"].get("error"):
             err = f"model call failed: {a['call']['error']}"
         if err is None:
-            err = P.check(s)
+            err = check(s, ans)
         checked = P.last if err is None else None
+        if err is None and tuning:
+            tune = P.last_tune
         if err is not None and self.repairer is not None and (a["call"].get("text") or "").strip() and not a["call"].get("error"):
             errors.append(err)
             c = self.chat(self.repairer, "repairer", "repair", self.system,
-                          f"{REPAIR}\n\nERROR: {err}\n\nTHE ANSWER:\n{a['call'].get('text', '')[:20000]}")
+                          f"{REPAIR_IDEA if tuning else REPAIR}\n\nERROR: {err}\n\nTHE ANSWER:\n{a['call'].get('text', '')[:20000]}")
             calls.append(c)
             ans2, s2, err = _parse(c.get("text") or "")
             if c.get("error"):
                 err = f"repair call failed: {c['error']}"                     # not 'no JSON object'
             if err is None:
-                err = P.check(s2)
+                err = check(s2, ans2)
             if err is None:
                 checked, s = P.last, s2; ans = {**ans, **{k: v for k, v in ans2.items() if v}}
+                tune = P.last_tune if tuning else None
         if err is not None:
             errors.append(err)
         return {"strategy": s, "hypothesis": ans.get("hypothesis"), "differs": ans.get("differs_from_earlier"), "calls": calls,
-                "valid": err is None, "repaired": len(calls) > 1, "errors": errors, "error": err, "checked": checked}
+                "valid": err is None, "repaired": len(calls) > 1, "errors": errors, "error": err, "checked": checked,
+                "idea": (ans.get("idea") or (s or {}).get("name") if isinstance(s, dict) else ans.get("idea")) if tuning else None, "tune": tune}
 
     def one_row(self, r: dict) -> str:
         return PR.history_table([visible(r)]).split("\n", 2)[-1]

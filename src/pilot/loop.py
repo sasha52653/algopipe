@@ -27,7 +27,7 @@ from bt.validation import Session, validate, apply_overrides, daily, rules, gove
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation", "horizon", "vs_ref", "also", "folds")   # all a proposer ever sees of a row
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation", "horizon", "vs_ref", "also", "folds", "idea", "tune")   # all a proposer ever sees of a row
 DEV_KEYS = ("net", "sharpe", "sharpe_daily", "tstat", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")
@@ -100,7 +100,12 @@ def system_for(cfg: dict) -> str:
     from . import proposers as PR
     tfs = tf_configs(cfg)
     ml = next((t.get("ml") for t in tfs.values() if t.get("ml")), None)
-    return PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg))
+    text = PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg))
+    if cfg.get("tune"):                                                       # ideas with grids: another answer format
+        from . import tune as TU
+        head, sep, _ = text.rpartition("Answer with one JSON object and nothing else:")
+        text = (head if sep else text + "\n\n") + TU.answer_text(cfg)
+    return text
 
 
 def bt_fingerprint() -> str:
@@ -466,9 +471,10 @@ class Pilot:
         self.log(f"knowledge base: {json.dumps(r)}")
 
     # ---- one proposal
-    def check(self, s):
+    def check(self, s, dry: bool = False):
         """None when the strategy is usable (and then its recorded development run is in self.last), else the reason,
-        which the proposer gets back for one repair."""
+        which the proposer gets back for one repair. dry: every check but no run and no comparison with earlier
+        strategies (a grid variant, pilot.tune); self.last is then (strategy, None)."""
         self.last = None
         if not isinstance(s, dict):
             return "the strategy must be a JSON object"
@@ -504,13 +510,16 @@ class Pilot:
                 return err
             s = self.ml_fill(s)
         cid = R.config_id(s, self.ex)
-        if cid in self.configs:
+        if not dry and cid in self.configs:
             return f"this is identical to strategy #{self.configs[cid]}; propose a different one"
-        if cid == self.reference_cid(s["bar"]):
+        if not dry and cid == self.reference_cid(s["bar"]):
             return "this is identical to the reference strategy (only the name differs); change at least one setting"
         err = self.tradable(s)
         if err:
             return err
+        if dry:
+            self.last = (s, None)
+            return None
         model = s["signal"]["type"] == "model"
         kw = dict(runs=self.runs, panel=self.sess.panel(self.dk), campaign=self.campaign)
         try:
@@ -529,6 +538,55 @@ class Pilot:
         except Exception as e:                                                # noqa: BLE001
             return f"the backtest failed: {type(e).__name__}: {str(e)[:600]}"
         self.last = (s, out)
+        return None
+
+    def check_idea(self, template, grid):
+        """An idea (pilot.tune): a strategy template with "$NAME" parameters and their grid. Every combination is checked
+        and run on development (unrecorded), the grid's breadth is measured and the parameters are tuned walk-forward;
+        the combination picked at the end of development gets the recorded development run (self.last, as check).
+        self.last_tune = (summary, tuned daily returns), or None for a strategy without a grid (a learned model).
+        Returns None or the reason the idea is unusable."""
+        from . import tune as TU
+        self.last = None; self.last_tune = None
+        if not isinstance(template, dict):
+            return "the strategy must be a JSON object"
+        model = (template.get("signal") or {}).get("type") == "model"
+        if model:
+            if grid or TU.places(template):
+                return "a learned model takes no grid and no \"$NAME\" parameters (it is retrained walk-forward): give the strategy with plain numbers"
+            return self.check(template)
+        spec = TU.spec_of(self.cfg)
+        err = TU.check_grid(template, grid, spec)
+        if err:
+            return err
+        variants = TU.expand(template, grid); per, cols, bar, w = [], {}, None, None
+        for i, (combo, s0) in enumerate(variants):
+            err = self.check(s0, dry=True)
+            if err:
+                return f"grid combination {TU.combo_text(combo)}: {err}"
+            s = self.last[0]
+            if bar is None:
+                bar, w = s["bar"], dev_window(self.tcfg, False)
+            try:
+                o = api.backtest(s, self.datas[self.dk], self.ex, self.store, w["from"], w["to"], panel=self.sess.panel(self.dk))
+            except GovernanceError:
+                raise
+            except Exception as e:                                            # noqa: BLE001
+                return f"grid combination {TU.combo_text(combo)}: the backtest failed: {type(e).__name__}: {str(e)[:400]}"
+            m = o["metrics"]; cols[str(i)] = daily(o["ledger"].bars)
+            per.append({"combo": combo, "net": float(m["net"]), "sharpe": float(m["sharpe"]), "tstat": round(float(m.get("tstat") or 0.0), 2)})
+        self.last = None
+        fee, slip = EX.cost_rates(self.ex, list(self.sess.panel(self.dk).main_view().instruments))
+        side = float(np.median(fee + slip)) if len(fee) else 0.0
+        gross = float((variants[0][1].get("portfolio") or {}).get("gross", 1.0)) if not isinstance((variants[0][1].get("portfolio") or {}).get("gross", 1.0), str) else 1.0
+        wf = TU.walk_forward(pd.DataFrame(cols), spec, switch_cost=2.0 * gross * side)   # a switch: the old book out, the new one in
+        if wf.get("error"):
+            return wf["error"]
+        combo, final = variants[wf["final"]]
+        err = self.check(final)                                              # the pick's recorded development run: one trial
+        if err:
+            return f"the combination picked at the end of development ({TU.combo_text(combo)}): {err}"
+        self.last_tune = (TU.summary(per, wf, spec, grid), wf["series"])
         return None
 
     def tradable(self, s: dict) -> str | None:
@@ -681,7 +739,15 @@ class Pilot:
                 row["horizon"] = self.horizon_profile(s)
             except Exception as e:                                        # noqa: BLE001 - a diagnostic, never a reason to fail
                 row["horizon"] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
-            dd = daily(mb); rel = self.related(dd)
+            dd = daily(mb); fbars, fbar = mb, s["bar"]
+            if p.get("idea"):
+                row["idea"] = str(p["idea"])[:80]
+            if p.get("tune"):                                             # an idea with a grid: the tuned walk-forward result is judged
+                from . import tune as TU
+                row["tune"], dd = p["tune"]; row["tune"] = dict(row["tune"])
+                row["gate"] = bool(row["tune"]["breadth_ok"] and gate_ok(self.gate, row["tune"]["tuned"]))
+                row["tune"]["by_year"] = TU.by_year(dd); fbars, fbar = TU.as_bars(dd), "1d"
+            rel = self.related(dd)
             if rel:
                 k = max(rel, key=rel.get); row["nearest"] = [self.label(k), rel[k]]
             same = {k: c for k, c in rel.items() if c >= self.idea_corr}
@@ -697,9 +763,14 @@ class Pilot:
             imp_t = self.cfg.get("improvement_t")                         # a change that beats the reference beyond noise is judged
             better = imp_t is not None and (row.get("vs_ref") or {}).get("t", -1e9) >= float(imp_t)
             if self.tcfg.get("folds"):
-                row["folds"] = fold_check(mb, s["bar"], self.tcfg["folds"])
+                row["folds"] = fold_check(fbars, fbar, self.tcfg["folds"])
+            shot = self.idea_shot(row.get("idea"))
             if not row["gate"]:
-                row["stage"] = "development only (did not pass the gate)"
+                tu = row.get("tune")
+                row["stage"] = ("development only (did not pass the gate)" if not tu else
+                                f"development only (the grid is not broadly profitable: {tu['positive']} of {tu['variants']} combinations earn money, "
+                                f"needs {tu['breadth']:.0%})" if not tu["breadth_ok"] else
+                                "development only (the walk-forward-tuned result did not pass the gate)")
             elif row.get("folds") and not row["folds"]["ok"]:
                 f = row["folds"]; fs = self.tcfg["folds"]
                 if f["positive"] >= f["need"] and f["of"] >= int(fs.get("min_folds", 3)):
@@ -709,6 +780,8 @@ class Pilot:
                 else:
                     row["stage"] = (f"development only (passed the gate, but not the walk-forward rule: positive in {f['positive']} of {f['of']} "
                                     f"years, needs {f['need']}" + (f" of at least {fs.get('min_folds', 3)}" if f["of"] < int(fs.get("min_folds", 3)) else "") + ")")
+            elif shot:
+                row["stage"] = f"development only (the idea {row['idea']!r} has had its validation shot: #{shot})"
             elif better and (fam in self.validated or R.family_ids(s) & self.judged_fams.get(s["bar"], set()) or seen):
                 row["stage"] = (f"passed the development gate (an idea already validated, but better than the reference beyond noise: "
                                 f"paired t {row['vs_ref']['t']:+.2f})"); row["eligible"] = True
@@ -736,6 +809,12 @@ class Pilot:
             self.daily.to_parquet(self.p_daily)
         self.rows.append(row)
         return row
+
+    def idea_shot(self, idea) -> int | None:
+        """The proposal that used this idea's one validation shot, if any (ideas are told apart by name, pilot.tune)."""
+        from . import tune as TU
+        k = TU.idea_key(idea)
+        return next((r["n"] for r in self.rows if r.get("validation") and TU.idea_key(r.get("idea")) == k), None) if k else None
 
     def dev_also(self, s: dict) -> dict:
         """The strategy on the timeframe's other development windows (dev.also: another exchange's data over development
@@ -968,7 +1047,8 @@ class Pilot:
         """The book's members so far: strategies sent to validation, by development t, each correlated below the book's
         limit with those already in (development daily returns)."""
         from . import book as BK
-        c = [{"n": r["n"], "t": float((r.get("dev") or {}).get("tstat") or 0.0)} for r in self.rows if r.get("status") == "ok" and r.get("validation")]
+        c = [{"n": r["n"], "t": float(((r.get("tune") or {}).get("tuned") or r.get("dev") or {}).get("tstat") or 0.0)}   # an idea: its tuned t
+             for r in self.rows if r.get("status") == "ok" and r.get("validation")]
         return BK.select(c, self.daily, BK.spec_of(self.cfg))
 
     def book_text(self) -> str:

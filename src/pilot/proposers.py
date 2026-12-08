@@ -106,7 +106,11 @@ def history_table(rows: list[dict], limit: int = 60) -> str:
         if d:
             yrs = " ".join(f"{y[2:]}:{v:+.0f}" for y, v in (r.get("by_year") or {}).items())
             near = r.get("nearest"); tt = f", t {d['tstat']:.2f}" if d.get("tstat") is not None else ""
-            out.append(f"{head}\n   signal: {sig[:300]}\n   book: {_book(s)}\n   dev: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}{tt}, maxDD {d['maxdd']:.1f}, "
+            tu = r.get("tune")
+            if tu:
+                from . import tune as TU
+            out.append(f"{head}" + (f"\n   idea: {r['idea']}" if r.get("idea") else "") + f"\n   signal: {sig[:300]}\n   book: {_book(s)}"
+                       + (TU.text(tu) if tu else "") + f"\n   {'the pick at the end, over all of development (in sample for the pick; not the judged result)' if tu else 'dev'}: net {d['net']:.1f}, Sharpe {d['sharpe']:.2f}{tt}, maxDD {d['maxdd']:.1f}, "
                        f"cost {d['cost']:.1f}, funding {d['funding']:.1f}, turnover {d['turn_day']:.2f}, beta to BTC {d.get('beta_btc') if d.get('beta_btc') is None else round(d['beta_btc'], 2)}; "
                        f"by year {yrs}" + (f"\n   validation: {r['validation']} (only this is shown)" if r.get("validation") else "")
                        + (f"\n   closest earlier strategy: {near[0]} (daily returns correlated {near[1]:.2f})" if near else "")
