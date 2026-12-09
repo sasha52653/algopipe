@@ -33,7 +33,7 @@
         "asset_ctx"
       ],
       "from": "2023-06-01 00:00",
-      "to": "2026-06-01 00:00",
+      "to": "2026-03-21 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -67,7 +67,7 @@
         "positioning"
       ],
       "from": "2020-12-01 00:00",
-      "to": "2026-06-01 00:00",
+      "to": "2026-03-21 00:00",
       "factor": "binance:perp:BTCUSDT",
       "precision": "float32",
       "funding_time_round": "1m"
@@ -82,8 +82,8 @@
         "funding",
         "asset_ctx"
       ],
-      "from": "2025-06-15 00:00",
-      "to": "2026-12-01 00:00",
+      "from": "2025-09-01 00:00",
+      "to": "2026-09-21 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -129,7 +129,7 @@
         "positioning"
       ],
       "from": "2020-06-01 00:00",
-      "to": "2026-06-01 00:00",
+      "to": "2026-03-21 00:00",
       "factor": "binance:perp:BTCUSDT",
       "precision": "float32",
       "funding_time_round": "1m"
@@ -144,7 +144,7 @@
         "funding"
       ],
       "from": "2023-06-01 00:00",
-      "to": "2026-06-01 00:00",
+      "to": "2026-03-21 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -186,8 +186,8 @@
         "bars",
         "funding"
       ],
-      "from": "2025-06-01 00:00",
-      "to": "2026-12-01 00:00",
+      "from": "2025-09-01 00:00",
+      "to": "2026-09-21 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -238,7 +238,7 @@
       ],
       "precision": "float32",
       "from": "2023-10-01 00:00",
-      "to": "2026-06-01 00:00"
+      "to": "2026-03-21 00:00"
     },
     "hl1h_v": {
       "schema": "data/1",
@@ -273,8 +273,8 @@
         "hyperliquid_s3"
       ],
       "precision": "float32",
-      "from": "2025-12-01 00:00",
-      "to": "2026-12-01 00:00"
+      "from": "2025-09-01 00:00",
+      "to": "2026-09-21 00:00"
     },
     "bn1h_dev": {
       "schema": "data/1",
@@ -287,7 +287,7 @@
         "positioning"
       ],
       "from": "2023-10-01 00:00",
-      "to": "2026-06-01 00:00",
+      "to": "2026-03-21 00:00",
       "factor": "binance:perp:BTCUSDT",
       "precision": "float32",
       "funding_time_round": "1m"
@@ -309,13 +309,13 @@
       "dev": {
         "data": "hl1h_dev",
         "from": "2024-01-01 00:00",
-        "to": "2026-06-01 00:00",
+        "to": "2026-03-21 00:00",
         "also": [
           {
             "name": "binance 1h, same period",
             "data": "bn1h_dev",
             "from": "2024-01-01 00:00",
-            "to": "2026-06-01 00:00",
+            "to": "2026-03-21 00:00",
             "gate": "net > 0"
           }
         ]
@@ -324,10 +324,10 @@
         "gate": "all(validation, net > 0 and tstat >= 1)",
         "windows": [
           {
-            "name": "hyperliquid_2026h2_1h",
+            "name": "hyperliquid_2026_mar_sep_1h",
             "data": "hl1h_v",
-            "from": "2026-06-01 00:00",
-            "to": "2026-12-01 00:00"
+            "from": "2026-03-21 00:00",
+            "to": "2026-09-21 00:00"
           }
         ]
       },
@@ -349,14 +349,20 @@
       "dev": {
         "data": "hl_dev",
         "from": "2024-01-01 00:00",
-        "to": "2026-06-01 00:00",
+        "to": "2026-03-21 00:00",
         "also": [
           {
             "name": "binance 4h, same period",
             "data": "bn_dev",
             "from": "2024-01-01 00:00",
-            "to": "2026-06-01 00:00",
+            "to": "2026-03-21 00:00",
             "gate": "net > 0"
+          }
+        ],
+        "prior_windows": [
+          {
+            "from": "2024-01-01 00:00",
+            "to": "2026-06-01 00:00"
           }
         ]
       },
@@ -364,10 +370,10 @@
         "gate": "all(validation, net > 0 and tstat >= 1)",
         "windows": [
           {
-            "name": "hyperliquid_2026h2_4h",
+            "name": "hyperliquid_2026_mar_sep_4h",
             "data": "hl_v",
-            "from": "2026-06-01 00:00",
-            "to": "2026-12-01 00:00"
+            "from": "2026-03-21 00:00",
+            "to": "2026-09-21 00:00"
           }
         ]
       },
@@ -389,14 +395,20 @@
       "dev": {
         "data": "hl1d_dev",
         "from": "2024-01-01 00:00",
-        "to": "2026-06-01 00:00",
+        "to": "2026-03-21 00:00",
         "also": [
           {
             "name": "binance daily, same period",
             "data": "bn1d_dev",
             "from": "2024-01-01 00:00",
-            "to": "2026-06-01 00:00",
+            "to": "2026-03-21 00:00",
             "gate": "net > 0"
+          }
+        ],
+        "prior_windows": [
+          {
+            "from": "2024-01-01 00:00",
+            "to": "2026-06-01 00:00"
           }
         ]
       },
@@ -404,10 +416,10 @@
         "gate": "all(validation, net > 0 and tstat >= 1)",
         "windows": [
           {
-            "name": "hyperliquid_2026h2_1d",
+            "name": "hyperliquid_2026_mar_sep_1d",
             "data": "hl1d_v",
-            "from": "2026-06-01 00:00",
-            "to": "2026-12-01 00:00"
+            "from": "2026-03-21 00:00",
+            "to": "2026-09-21 00:00"
           }
         ]
       },
@@ -533,7 +545,7 @@
       "timeout": 900
     }
   },
-  "brief": "Find IDEAS that earn money trading HYPERLIQUID perpetual futures, developed on Hyperliquid's own data. An idea is an explicit economic mechanism: who is on the other side, and why the price has not adjusted yet. WHY HYPERLIQUID-NATIVE. Earlier campaigns developed ideas on Binance's long history and checked them on Hyperliquid; what worked on Binance (taker flow, illiquidity, the crowd's long/short ratio) mostly did not carry over, and they could not use what is unique to Hyperliquid. This campaign develops on Hyperliquid itself. The price of that is a short history: enough liquid coins only since 2024, so development is January 2024 to May 2026. THE DATA (Hyperliquid on three timeframes: 1h bars, NEW in this campaign and built from Hyperliquid's minute-by-minute state archive, 4h bars, and daily bars): prices and volumes (on 1h the volume is the day's average pace: there is no per-hour traded volume and no Hyperliquid taker flow); hourly funding; from Hyperliquid's own hourly state: open interest (oi_chg, oi_turn), the premium of the perp over its oracle (prem), the order book's impact spread (spread, spread_chg); from every fill since May 2025: liquidations by side (liq), taker flow opening and closing positions (open_flow, close_flow) - these start mid-2025, so an idea on them has one year of development; ON 1h BARS ONLY, intra-hour statistics from the minute snapshots, read as ext(name='hl_minute', field=F) and additive over bars (sum(ext(name='hl_minute', field='rv2'), 24) is a day's realised variance): rv2 (squared log steps of the mark price: realised variance), rv2_down (falling steps only: downside variance), oi_down (the falls in log open interest within the bar, <= 0: positions closed or liquidated, a liquidation proxy that reaches back to 2024) and oi_up (the rises, >= 0: positions opened); from the same coin on Binance (the 'bn' join): its price and funding (px_gap, fund_gap: the gaps between the exchanges), its taker flow (tbi), and Binance's positioning: ls_ratio(kind), ls_chg(bars, kind), taker_ls(bars) - the crowd on the larger exchange. The universe venue is hyperliquid. HOW IT WORKS. (1) You propose an idea as a strategy with a few named parameters and a small grid (see IDEAS AND GRIDS); the backtester tunes them walk-forward (re-picked every 61 days on the trailing 240 days). On 1h bars there are six times as many observations as on 4h, which is what a short history needs, but costs bite harder: a 1h idea should still hold positions for many hours (hold_bars of 12 to 100) or trade only on rare conditions. (2) An idea passes development when (a) at least 60% of its grid's combinations are profitable, (b) the TUNED result has net > 0 with t of at least 2, (c) it is profitable in at least 4 of the 5 half-years (2024H1 to 2026H1; the tuned result starts mid-2024, so in at least 70% of those it covers) and (d) no half-year earns more than half of the profit. The pick is also run on Binance bars over the same dates when its inputs exist there (it must not lose money there); Hyperliquid-only ideas skip that. (3) Iterate on development: an idea that comes close can be implemented again under the same idea name as often as it takes; THE IDEAS SO FAR shows what each implementation did. (4) ONE VALIDATION SHOT PER IDEA: the first implementation that passes development is run once on Hyperliquid over June to November 2026, which you never see: it must be profitable there with t of at least 1, with costs doubled, with trades one bar late, and with no coin making more than 35% of the profit. You learn only passed or not passed, and the idea is closed either way. Passed-development ideas also join THE BOOK when their returns correlate below 0.5 with its members; the book is judged as a whole on the same months. CLOSED IDEAS on Hyperliquid (used their shot, not passed; do not propose them or close relatives): 'Slow price location with funding skip' (daily), 'Binance taker flow leads Hyperliquid' (daily tbi), 'Broad slow screen composite', 'Slow location, fast rebalance', 'OI turnover with slow price location', and the learned model C. 'Binance perp-listing supply arrival' was implemented five times in the last campaign and each time earned more than half of its profit in 2025H1: leave it. What the last campaign (council-hl-1, 4h and daily) showed: 39 of 72 grids were broadly profitable and seven ideas passed the tuned test, but five of those leaned on one half-year and the two that reached validation lost there; daily ideas on about 30 coins are too noisy. The 1h timeframe and the intra-hour inputs are the new territory. DATA YOU DO NOT HAVE. If an idea needs data the council lacks, file a request (see DATA REQUESTS and the DATA section): Hyperliquid is fully transparent (every account's fills and positions are public), so ideas about who holds what, where liquidations cluster, or how informed accounts trade can be asked for. A request costs nothing; a person approves any new source before a download. SIZE THE BOOK TO HYPERLIQUID: a top_bottom book trades nothing while fewer than min_names coins pass the universe filters, and n_long + n_short should be about two fifths of the names. Names passing a 7-day average volume filter: at $1M a day about 53 in 2024, 75 in 2025, 62 in 2026; at $5M about 18, 34, 25. Timing ideas on the largest coins are welcome: a universe with top_n_by_adv of 3 to 5 is BTC, ETH, SOL and their peers (lists of named coins are not available), with a book that is long or short them on a condition. Prefer holds of days over hours. Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade (about 21 bps a round trip) and funding on every position. Every proposal is a formula idea with a grid (no learned models). An idea whose tuned daily returns correlate 0.7 or more with one already judged is the same idea and is not judged again. The council has {n_max} proposals in all. The knowledge base below shows what earlier campaigns' strategies did on development.",
+  "brief": "Find IDEAS that earn money trading HYPERLIQUID perpetual futures, developed on Hyperliquid's own data. An idea is an explicit economic mechanism: who is on the other side, and why the price has not adjusted yet. WHY HYPERLIQUID-NATIVE. Earlier campaigns developed ideas on Binance's long history and checked them on Hyperliquid; what worked on Binance (taker flow, illiquidity, the crowd's long/short ratio) mostly did not carry over, and they could not use what is unique to Hyperliquid. This campaign develops on Hyperliquid itself. The price of that is a short history: enough liquid coins only since 2024, so development is January 2024 to 20 March 2026. THE DATA (Hyperliquid on three timeframes: 1h bars, NEW in this campaign and built from Hyperliquid's minute-by-minute state archive, 4h bars, and daily bars): prices and volumes (on 1h the volume is the day's average pace: there is no per-hour traded volume and no Hyperliquid taker flow); hourly funding; from Hyperliquid's own hourly state: open interest (oi_chg, oi_turn), the premium of the perp over its oracle (prem), the order book's impact spread (spread, spread_chg); from every fill since May 2025: liquidations by side (liq), taker flow opening and closing positions (open_flow, close_flow) - these start mid-2025, so an idea on them has one year of development; ON 1h BARS ONLY, intra-hour statistics from the minute snapshots, read as ext(name='hl_minute', field=F) and additive over bars (sum(ext(name='hl_minute', field='rv2'), 24) is a day's realised variance): rv2 (squared log steps of the mark price: realised variance), rv2_down (falling steps only: downside variance), oi_down (the falls in log open interest within the bar, <= 0: positions closed or liquidated, a liquidation proxy that reaches back to 2024) and oi_up (the rises, >= 0: positions opened); from the same coin on Binance (the 'bn' join): its price and funding (px_gap, fund_gap: the gaps between the exchanges), its taker flow (tbi), and Binance's positioning: ls_ratio(kind), ls_chg(bars, kind), taker_ls(bars) - the crowd on the larger exchange. The universe venue is hyperliquid. HOW IT WORKS. (1) You propose an idea as a strategy with a few named parameters and a small grid (see IDEAS AND GRIDS); the backtester tunes them walk-forward (re-picked every 61 days on the trailing 240 days). On 1h bars there are six times as many observations as on 4h, which is what a short history needs, but costs bite harder: a 1h idea should still hold positions for many hours (hold_bars of 12 to 100) or trade only on rare conditions. (2) An idea passes development when (a) at least 60% of its grid's combinations are profitable, (b) the TUNED result has net > 0 with t of at least 2, (c) it is profitable in at least 70% of the half-years its tuned result covers (2024H2, 2025H1, 2025H2 and the first weeks of 2026) and (d) no half-year earns more than half of the profit. The pick is also run on Binance bars over the same dates when its inputs exist there (it must not lose money there); Hyperliquid-only ideas skip that. (3) Iterate on development: an idea that comes close can be implemented again under the same idea name as often as it takes; THE IDEAS SO FAR shows what each implementation did. (4) ONE VALIDATION SHOT PER IDEA: the first implementation that passes development is run once on Hyperliquid over the following six months (21 March to 20 September 2026), which you never see: it must be profitable there with t of at least 1, with costs doubled, with trades one bar late, and with no coin making more than 35% of the profit. You learn only passed or not passed, and the idea is closed either way. Passed-development ideas also join THE BOOK when their returns correlate below 0.5 with its members; the book is judged as a whole on the same months. CLOSED IDEAS on Hyperliquid (used their shot, not passed; do not propose them or close relatives): 'Slow price location with funding skip' (daily), 'Binance taker flow leads Hyperliquid' (daily tbi), 'Broad slow screen composite', 'Slow location, fast rebalance', 'OI turnover with slow price location', and the learned model C. 'Binance perp-listing supply arrival' was implemented five times in the last campaign and each time earned more than half of its profit in 2025H1: leave it. What the last campaign (council-hl-1, 4h and daily) showed: 39 of 72 grids were broadly profitable and seven ideas passed the tuned test, but five of those leaned on one half-year and the two that reached validation lost there; daily ideas on about 30 coins are too noisy. The 1h timeframe and the intra-hour inputs are the new territory. DATA YOU DO NOT HAVE. If an idea needs data the council lacks, file a request (see DATA REQUESTS and the DATA section): Hyperliquid is fully transparent (every account's fills and positions are public), so ideas about who holds what, where liquidations cluster, or how informed accounts trade can be asked for. A request costs nothing; a person approves any new source before a download. SIZE THE BOOK TO HYPERLIQUID: a top_bottom book trades nothing while fewer than min_names coins pass the universe filters, and n_long + n_short should be about two fifths of the names. Names passing a 7-day average volume filter: at $1M a day about 53 in 2024, 75 in 2025, 62 in 2026; at $5M about 18, 34, 25. Timing ideas on the largest coins are welcome: a universe with top_n_by_adv of 3 to 5 is BTC, ETH, SOL and their peers (lists of named coins are not available), with a book that is long or short them on a condition. Prefer holds of days over hours. Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade (about 21 bps a round trip) and funding on every position. Every proposal is a formula idea with a grid (no learned models). An idea whose tuned daily returns correlate 0.7 or more with one already judged is the same idea and is not judged again. The council has {n_max} proposals in all. The knowledge base below shows what earlier campaigns' strategies did on development.",
   "judge_on_strategy_venue": true,
   "memory": "lean",
   "book": {
