@@ -508,6 +508,14 @@ class Pilot:
                 return f"universe venue must be the exchange the strategy trades, judged there: {' or '.join(vs)} on {s['bar']}"
         if set(s["universe"]) & {"include", "exclude", "sample"}:
             return "lists of instruments (include, exclude) and samples are not available: the strategy has to carry over to another exchange"
+        lim = self.cfg.get("universe_limits")
+        if lim:                                                               # books that fit the exchange the strategy will trade
+            tn, pf = s["universe"].get("top_n_by_adv"), s["portfolio"]
+            if not isinstance(tn, (int, float)) or tn > lim["max_top_n_by_adv"]:
+                return (f"the universe needs top_n_by_adv of at most {lim['max_top_n_by_adv']} (about the coins the trading exchange lists): "
+                        "the strategy is developed on the longer history but must trade where fewer coins are liquid")
+            if pf.get("type") == "top_bottom" and isinstance(pf.get("min_names"), (int, float)) and pf["min_names"] > lim["max_min_names"]:
+                return f"min_names must be at most {lim['max_min_names']} so the book can form on the trading exchange"
         if s["signal"]["type"] == "model":
             err = self.ml_check(s)
             if err:

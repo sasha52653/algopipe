@@ -17,6 +17,7 @@ from . import proposers as PR
 from .llm import Client
 from .loop import Pilot, visible, system_for
 from . import searchmap as SM
+from .desk import DeskMixin, DATA_ANSWER
 
 ROLE = {
     "explorer": "YOUR ROLE: explorer. Propose a strategy built on an idea that neither the knowledge base nor this campaign has tried: a "
@@ -111,7 +112,7 @@ def advance_round(rows: list, P, save=lambda r: None) -> list:
     return sent
 
 
-class Council:
+class Council(DeskMixin):
     kind = "council"
 
     def __init__(self, pilot: Pilot, spec: dict, brief: str, key_file: str | None = None):
@@ -129,7 +130,14 @@ class Council:
         self.round = max((x.get("round", 0) for x in past), default=0)
         last = past[-1].get("next") if past else None
         self.plan = last if isinstance(last, dict) else {}
+        if type(self) is Council:                                              # (the thesis council sets up its own desk)
+            self.init_desk(spec, mk)
+            if self.desk:
+                self.system = self.system + "\n\n" + DATA_ANSWER
         pilot.proposer = self
+
+    def desk_reference(self) -> str:
+        return system_for(self.P.cfg)
 
     # ---------------------------------------------------------------- bookkeeping
     def log_calls(self, calls: list[dict], n=None):
@@ -155,7 +163,8 @@ class Council:
         if P.cfg.get("tune"):
             from . import tune as TU
             ideas = TU.ideas_text(P.rows)
-        return "\n\n".join(x for x in (ideas, P.book_text() if hasattr(P, "book_text") else "", getattr(P, "screen_text", "")) if x)
+        return "\n\n".join(x for x in (ideas, P.book_text() if hasattr(P, "book_text") else "", getattr(P, "screen_text", ""),
+                                        self.desk_text() if type(self) is Council else "") if x)
 
     # ---------------------------------------------------------------- the steps of a round
     def ask(self, role: str, hist: list[dict], task: str) -> dict:
@@ -175,6 +184,11 @@ class Council:
         ans, s, err = _parse(a["call"].get("text") or "")
         if a["call"].get("error"):
             err = f"model call failed: {a['call']['error']}"
+        if err is None and self.desk:
+            try:
+                s = self.expand_named(s)
+            except Exception as ex:                                           # noqa: BLE001 - an unknown named formula
+                err = str(ex)
         if err is None:
             err = check(s, ans)
         checked = P.last if err is None else None
@@ -188,6 +202,11 @@ class Council:
             ans2, s2, err = _parse(c.get("text") or "")
             if c.get("error"):
                 err = f"repair call failed: {c['error']}"                     # not 'no JSON object'
+            if err is None and self.desk:
+                try:
+                    s2 = self.expand_named(s2)
+                except Exception as ex:                                       # noqa: BLE001
+                    err = str(ex)
             if err is None:
                 err = check(s2, ans2)
             if err is None:
@@ -195,14 +214,14 @@ class Council:
                 tune = P.last_tune if tuning else None
         if err is not None:
             errors.append(err)
-        return {"strategy": s, "hypothesis": ans.get("hypothesis"), "differs": ans.get("differs_from_earlier"), "calls": calls,
+        return {"strategy": s, "hypothesis": ans.get("hypothesis"), "differs": ans.get("differs_from_earlier"), "calls": calls, "data_needed": ans.get("data_needed"),
                 "valid": err is None, "repaired": len(calls) > 1, "errors": errors, "error": err, "checked": checked,
                 "idea": (ans.get("idea") or (s or {}).get("name") if isinstance(s, dict) else ans.get("idea")) if tuning else None, "tune": tune}
 
     def one_row(self, r: dict) -> str:
         return PR.history_table([visible(r)]).split("\n", 2)[-1]
 
-    def orchestrate(self, rows: list[dict] | None = None) -> dict:
+    def orchestrate(self, rows: list[dict] | None = None, notes: list[str] | None = None) -> dict:
         roles = ", ".join(f'"{k}": "<task>"' for k in self.members)
         mlb = [b for b, t in self.P.T.items() if t["ml"]]
         ml = ("\nMembers can also propose learned models" + (f" on {' and '.join(mlb)}" if len(self.P.T) > 1 else "") + " (LightGBM or ridge over "
@@ -215,10 +234,11 @@ class Council:
         smap = SM.text(P.rows, P.bars, kinds, {b: len(t["prior"][1]) for b, t in P.T.items()})
         parts = [f"RESEARCH BRIEF\n{self.brief}", self.reference, self.lead_knowledge or self.knowledge, self.extra(), f"SEARCH MAP\n{smap}",
                  f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table([visible(r) for r in self.P.rows], limit=self.lead_rows)}"]
-        if rows:
+        if rows or notes:
             L = ["THIS ROUND"]
-            for r in rows:
+            for r in rows or []:
                 L.append(f"#{r['n']} by {r['member']} ({r.get('model')}): {r['status']}" + (f", {r['stage']}" if r.get("stage") else ""))
+            L += list(notes or [])
             parts.append("\n".join(L))
             parts.append("Set each member's next task.")
         else:
@@ -233,6 +253,7 @@ class Council:
     # ---------------------------------------------------------------- a round
     def one_round(self) -> dict:
         P = self.P; P.frozen(); self.round += 1; t0 = time.time()
+        notes = self.arrivals() if self.desk else []
         hist = [visible(r) for r in P.rows]; plan = dict(self.plan)
         futs = {}
         for role, m in self.members.items():
@@ -247,16 +268,31 @@ class Council:
         for role, f in list(self.pending.items()):
             if f.done():
                 answers.append(f.result()); del self.pending[role]
-        rows = []
+        rows, requests = [], []
         for a in answers:                                                    # backtests one at a time (they share the panels)
+            if self.desk and not a["call"].get("error"):
+                ans, s0, _ = _parse(a["call"].get("text") or "")
+                if s0 is None and ans.get("data_needed"):                     # a data request only: not a proposal
+                    self.log_calls([a["call"]])
+                    rid = self.file_request(ans["data_needed"], {"role": a["role"], "idea": ans.get("idea")})
+                    if rid:
+                        requests.append(rid); notes.append(f"{a['role']} filed data request {rid}: {str((ans['data_needed'] or {}).get('what') if isinstance(ans['data_needed'], dict) else ans['data_needed'])[:160]}")
+                    continue
             p = self.vet(a)
-            rows.append(P.evaluate(p, {"member": a["role"], "model": self.members[a["role"]]["id"], "round": self.round, "task": a["task"]}))
+            r = P.evaluate(p, {"member": a["role"], "model": self.members[a["role"]]["id"], "round": self.round, "task": a["task"]})
+            if self.desk and p.get("data_needed"):
+                rid = self.file_request(p["data_needed"], {"role": a["role"], "idea": p.get("idea"), "proposal": r["n"]})
+                if rid:
+                    requests.append(rid); notes.append(f"#{r['n']} also filed data request {rid}")
+            rows.append(r)
         sent = advance_round(rows, P, lambda r: P.save(r, t0))              # in order, at once: a crash in a later advance loses nothing
-        d = self.orchestrate(rows) if rows else {"next": plan}
+        if self.desk and self.steward_due():
+            notes += self.steward_round()
+        d = self.orchestrate(rows, notes) if (rows or notes) else {"next": plan}
         self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan
         rec = {"round": self.round, "tasks": plan, "proposals": [r["n"] for r in rows], "by": {r["n"]: r["member"] for r in rows},
                "validated": sent, "holdout": [r["n"] for r in rows if r.get("holdout")], "successes": [r["n"] for r in rows if r.get("success")],
-               "notes": d.get("notes"),
+               "notes": d.get("notes"), "requests": requests, "data": [x for x in notes if x.startswith("data:")],
                "lead_error": d.get("error"), "next": self.plan, "pending": sorted(self.pending), "spent": round(P.spent, 4),
                "seconds": round(time.time() - t0, 1)}
         with open(self.p_rounds, "a") as f:
@@ -296,7 +332,7 @@ class Council:
                     stop = f"{max_rounds} rounds done"
                 else:
                     rec = self.one_round(); done += 1
-                    empty = empty + 1 if not any(P.rows[n - 1]["status"] == "ok" for n in rec["proposals"]) else 0
+                    empty = empty + 1 if not any(P.rows[n - 1]["status"] == "ok" for n in rec["proposals"]) and not rec.get("requests") else 0
                     if empty >= max_empty:
                         stop = f"{max_empty} rounds without a valid proposal"
         finally:                                                              # a pod is never left running, also on an error

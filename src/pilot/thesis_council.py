@@ -23,7 +23,8 @@ from . import thesis as TH
 from .council import Council, _obj, advance_round
 from .llm import Client
 from .loop import Pilot, visible, system_for, timeframe_lines, dev_window
-from .data_requests import DataDesk, STEWARD, expand
+from .data_requests import DataDesk, STEWARD, expand  # noqa: F401
+from .desk import DeskMixin
 from . import data_drafts as DR
 
 from bt.data.connectors import CONNECTORS as _CONN
@@ -144,17 +145,17 @@ class ThesisCouncil(Council):
         last = past[-1].get("next") if past else None
         self.plan = last if isinstance(last, dict) else {}
         self.studies, self._events = {}, {}
-        dd = spec.get("data_desk")
-        self.desk = DataDesk(dd["dir"], pilot.store, pilot.campaign, dd.get("usd_max", 200.0), pilot.log) if dd else None
-        self.steward = mk(spec["steward"]) if spec.get("steward") and dd else None
-        self.data_engineer = mk(spec["data_engineer"]) if spec.get("data_engineer") and dd else None
-        self.steward_every = int((dd or {}).get("steward_every", 3))
-        if self.desk:
-            TH.DERIVED.clear(); TH.DERIVED.update(self.desk.derived())
-            moved = self.desk.apply_arrivals(pilot.datas)                      # tables that arrived in earlier campaigns
-            if moved:
-                pilot.log(f"data desk: earlier arrivals applied to {moved}")
+        self.init_desk(spec, mk)
         pilot.proposer = self
+
+    def _data_changed(self) -> None:
+        DeskMixin._data_changed(self); self.studies.clear()
+
+    def _derived_changed(self) -> None:
+        TH.DERIVED.clear(); TH.DERIVED.update(self.desk.derived() if self.desk else {})
+
+    def desk_reference(self) -> str:
+        return formula_reference(self.P.cfg)
 
     # ---------------------------------------------------------------- the registry
     def save_entry(self, e: dict):
@@ -241,14 +242,9 @@ class ThesisCouncil(Council):
                 cnt[c][0] += 1; cnt[c][1] += bool(e["dev"]["verdict"]["pass"]); cnt[c][2] += bool(e.get("confirmed"))
         return "\n".join(f"- {c}: {d} | tested {n[0]}, passed development {n[1]}, confirmed {n[2]}" for c, d in TH.CLASSES.items() for n in [cnt[c]])
 
-    def tables_held(self) -> set:
-        return {t for d in self.P.datas.values() for t in d.get("tables", [])}
-
     def wishlist_text(self) -> str:
         if self.desk:
-            return ("DATA\nConnectors (vetted sources the steward can fetch):\n" + self.desk.catalog_text(self.tables_held())
-                    + f"\nNamed formulas (call as d_<name>()):\n{self.desk.derived_text()}\nRequests to the data desk:\n{self.desk.requests_text()}\n"
-                    + self.desk.budget_text())
+            return self.desk_text()
         if not os.path.exists(self.p_wish):
             return ""
         w = [json.loads(x) for x in open(self.p_wish)][-15:]
@@ -422,124 +418,6 @@ class ThesisCouncil(Council):
             e["build"]["attempts"] += 1; e.setdefault("strategies", []).append(r["n"])
         return rows
 
-    # ---------------------------------------------------------------- data
-    def arrivals(self) -> list[str]:
-        """Finished fetches: a new snapshot, the table added to the data of its venue, panels rebuilt."""
-        from bt.data import snapshot as snap
-        from bt.data.connectors import CONNECTORS
-        notes = []  # noqa
-        from . import data_drafts as DR
-        for m in [x for x in DR.drafts(self.desk) if x["status"] == "approved"]:     # approved by a person since the last round
-            r = DR.run_approved(self.desk, m["id"], self.P.store, self.P.log)
-            if r["status"] != "imported":
-                notes.append(f"data: approved draft {m['id']} failed: {'; '.join(r.get('errors', []))[:200]}"); continue
-            sid = time.strftime("research-%Y%m%d-%H%M-", time.gmtime()) + r["table"].replace(":", "-").replace("_", "")
-            snap.create(self.P.store, sid, f"data desk: {r['table']} imported ({self.P.campaign})")
-            self.desk.record_arrival(r["table"], r["spec"]["venue"], sid)
-            venue = r["spec"]["venue"]
-            for d in self.P.datas.values():
-                if venue in ("any", d["venue"]):
-                    d["snapshot"] = sid; d["tables"] = list(d.get("tables", [])) + ([r["table"]] if r["table"] not in d.get("tables", []) else [])
-            self.P.sess.panels.clear(); self.P.sess.ctx.clear(); self.studies.clear()
-            notes.append(f"data: NEW EXTERNAL TABLE from round {self.round}: {r['table']} ({r['spec'].get('description', '')}); "
-                         f"read it as ext(name='{r['spec']['name']}', field=...) with fields {', '.join(r['spec']['fields'])}; {r['rows']} rows, {r['coverage'][0][:10]} to {r['coverage'][1][:10]}")
-        for j in self.desk.poll():
-            c = CONNECTORS[j["connector"]]
-            if j["status"] not in ("done", "stopped") or not (j.get("result") or {}).get("rows", 1):
-                notes.append(f"data: the {j['connector']} fetch {j['status']}" + (f" ({j.get('error', '')[:120]})" if j.get("error") else ""))
-                for rid in j.get("requests", []):
-                    self.desk.update_request(rid, status="open", resolution=f"fetch {j['status']}")
-                continue
-            sid = time.strftime("research-%Y%m%d-%H%M-", time.gmtime()) + c.table.replace("_", "")
-            snap.create(self.P.store, sid, f"data desk: {j['connector']} arrived ({self.P.campaign})")
-            self.desk.record_arrival(c.table, c.venue, sid)
-            moved = []
-            for k, d in self.P.datas.items():
-                if d["venue"] == c.venue:
-                    d["snapshot"] = sid
-                    if c.table not in d.get("tables", []):
-                        d["tables"] = list(d.get("tables", [])) + [c.table]
-                    moved.append(k)
-            self.P.sess.panels.clear(); self.P.sess.ctx.clear(); self.studies.clear()
-            for rid in j.get("requests", []):
-                self.desk.update_request(rid, status="available", resolution=f"{c.table} table: {', '.join(c.features)}")
-            notes.append(f"data: NEW DATA AVAILABLE from round {self.round}: {c.describe()}")
-            self.P.log(f"data arrived: {j['connector']} -> snapshot {sid} for {moved}")
-        return notes
-
-    def steward_round(self) -> list[str]:
-        """The steward decides on the open requests; fetches start in the background."""
-        bpd = DAY_NS_BPD.get(self.P.bars[0], 6)
-        user = (f"RESEARCH BRIEF\n{self.brief}\n\nCATALOG OF CONNECTORS\n{self.desk.catalog_text(self.tables_held())}\n\n"
-                f"NAMED FORMULAS\n{self.desk.derived_text()}\n\nDRAFTS SO FAR (new sources; do not re-draft one that failed twice)\n{DR.drafts_text(self.desk)}\n\nOPEN REQUESTS\n"
-                + "\n".join(f"- {r['id']}: {r['what']} | {r.get('frequency', '')} | {', '.join(r.get('venues') or [])} | why: {r.get('why', '')}"
-                            + (f" | thesis {r['thesis']}" if r.get("thesis") else "") for r in self.desk.open_requests())
-                + f"\n\n{self.desk.budget_text()}\n\nThe formula language and features:\n{formula_reference(self.P.cfg)}")
-        c = self.chat(self.steward, "steward", "steward", STEWARD, user); self.log_calls([c])
-        o = _obj(c.get("text") or ""); notes = []
-        open_ids = {r["id"] for r in self.desk.open_requests()}
-        for f in o.get("fetch") or []:
-            n = f.get("connector"); ids = [x for x in f.get("requests") or [] if x in open_ids]
-            if n not in CONNECTORS_NAMES:
-                notes.append(f"data: steward asked for unknown connector {n!r}"); continue
-            if not ids:
-                continue                                                        # no open request it answers
-            if _CONN[n].table in self.tables_held():
-                for rid in ids:
-                    self.desk.update_request(rid, status="available", resolution=f"already held: the {_CONN[n].table} table ({', '.join(_CONN[n].features)})")
-                notes.append(f"data: {ids} answered by the {_CONN[n].table} table already held"); continue
-            try:
-                r = self.desk.start(n, f.get("args") or {}, ids, self.P.store.root)
-            except Exception as ex:                                             # noqa: BLE001
-                r = {"status": f"failed to start: {type(ex).__name__}: {str(ex)[:150]}"}
-            for rid in ids:
-                self.desk.update_request(rid, status="fetching" if r["status"] in ("started", "already running") else "open",
-                                         resolution=f"{n}: {r['status']}")
-            notes.append(f"data: fetch {n} for {ids}: {r['status']}" + (f" (estimate {r['estimate']['usd']} USD)" if r.get("estimate") else ""))
-        for d in o.get("derive") or []:
-            err = self.desk.derive(str(d.get("name")), str(d.get("formula")), str(d.get("doc") or ""), {"campaign": self.P.campaign, "round": self.round}, bpd)
-            ids = [x for x in d.get("requests") or [] if x in open_ids]
-            if err:
-                notes.append(f"data: named formula {d.get('name')} refused: {err}")
-            else:
-                TH.DERIVED.clear(); TH.DERIVED.update(self.desk.derived())
-                for rid in ids:
-                    self.desk.update_request(rid, status="available", resolution=f"named formula {d['name']}()")
-                notes.append(f"data: new named formula {d['name']}() = {d['formula']} ({d.get('doc', '')})")
-        for d in o.get("draft") or []:
-            ids = [x for x in d.get("requests") or [] if x in open_ids]
-            blocked = DR.failed_twice(self.desk, str(d.get("source") or ""))
-            if ids and blocked:
-                for rid in ids:
-                    self.desk.update_request(rid, status="needs a person", resolution=f"drafts {', '.join(blocked)} for this source failed; not drafted again")
-                notes.append(f"data: {ids}: drafts {blocked} for this source failed twice; left for a person"); continue
-            if ids:
-                try:
-                    did = DR.queue(self.desk, ids, str(d.get("source") or ""), self.P.campaign)
-                    if self.data_engineer is not None:
-                        def chat(system, user):
-                            c = self.chat(self.data_engineer, "data_engineer", "draft connector", system, user); self.log_calls([c])
-                            return c.get("text") or ""
-                        m = DR.draft(self.desk, did, chat)
-                        msg = (f"draft {did} written; awaiting a person's approval before any download" if m["status"] == "awaiting approval"
-                               else f"draft {did} failed its checks: {'; '.join(m.get('errors', []))[:200]}")
-                        if m["status"] == "awaiting approval":
-                            self.P.log(f"DATA DRAFT {did} AWAITS APPROVAL: python -m pilot data show {did} --config ... ; then approve or reject")
-                    else:
-                        msg = f"draft {did} queued (no data engineer configured)"
-                except Exception as ex:                                         # noqa: BLE001
-                    msg = f"draft not queued: {type(ex).__name__}: {str(ex)[:120]}"
-                for rid in ids:
-                    self.desk.update_request(rid, status="drafting", resolution=msg)
-                notes.append(f"data: {ids}: {msg}")
-        for d in o.get("decline") or []:
-            if d.get("request") in open_ids:
-                self.desk.update_request(d["request"], status="declined", resolution=str(d.get("why") or "")[:200])
-                notes.append(f"data: {d['request']} declined: {str(d.get('why') or '')[:120]}")
-        with open(self.desk.p_stew, "a") as f:
-            f.write(json.dumps({"campaign": self.P.campaign, "round": self.round, "decision": o, "notes": notes}, default=str) + "\n")
-        return notes
-
     # ---------------------------------------------------------------- the lead and a round
     def orchestrate(self, notes: list[str] | None = None) -> dict:
         roles = ", ".join(f'"{k}": "<task>"' for k in self.members)
@@ -584,7 +462,7 @@ class ThesisCouncil(Council):
                 self.save_entry(e)
         for r in rows:
             notes.append(f"strategy #{r['n']} for {r['thesis']}: {r['status']}" + (f", {r['stage']}" if r.get("stage") else ""))
-        if self.steward is not None and self.desk.open_requests() and (self.round % self.steward_every == 0 or len(self.desk.open_requests()) >= 6):
+        if self.steward_due():
             notes += self.steward_round()
         d = self.orchestrate(notes)
         self.plan = d.get("next") if isinstance(d.get("next"), dict) and d.get("next") else plan

@@ -121,3 +121,48 @@ def test_bad_grids_go_back_for_repair(idea_cfg, monkeypatch):
     r = pl.rows[0]
     assert r["repaired"] and r["status"] == "ok" and "needs a 'grid'" in r["errors"][0] and r["tune"]["variants"] == 6
     assert any("The idea below was rejected" in p for p in Fake.prompts)
+
+
+def test_the_idea_council_files_data_requests_and_uses_named_formulas(idea_cfg, monkeypatch, tmp_path):
+    """Members of the idea council file data requests (alone or with an idea); the steward defines a named formula that
+    a later idea uses as d_<name>(); requests count as activity, not as failed proposals."""
+    state = {"n": 0}
+
+    def gpt(s, u):
+        state["n"] += 1
+        if state["n"] == 1:                                                   # a request only
+            return json.dumps({"idea": "liquidation cascades", "strategy": None,
+                               "data_needed": {"what": "liquidations by side", "frequency": "hourly", "venues": ["hyperliquid"], "why": "cascades"}})
+        return idea("-rank(d_slowmom()) * $K + 0 * mom(bars=$L)", {"K": [1, 2], "L": [3, 6], "H": [2, 4]}, name="named slow momentum")
+
+    def stew(s, u):
+        assert "- R1: liquidations by side" in u and "idea liquidation cascades" in u
+        return json.dumps({"derive": [{"name": "d_slowmom", "formula": "mom(bars=12)", "doc": "slow momentum", "requests": []}],
+                           "decline": [{"request": "R1", "why": "no connector for this venue's history yet"}]})
+    lead = lead_fn([{"notes": "n", "next": {"explorer": "e"}}] * 3)
+    models = {"gpt": gpt, "haiku": lambda s, u: "x", "lead": lead, "stew": stew}
+    monkeypatch.setattr(CO, "Client", make(models))
+    spec = dict(SPEC, members=SPEC["members"][:1], steward={"id": "stew"}, data_desk={"dir": str(tmp_path / "desk"), "usd_max": 10, "steward_every": 1})
+    pl = LP.Pilot(idea_cfg, None, log=lambda m: None)
+    co = CO.Council(pl, spec, "brief", None)
+    assert "DATA REQUESTS" in co.system and "DATA\nConnectors" in co.extra()
+    r1 = co.one_round()
+    assert r1["proposals"] == [] and r1["requests"] == ["R1"] and any("declined" in x for x in r1["data"])
+    assert co.desk.requests()[0]["status"] == "declined" and "d_slowmom" in co.desk.derived()
+    r2 = co.one_round()
+    row = pl.rows[0]
+    assert row["status"] == "ok", row.get("errors")
+    assert "d_slowmom" not in json.dumps(row["strategy"]) and "mom(bars=12)" in row["strategy"]["signal"]["expr"]
+    assert r2["proposals"] == [1]
+    assert any("d_slowmom(): slow momentum" in p for p in Fake.prompts)                # the members see the named formula
+
+
+def test_universe_limits_keep_books_tradable_on_the_smaller_exchange(idea_cfg):
+    c = LP.load_config(dict(idea_cfg, universe_limits={"max_top_n_by_adv": 80, "max_min_names": 30}))
+    pl = LP.Pilot(c, None, log=lambda m: None)
+    s = strat("-mom(bars=6)", name="u"); s["universe"].pop("top_n_by_adv", None)
+    assert "top_n_by_adv of at most 80" in pl.check(copy.deepcopy(s), dry=True)
+    s["universe"]["top_n_by_adv"] = 60; s["portfolio"]["min_names"] = 40
+    assert "min_names must be at most 30" in pl.check(copy.deepcopy(s), dry=True)
+    s["portfolio"]["min_names"] = 6
+    assert pl.check(copy.deepcopy(s), dry=True) is None
