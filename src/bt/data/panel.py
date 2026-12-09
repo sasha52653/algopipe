@@ -232,7 +232,8 @@ def _ext(store: Store, man: dict, name: str, times, insts, bar_ns: int, t0: int,
     if not p or not os.path.exists(p):
         raise ValueError(f"external table {name!r} is not in snapshot {man['id']} (approve and import it first)")
     m = json.load(open(p))
-    df, _ = _read(store, man, [f"ext_{name}"], "ext", None, None, verify, key=("time", "instrument", "field"))
+    look = bar_ns if m.get("kind") == "interval" else int(float(m.get("max_age_hours", 48)) * 3600 * 10**9)   # only the months the grid can read
+    df, _ = _read(store, man, [f"ext_{name}"], "ext", None, _months(t0 - look - 86400 * 10**9, t1), verify, key=("time", "instrument", "field"))
     if m.get("key") == "asset" and len(df):
         sym = _symbols(store, man); sym = dict(zip(sym["instrument"], sym["asset"]))
         a2i = {}

@@ -18,6 +18,7 @@ from .llm import Client
 from .loop import Pilot, visible, system_for
 from . import searchmap as SM
 from .desk import DeskMixin, DATA_ANSWER
+from . import scout as SCOUT
 
 ROLE = {
     "explorer": "YOUR ROLE: explorer. Propose a strategy built on an idea that neither the knowledge base nor this campaign has tried: a "
@@ -130,6 +131,7 @@ class Council(DeskMixin):
         self.round = max((x.get("round", 0) for x in past), default=0)
         last = past[-1].get("next") if past else None
         self.plan = last if isinstance(last, dict) else {}
+        self.literature = []; self.scout = mk(spec["scout"]) if spec.get("scout") else None
         if type(self) is Council:                                              # (the thesis council sets up its own desk)
             self.init_desk(spec, mk)
             if self.desk:
@@ -164,7 +166,7 @@ class Council(DeskMixin):
             from . import tune as TU
             ideas = TU.ideas_text(P.rows)
         return "\n\n".join(x for x in (ideas, P.book_text() if hasattr(P, "book_text") else "", getattr(P, "screen_text", ""),
-                                        self.desk_text() if type(self) is Council else "") if x)
+                                        self.desk_text() if type(self) is Council else "", SCOUT.text(self.literature)) if x)
 
     # ---------------------------------------------------------------- the steps of a round
     def ask(self, role: str, hist: list[dict], task: str) -> dict:
@@ -214,7 +216,7 @@ class Council(DeskMixin):
                 tune = P.last_tune if tuning else None
         if err is not None:
             errors.append(err)
-        return {"strategy": s, "hypothesis": ans.get("hypothesis"), "differs": ans.get("differs_from_earlier"), "calls": calls, "data_needed": ans.get("data_needed"),
+        return {"strategy": s, "hypothesis": ans.get("hypothesis"), "differs": ans.get("differs_from_earlier"), "calls": calls, "data_needed": ans.get("data_needed"), "source": SCOUT.source_id(ans.get("source")),
                 "valid": err is None, "repaired": len(calls) > 1, "errors": errors, "error": err, "checked": checked,
                 "idea": (ans.get("idea") or (s or {}).get("name") if isinstance(s, dict) else ans.get("idea")) if tuning else None, "tune": tune}
 
@@ -316,6 +318,17 @@ class Council(DeskMixin):
         P.write_config("council")
         if P.cfg.get("screen"):
             P.screens()                                                       # measured once, shown to every member
+        if P.cfg.get("scout") and self.scout is not None and not self.literature:
+            def chat(system, user):
+                c = self.chat(self.scout, "scout", "literature", system, user); self.log_calls([c])
+                return c.get("text") or ""
+            sp = P.cfg["scout"] if isinstance(P.cfg["scout"], dict) else {}
+            try:
+                self.literature = SCOUT.run(sp, os.path.join(P.out, "literature.json"), chat, str(sp.get("data") or ""), P.log)
+            except Exception as e:                                            # noqa: BLE001 - the campaign runs without the digest
+                P.log(f"scout failed: {type(e).__name__}: {str(e)[:200]}")
+            if self.literature and SCOUT.ANSWER not in self.system:
+                self.system = self.system + "\n\n" + SCOUT.ANSWER
         self.reference = "\n\n".join(x for x in (PR.reference_text(P.reference(b), b) for b in P.bars) if x)
         if not self.plan:
             d = self.orchestrate(); self.plan = d.get("next") if isinstance(d.get("next"), dict) else {}

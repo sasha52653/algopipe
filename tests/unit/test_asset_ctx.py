@@ -185,3 +185,49 @@ def test_unlocks_import_panel_and_features(tmp_path):
     assert abs(cx.get("unlock_size", days=2, kind="any")[i, a] - 0.06) < 1e-12   # insider and other rows of one day add up
     ss = cx.get("unlock_since", min_size=0.01, kind="insider")
     assert np.isnan(ss[i, a]) and abs(ss[j, a] - (t[j] - day3) / 86400e9) < 1e-9
+
+
+def test_minute_statistics_and_1h_bars_from_the_archive(tmp_path):
+    """The archive's snapshots -> 1h bars (cadence-aware completeness) and the ext:hl_minute table (hourly, additive),
+    read on a 1h and on a 4h grid."""
+    lz4 = pytest.importorskip("lz4.frame")
+    import sys, os
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
+    import import_hl_minute as HM
+    from bt.data import snapshot as snap, panel as P
+    from bt.features import Context
+    d = tmp_path / "arch"; d.mkdir(); rng = np.random.default_rng(0); allr = []
+    for day, start, freq, n in (("20250101", "2025-01-01 00:00", "1min", 1440), ("20250102", "2025-01-02 00:00", "4min", 360)):
+        ts = pd.date_range(start, periods=n, freq=freq, tz="UTC")
+        px = 100 * np.exp(np.cumsum(rng.normal(0, 1e-3, n))) * (1.0 if day == "20250101" else 1.01)
+        oi = 1000 + np.cumsum(rng.normal(0, 1.0, n))
+        rows = pd.DataFrame({"time": [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in ts], "coin": "ETH", "funding": 0.0, "open_interest": oi,
+                             "prev_day_px": 1.0, "day_ntl_vlm": 6e6, "premium": 0.0, "oracle_px": px, "mark_px": px, "mid_px": px,
+                             "impact_bid_px": px, "impact_ask_px": px})
+        allr.append(rows)
+        (d / f"{day}.csv.lz4").write_bytes(lz4.compress(rows.to_csv(index=False).encode()))
+    st = Store(str(tmp_path / "store"))
+    IM.import_hl_bars_archive(st, str(d), bar="1h", log=lambda m: None)
+    b = st.read(st.files("hyperliquid_s3", "bars", "1h")).sort_values("time")
+    assert len(b) == 48                                                     # both cadences give complete hours
+    HM.main(st.root, str(d))
+    snap.create(st, "m", "t")
+    a = pd.concat(allr, ignore_index=True); a["time_ns"] = pd.to_datetime(a["time"], utc=True).dt.as_unit("ns").astype("int64")
+    r = np.diff(np.log(a["mark_px"].to_numpy())); do = np.diff(np.log(a["open_interest"].to_numpy())); t = a["time_ns"].to_numpy()[1:]
+    T0 = pd.Timestamp("2025-01-01", tz="UTC").value
+
+    def want(lo, hi):                                                       # steps ending in (lo, hi]
+        k = (t > lo) & (t <= hi)
+        return (r[k] ** 2).sum(), (r[k][r[k] < 0] ** 2).sum(), np.minimum(do[k], 0).sum(), np.maximum(do[k], 0).sum()
+    for bar, B in (("1h", HOUR), ("4h", 4 * HOUR)):
+        if bar == "4h":
+            IM.import_hl_bars_archive(st, str(d), bar="4h", log=lambda m: None); snap.create(st, "m4", "t")
+        pn = P.build(st, {"schema": "data/1", "snapshot": "m" if bar == "1h" else "m4", "venue": "hyperliquid", "bar": bar, "tables": ["bars", f"ext:{HM.NAME}"],
+                          "from": "2025-01-01 00:00", "to": "2025-01-02 20:00", "sources": ["hyperliquid_s3"]})
+        cx = Context(pn, np.ones(pn.shape, bool), None)
+        for T in (T0 + 2 * B, T0 + 24 * HOUR, T0 + 24 * HOUR + 2 * B):       # day 1, the bar that ends at midnight, day 2 (sparser snapshots)
+            i = int(np.searchsorted(pn.times, T)); w = want(T - B, T)
+            got = [cx.get("ext", name=HM.NAME, field=f)[i, 0] for f in ("rv2", "rv2_down", "oi_down", "oi_up")]
+            assert np.allclose(got, w, rtol=1e-9, atol=1e-15), (bar, T, got, w)
+        jump = cx.get("ext", name=HM.NAME, field="rv2")[int(np.searchsorted(pn.times, T0 + 24 * HOUR)), 0]
+        assert jump > (np.log(1.01) ** 2) * 0.5                             # the step across midnight (a 1% jump, in the next file) is in the bar it closes
