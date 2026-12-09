@@ -1112,7 +1112,7 @@ class Pilot:
         mv = cx.panel; w = dev_window(self.tcfg)
         fee, slip = EX.cost_rates(self.ex, list(mv.instruments))
         sc = SC.run(cx, mv["close"], mv.times, w["from"], w["to"], bar, float(np.median(fee + slip)) if len(fee) else 0.0, float(spec.get("q", 0.1)),
-                    funding=mv["funding"] if "funding" in mv.fields else None)
+                    formulas=SC.candidates(bar) + SC.extra(bar, spec.get("extra")), funding=mv["funding"] if "funding" in mv.fields else None)
         with open(p + ".tmp", "w") as f:
             json.dump(sc, f, default=float)
         os.replace(p + ".tmp", p)

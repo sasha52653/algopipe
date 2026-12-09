@@ -32,6 +32,14 @@ def candidates(bar: str) -> list[str]:
     return ([f"{f}(bars={k})" for f in WITH_BARS for k in L] + list(PLAIN) + [x.format(L=k) for x in EXTRA for k in L])
 
 
+def extra(bar: str, templates) -> list[str]:
+    """A campaign's own candidates (config screen.extra): formulas, each with {L} expanded over the bar's lookbacks."""
+    out = []
+    for t in templates or []:
+        out += [t.replace("{L}", str(k)) for k in LOOKBACKS[bar]] if "{L}" in t else [t]
+    return out
+
+
 def p_two_sided(t: float) -> float:
     return math.erfc(abs(t) / math.sqrt(2))
 
