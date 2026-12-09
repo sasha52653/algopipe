@@ -430,7 +430,10 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     extra joins another venue's data by asset. Each join with alias A adds fields "A.<field>" aligned to the main
     instruments: raw, unfilled bar fields (close, volume, quote_volume, taker_buy_volume, trades) and "A.funding".
     With "trade": true the partner instruments are also added as columns of their own (filled like main bars, no
-    funding) so a pair strategy can hold them; meta["main"] marks the main columns, meta["joins"][A] the mapping."""
+    funding) so a pair strategy can hold them; meta["main"] marks the main columns, meta["joins"][A] the mapping.
+    A Binance join with "positioning" in its tables puts the partner's positioning on the main instruments as the
+    "pos.<field>" fields (Binance's crowd on the same asset; meta["pos_from"] = A), so positioning features work on
+    another exchange's panel."""
     if "asset_ctx" in spec.get("tables", []) and spec["venue"] != "hyperliquid":
         raise ValueError("the asset_ctx table (open interest, premium, impact spread) exists for Hyperliquid only")
     if "positioning" in spec.get("tables", []) and spec["venue"] != "binance":
@@ -514,6 +517,21 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
                 filled = _fill_bars(eraw)                            # once for all partners
                 extra_cols.update({p: {k: v[:, col[p]].copy() for k, v in filled.items()} for p in partners})
                 del filled
+        if "positioning" in etables:
+            if ex["venue"] != "binance":
+                raise ValueError("the positioning table (long/short ratios) exists for Binance only")
+            if "positioning" in spec.get("tables", []):
+                raise ValueError("positioning is read from the main venue or from one join, not both")
+            ep, _ = _read(store, man, list(POS_SOURCES), "positioning", None, _months(t0 - POS_LAG_NS - POS_MAX_AGE_NS, t1), verify, instruments=partners or ["-"])
+            g = latest_on_grid(ep if len(ep) else pd.DataFrame({"time": np.array([], "int64"), "instrument": []}), times, partners, POS_FIELDS, "pos", POS_LAG_NS, POS_MAX_AGE_NS)
+            col = {p: j for j, p in enumerate(partners)}
+            for k, v in g.items():
+                a = np.full((len(times), len(insts)), np.nan)
+                for i, m in enumerate(insts):
+                    if m in pm:
+                        a[:, i] = v[:, col[pm[m]]]
+                fields[k] = a
+            meta["pos_from"] = alias
         if "funding" in etables:
             ef, _ = _read(store, man, esrc, "funding", None, _months(t0 - bar_ns, t1), verify, instruments=partners or ["-"])
             ef = ef[ef["instrument"].isin(partners)] if len(ef) else pd.DataFrame({"time": np.array([], "int64"), "instrument": [], "rate": []})

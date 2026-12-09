@@ -188,9 +188,21 @@ def funding_ann(cx: Context, bars: int) -> np.ndarray:
     return cx.get("funding_sum", bars=bars) * (365 * cx.bpd / bars)
 
 
+_POS_OI = {"oi": "pos.oi", "oi_usd": "pos.oi_usd"}
+
+
 def _ctx(cx: Context, name: str) -> pd.DataFrame:
     """A Hyperliquid asset-context field. On another exchange's panel (e.g. Binance rows a pooled model trains on) the
-    inputs do not exist: missing values throughout. A Hyperliquid panel built without the table is a setup error."""
+    inputs do not exist: missing values throughout. A Hyperliquid panel built without the table is a setup error.
+    Open interest falls back to Binance's positioning snapshots when the panel has them and no asset contexts (Binance
+    data with "positioning", or a panel joining it): oi and oi_usd from the snapshots, day_volume_usd as the traded
+    dollar volume of the last day on the venue the open interest is from."""
+    if f"ctx.{name}" not in cx.panel.fields and name in _POS_OI and _POS_OI[name] in cx.panel.fields:
+        return _F(cx, cx.panel[_POS_OI[name]])
+    if f"ctx.{name}" not in cx.panel.fields and name == "day_volume_usd" and "pos.oi_usd" in cx.panel.fields:
+        a = (cx.panel.meta or {}).get("pos_from")
+        qv = cx.panel[f"{a}.quote_volume"] if a and f"{a}.quote_volume" in cx.panel.fields else cx.panel["quote_volume"]
+        return _F(cx, qv).rolling(cx.bpd, min_periods=cx.bpd).sum()
     if f"ctx.{name}" not in cx.panel.fields:
         if not any(str(i).startswith("hl:") for i in cx.panel.instruments):
             return _F(cx, np.full(cx.panel.shape, np.nan))

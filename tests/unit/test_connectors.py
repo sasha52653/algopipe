@@ -37,6 +37,34 @@ def test_positioning_keeps_minute_55_and_the_panel_reads_it_five_minutes_late(tm
     assert cx.get("ls_chg", bars=1, kind="accounts")[i, 0] > 0 and abs(cx.get("taker_ls", bars=1)[i, 0] - np.log(0.8)) < 1e-12
     with pytest.raises(ValueError, match="Binance only"):
         P.build(st, dict(spec, venue="hyperliquid"))
+    oi = cx.get("oi_chg", bars=1)                                            # open interest from the snapshots on Binance data
+    assert abs(oi[2, 0] - np.log(pn["pos.oi"][2, 0] / pn["pos.oi"][1, 0])) < 1e-12 and pn["pos.oi"][2, 0] > pn["pos.oi"][1, 0]
+    turn = cx.get("oi_turn")
+    k = 5                                                                    # the first bar with a full day of volume behind it
+    assert np.isnan(turn[k - 1, 0]) and abs(turn[k, 0] - np.log(pn["pos.oi_usd"][k, 0] / pn["quote_volume"][:k + 1, 0].sum())) < 1e-9
+
+
+def test_a_binance_join_brings_its_positioning_to_another_venue(tmp_path):
+    day = pd.Timestamp(T0, unit="ns", tz="UTC").strftime("%Y-%m-%d")
+    df = CN.BinancePositioning.parse(metrics_zip("AAAUSDT", day), "AAAUSDT")
+    st = Store(str(tmp_path / "s")); st.write("binance_vision", "positioning", None, df)
+    st.write("binance_archive", "bars", "4h", bars("binance:perp:AAAUSDT", 12))
+    st.write("hyperliquid_api", "bars", "4h", pd.concat([bars("hl:perp:AAA", 12), bars("hl:perp:ZZZ", 12)]))
+    import os; os.makedirs(os.path.join(st.root, "meta"), exist_ok=True)
+    pd.DataFrame({"asset": ["AAA", "AAA", "ZZZ"], "instrument": ["hl:perp:AAA", "binance:perp:AAAUSDT", "hl:perp:ZZZ"],
+                  "multiplier": 1.0}).to_csv(os.path.join(st.root, "meta", "symbols.csv"), index=False)
+    snap.create(st, "j", "t")
+    rng = {"from": pd.Timestamp(T0 + H4, unit="ns", tz="UTC").isoformat(), "to": pd.Timestamp(T0 + 12 * H4, unit="ns", tz="UTC").isoformat()}
+    bn = P.build(st, dict(rng, schema="data/1", snapshot="j", venue="binance", bar="4h", tables=["bars", "positioning"]))
+    hl = P.build(st, dict(rng, schema="data/1", snapshot="j", venue="hyperliquid", bar="4h", tables=["bars"],
+                          extra=[{"venue": "binance", "kind": "perp", "tables": ["bars", "positioning"], "as": "bn"}]))
+    a, z = hl.instruments.index("hl:perp:AAA"), hl.instruments.index("hl:perp:ZZZ")
+    assert np.array_equal(hl["pos.ls_accounts"][:, a], bn["pos.ls_accounts"][:, 0], equal_nan=True) and np.isnan(hl["pos.ls_accounts"][:, z]).all()
+    assert hl.meta["pos_from"] == "bn"
+    cx = Context(hl, np.ones(hl.shape, bool), "hl:perp:AAA")
+    assert np.isfinite(cx.get("ls_ratio")[1, a]) and np.isnan(cx.get("ls_ratio")[1, z])
+    turn = cx.get("oi_turn"); k = 5                                          # Binance's open interest over Binance's volume
+    assert abs(turn[k, a] - np.log(hl["pos.oi_usd"][k, a] / hl["bn.quote_volume"][:k + 1, a].sum())) < 1e-9
 
 
 def fill(user, coin, dir_, px, sz, t_ms, crossed=True, liq=None):

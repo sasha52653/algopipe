@@ -56,7 +56,13 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
     yr = pd.to_datetime(times - 1, utc=True).year.to_numpy()
     years = [int(y) for y in np.unique(yr[rows]) if (rows & (yr == y)).sum() >= 90 * 86400 * 10**9 // BAR_NS[bar]]
     res, skipped = [], {}
+    keep_keys = set(cx.cache)                                                 # features cached before the screen stay; each candidate's go
+
+    def forget():
+        for k in [k for k in cx.cache if k not in keep_keys]:
+            del cx.cache[k]
     for f in (formulas or candidates(bar)):
+        forget()
         try:
             x = np.asarray(E.evaluate(E.parse(f, cx.bpd), cx), float)
         except Exception as e:                                                # noqa: BLE001 - an input this data does not have
@@ -70,6 +76,7 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
             res.append({"formula": f, "h": int(h), "ic": ic, "t": t, "gross": gross, "cost": cst, "net_abs": round(abs(gross) - cst, 1), "churn": churn,
                         "p": p_two_sided(t)})
         log(f"screen {bar}: {f}")
+    forget()
     keep = bh([r["p"] for r in res], q) if res else []
     best = {}
     for r, k in zip(res, keep):
@@ -84,6 +91,7 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
             p = ic_profile(x, close, cx.universe, rows & (yr == y), horizons=(r["h"],), cost=cost, bars_per_year=bpy)
             if r["h"] in p:
                 of += 1; held += int(np.sign(p[r["h"]][2]) == sign)
+        forget()
         out.append({"formula": f, "direction": "high values outperform" if sign > 0 else "low values outperform", "h": r["h"], "ic": r["ic"], "t": r["t"],
                     "gross": abs(r["gross"]), "cost": r["cost"], "net": r["net_abs"], "churn": r["churn"], "years_held": held, "years": of})
     out.sort(key=lambda r: -r["net"])
