@@ -134,7 +134,7 @@ IC_HORIZONS = (1, 3, 6, 12, 18, 36, 72)
 
 
 CTX_RE = re.compile(r"\b(oi_chg|oi_turn|spread|spread_chg|prem)\b|portable64_ctx")
-ALSO_MIN_EXPOSURE = 0.5        # the check on other data counts only when the book is invested there at least half as much
+ALSO_MIN_INVESTED = 0.5        # the check on other data counts only when the book holds positions there on at least half the bars
 
 
 NOT_LIVE = {"unlocks": ("unlock_days", "unlock_since", "unlock_size"), "positioning": ("ls_ratio", "ls_chg", "taker_ls"),
@@ -867,9 +867,9 @@ class Pilot:
         """The strategy on the timeframe's other development windows (dev.also: another exchange's data over development
         dates, each with its own gate): {name: {net, sharpe, tstat, exposure, ok}}. Unrecorded backtests on development
         data; a model strategy's walk-forward predictions there come from the same training data and refits.
-        A top_bottom book is resized to the other universe (sized_for), and with main_exposure the check counts only when
-        the book is invested there at least ALSO_MIN_EXPOSURE as much as on the main data: a book that cannot form on the
-        other exchange has not been checked there. A strategy whose inputs the other data lack is skipped (said so)."""
+        A top_bottom book is resized to the other universe (sized_for), and with main_exposure given (a candidate's check)
+        it counts only when the book holds positions there on at least ALSO_MIN_INVESTED of the bars: a book that cannot
+        form on the other exchange has not been checked there. A strategy whose inputs the other data lack is skipped (said so)."""
         out = {}; model = s["signal"]["type"] == "model"
         if s["portfolio"]["type"] == "pair":
             return {a["name"]: {"ok": True, "skipped": "trades both exchanges at once"} for a in self.tcfg["dev"]["also"]}
@@ -894,13 +894,15 @@ class Pilot:
                 frm = pd.Timestamp(int(pn.times[need]), tz="UTC").strftime("%Y-%m-%d %H:%M")   # measure from the first bar the book can build
             o = api.backtest(s, self.datas[a["data"]], self.ex, self.store, frm, a["to"], panel=pn, signal=sig)
             m = o["metrics"]; ge = float(m.get("gross_exposure") or 0.0)
+            mb = o["ledger"].bars; mb = mb[mb["phase"] == "measure"]
+            inv = float((mb["gross_exposure"] > 0).mean()) if len(mb) else 0.0
             ok = gate_ok(rules.parse(a.get("gate", "net > 0")), m)
             r = {"net": round(float(m["net"]), 2), "sharpe": round(float(m["sharpe"]), 3), "tstat": round(float(m.get("tstat") or 0.0), 2),
-                 "exposure": round(ge, 3), "ok": ok}
+                 "exposure": round(ge, 3), "invested": round(inv, 3), "ok": ok}
             if sized:
                 r["resized"] = sized
-            if main_exposure and ge < ALSO_MIN_EXPOSURE * main_exposure:
-                r["ok"] = False; r["why"] = (f"the book was invested {ge:.2f} on average there against {main_exposure:.2f} on the main data: "
+            if main_exposure is not None and inv < ALSO_MIN_INVESTED:
+                r["ok"] = False; r["why"] = (f"the book held positions on {inv:.0%} of the bars there (needs {ALSO_MIN_INVESTED:.0%}): "
                                              "it could not form on the other exchange, so it is not checked")
             out[a["name"]] = r; s = s_main
         return out

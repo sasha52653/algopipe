@@ -273,8 +273,11 @@ def test_the_other_data_check_resizes_the_book_needs_it_invested_and_skips_missi
     names["g"] = 38.0
     assert pl.sized_for(s, "g", "2026-03-20 00:00", "2026-04-15 00:00") == (s, None)               # a similar universe: as is
     names["g"] = 10.0
-    r = pl.dev_also(s, main_exposure=1e9)["other"]                                                 # cannot be that invested
-    assert not r["ok"] and "could not form" in r["why"] and r["resized"]["n_long"] == 2
-    assert pl.dev_also(s, main_exposure=1e-9)["other"]["ok"]
+    r = pl.dev_also(s, main_exposure=1.0)["other"]
+    assert r["resized"]["n_long"] == 2 and 0 < r["invested"] <= 1 and r["ok"] == (r["invested"] >= LP.ALSO_MIN_INVESTED)
+    monkeypatch.setattr(LP, "ALSO_MIN_INVESTED", 1.01)                                           # never invested that much
+    r = pl.dev_also(s, main_exposure=1.0)["other"]
+    assert not r["ok"] and "could not form" in r["why"]
+    assert pl.dev_also(s)["other"]["ok"]                                                          # without main_exposure: no such rule
     monkeypatch.setattr(pl, "inputs_missing", lambda s_, key: "its inputs are missing there")
     assert pl.dev_also(s)["other"] == {"ok": True, "skipped": "its inputs are missing there"}
