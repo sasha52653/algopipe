@@ -23,6 +23,7 @@ import copy, gc, json, os, re, time
 import numpy as np, pandas as pd
 from bt.data.store import Store
 from bt import api, registry as R, strategy as ST, execution as EX
+from bt.strategy import expr as E
 from bt.validation import Session, validate, apply_overrides, daily, rules, governance as GV
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
@@ -133,6 +134,7 @@ IC_HORIZONS = (1, 3, 6, 12, 18, 36, 72)
 
 
 CTX_RE = re.compile(r"\b(oi_chg|oi_turn|spread|spread_chg|prem)\b|portable64_ctx")
+ALSO_MIN_EXPOSURE = 0.5        # the check on other data counts only when the book is invested there at least half as much
 
 
 NOT_LIVE = {"unlocks": ("unlock_days", "unlock_since", "unlock_size"), "positioning": ("ls_ratio", "ls_chg", "taker_ls"),
@@ -798,7 +800,7 @@ class Pilot:
                 row["stage"] = "passed the development gate"; row["eligible"] = True
             if row["eligible"] and self.tcfg["dev"].get("also"):          # the same strategy on the other development data
                 try:
-                    row["also"] = self.dev_also(s)
+                    row["also"] = self.dev_also(s, main_exposure=float(out["metrics"].get("gross_exposure") or 0.0))
                 except GovernanceError:
                     raise
                 except Exception as e:                                    # noqa: BLE001
@@ -806,7 +808,8 @@ class Pilot:
                 bad = [k for k, v in row["also"].items() if not v.get("ok")]
                 if bad:
                     row["eligible"] = False
-                    row["stage"] = f"development only (passed the gate, but not the check on {', '.join(bad)})"
+                    why = "; ".join(row["also"][k]["why"] for k in bad if row["also"][k].get("why"))
+                    row["stage"] = f"development only (passed the gate, but not the check on {', '.join(bad)}" + (f": {why}" if why else "") + ")"
             self.daily = pd.concat([self.daily, dd.rename(str(n)).to_frame()], axis=1)
             self.daily.to_parquet(self.p_daily)
         self.rows.append(row)
@@ -818,16 +821,68 @@ class Pilot:
         k = TU.idea_key(idea)
         return next((r["n"] for r in self.rows if r.get("validation") and TU.idea_key(r.get("idea")) == k), None) if k else None
 
-    def dev_also(self, s: dict) -> dict:
+    def names(self, s: dict, key: str, frm: str, to: str) -> float:
+        """The median number of instruments in the strategy's universe on a dataset over a window (bars with none left
+        out: an exchange's first months)."""
+        cx = self.sess.context(key, s); t = cx.panel.times
+        n = cx.universe[(t >= to_ns(frm)) & (t < to_ns(to))].sum(1)
+        return float(np.median(n[n > 0])) if (n > 0).any() else 0.0
+
+    def sized_for(self, s: dict, key: str, frm: str, to: str) -> tuple[dict, dict | None]:
+        """A top_bottom book resized to another dataset's universe: the same share of the names on each side (n_long,
+        n_short, min_names and top_n_by_adv scaled by the ratio of median universe sizes). Unchanged when the other data
+        has at least 90% as many names. Returns (strategy, {ratio, n_long, n_short, min_names} or None)."""
+        pf = s["portfolio"]
+        if pf.get("type") != "top_bottom":
+            return s, None
+        w = dev_window(self.tcfg, False)
+        main, other = self.names(s, self.dk, w["from"], w["to"]), self.names(s, key, frm, to)
+        if main <= 0 or other >= 0.9 * main:
+            return s, None
+        r = other / main; s2 = copy.deepcopy(s); p2 = s2["portfolio"]
+        for k in ("n_long", "n_short"):
+            if isinstance(p2.get(k), (int, float)) and p2[k] > 0:
+                p2[k] = max(2, int(round(p2[k] * r)))
+        if isinstance(p2.get("min_names"), (int, float)):
+            p2["min_names"] = max(int(p2.get("n_long", 0) or 0) + int(p2.get("n_short", 0) or 0), int(round(p2["min_names"] * r)))
+        if isinstance(s2["universe"].get("top_n_by_adv"), (int, float)):
+            s2["universe"]["top_n_by_adv"] = max(10, int(round(s2["universe"]["top_n_by_adv"] * r)))
+        return s2, {"ratio": round(r, 3), "names": [round(main, 1), round(other, 1)],
+                    **{k: p2.get(k) for k in ("n_long", "n_short", "min_names")}}
+
+    def inputs_missing(self, s: dict, key: str) -> str | None:
+        """Why an expression strategy's signal cannot be computed on a dataset (its inputs are not there), or None."""
+        sig = s.get("signal") or {}
+        if sig.get("type") != "expression":
+            return None
+        try:
+            cx = self.sess.context(key, s)
+            x = np.asarray(E.evaluate(E.parse(sig["expr"], cx.bpd), cx), float)
+        except Exception as e:                                                # noqa: BLE001
+            return f"its inputs cannot be computed there ({type(e).__name__}: {str(e)[:120]})"
+        u = cx.universe
+        return None if u.any() and np.isfinite(np.where(u, x, np.nan)).sum() >= 0.02 * u.sum() else "its inputs are missing there"
+
+    def dev_also(self, s: dict, main_exposure: float | None = None) -> dict:
         """The strategy on the timeframe's other development windows (dev.also: another exchange's data over development
-        dates, each with its own gate): {name: {net, sharpe, tstat, ok}}. Unrecorded backtests on development data; a model
-        strategy's walk-forward predictions there come from the same training data and refits."""
+        dates, each with its own gate): {name: {net, sharpe, tstat, exposure, ok}}. Unrecorded backtests on development
+        data; a model strategy's walk-forward predictions there come from the same training data and refits.
+        A top_bottom book is resized to the other universe (sized_for), and with main_exposure the check counts only when
+        the book is invested there at least ALSO_MIN_EXPOSURE as much as on the main data: a book that cannot form on the
+        other exchange has not been checked there. A strategy whose inputs the other data lack is skipped (said so)."""
         out = {}; model = s["signal"]["type"] == "model"
-        if uses_ctx(s) or s["portfolio"]["type"] == "pair" or re.search(r"\b(fund_gap|px_gap)\b", json.dumps(s.get("signal"))):
-            why = ("trades both exchanges at once" if s["portfolio"]["type"] == "pair" else
-                   "uses Hyperliquid-only inputs (open interest, premium, spread, or the gap to Binance), which the other data lack")
-            return {a["name"]: {"ok": True, "skipped": why} for a in self.tcfg["dev"]["also"]}
+        if s["portfolio"]["type"] == "pair":
+            return {a["name"]: {"ok": True, "skipped": "trades both exchanges at once"} for a in self.tcfg["dev"]["also"]}
+        if model and (uses_ctx(s) or re.search(r"\b(fund_gap|px_gap)\b", json.dumps(s.get("signal")))):
+            return {a["name"]: {"ok": True, "skipped": "a model with Hyperliquid-only inputs"} for a in self.tcfg["dev"]["also"]}
+        if re.search(r"\b(fund_gap|px_gap)\b", json.dumps(s.get("signal"))):
+            return {a["name"]: {"ok": True, "skipped": "uses the gap between the exchanges"} for a in self.tcfg["dev"]["also"]}
         for a in self.tcfg["dev"]["also"]:
+            miss = self.inputs_missing(s, a["data"])
+            if miss:
+                out[a["name"]] = {"ok": True, "skipped": miss}; continue
+            s_main = s
+            s, sized = self.sized_for(s_main, a["data"], a["from"], a["to"])
             sig = None
             if model:
                 if getattr(self, "jobs", None) is not None:
@@ -838,9 +893,16 @@ class Pilot:
             if int(np.searchsorted(pn.times, to_ns(frm), side="left")) < need < len(pn.times):   # a long hold on data that starts at the window:
                 frm = pd.Timestamp(int(pn.times[need]), tz="UTC").strftime("%Y-%m-%d %H:%M")   # measure from the first bar the book can build
             o = api.backtest(s, self.datas[a["data"]], self.ex, self.store, frm, a["to"], panel=pn, signal=sig)
-            m = o["metrics"]
-            out[a["name"]] = {"net": round(float(m["net"]), 2), "sharpe": round(float(m["sharpe"]), 3), "tstat": round(float(m.get("tstat") or 0.0), 2),
-                              "ok": gate_ok(rules.parse(a.get("gate", "net > 0")), m)}
+            m = o["metrics"]; ge = float(m.get("gross_exposure") or 0.0)
+            ok = gate_ok(rules.parse(a.get("gate", "net > 0")), m)
+            r = {"net": round(float(m["net"]), 2), "sharpe": round(float(m["sharpe"]), 3), "tstat": round(float(m.get("tstat") or 0.0), 2),
+                 "exposure": round(ge, 3), "ok": ok}
+            if sized:
+                r["resized"] = sized
+            if main_exposure and ge < ALSO_MIN_EXPOSURE * main_exposure:
+                r["ok"] = False; r["why"] = (f"the book was invested {ge:.2f} on average there against {main_exposure:.2f} on the main data: "
+                                             "it could not form on the other exchange, so it is not checked")
+            out[a["name"]] = r; s = s_main
         return out
 
     def reference(self, bar: str) -> dict | None:

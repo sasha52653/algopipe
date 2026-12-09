@@ -256,3 +256,25 @@ def test_a_pair_is_checked_against_the_data(cfg):
     assert "needs a tradable joined exchange" in pl.check(p)
     q = strat("vsurge()", name="x"); q["portfolio"] = {"type": "fixed_weights", "weights": {}}
     assert "or pair" in (pl.check(q) or "")
+
+
+def test_the_other_data_check_resizes_the_book_needs_it_invested_and_skips_missing_inputs(cfg, monkeypatch):
+    """The check on dev.also holds the same share of the other universe on each side, counts only when the book is
+    invested there, and is skipped (said so) when the other data lack the signal's inputs."""
+    c = copy.deepcopy(cfg); c["dev"]["also"] = [{"name": "other", "data": "g", "from": "2026-03-20 00:00", "to": "2026-04-15 00:00", "gate": "net > -1000"}]
+    pl = LP.Pilot(c, PR.ScriptedProposer([]), log=lambda m: None); pl.use("4h")
+    s = LP.ST.load(dict(copy.deepcopy(A), portfolio=dict(A["portfolio"], n_long=4, n_short=4, min_names=10)))
+    s["universe"]["top_n_by_adv"] = 40
+    names = {"main": 40.0, "g": 10.0}                                       # (both datasets are "g" here: told apart by window)
+    monkeypatch.setattr(pl, "names", lambda s_, key, frm, to: names["g" if frm.startswith("2026-03-20") else "main"])
+    s2, rs = pl.sized_for(s, "g", "2026-03-20 00:00", "2026-04-15 00:00")
+    assert rs["ratio"] == 0.25 and s2["portfolio"]["n_long"] == 2 and s2["portfolio"]["n_short"] == 2 and s2["portfolio"]["min_names"] == 4
+    assert s2["universe"]["top_n_by_adv"] == 10 and s["portfolio"]["n_long"] == 4                  # the original is untouched
+    names["g"] = 38.0
+    assert pl.sized_for(s, "g", "2026-03-20 00:00", "2026-04-15 00:00") == (s, None)               # a similar universe: as is
+    names["g"] = 10.0
+    r = pl.dev_also(s, main_exposure=1e9)["other"]                                                 # cannot be that invested
+    assert not r["ok"] and "could not form" in r["why"] and r["resized"]["n_long"] == 2
+    assert pl.dev_also(s, main_exposure=1e-9)["other"]["ok"]
+    monkeypatch.setattr(pl, "inputs_missing", lambda s_, key: "its inputs are missing there")
+    assert pl.dev_also(s)["other"] == {"ok": True, "skipped": "its inputs are missing there"}
