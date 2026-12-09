@@ -8,7 +8,7 @@ self.round, self.chat(client, role, purpose, system, user), self.log_calls(calls
   _derived_changed()  after a new named formula
   desk_reference()    the formula language the steward reads"""
 from __future__ import annotations
-import json, time
+import json, os, time
 from .data_requests import DataDesk, STEWARD, expand
 from . import data_drafts as DR
 from bt.data.connectors import CONNECTORS
@@ -33,7 +33,12 @@ class DeskMixin:
         self.steward_every = int((dd or {}).get("steward_every", 3))
         if self.desk:
             self._derived_changed()
+            before = {k: d.get("snapshot") for k, d in P.datas.items()}
             moved = self.desk.apply_arrivals(P.datas)                          # tables that arrived in earlier campaigns
+            age = lambda sid: os.path.getmtime(os.path.join(P.store.root, "snapshots", f"{sid}.json")) if sid and os.path.exists(os.path.join(P.store.root, "snapshots", f"{sid}.json")) else 0.0
+            for k, d in P.datas.items():                                       # a config pinned to a later snapshot keeps it (it holds every earlier file)
+                if before[k] != d.get("snapshot") and age(before[k]) > age(d.get("snapshot")):
+                    d["snapshot"] = before[k]
             if moved:
                 P.log(f"data desk: earlier arrivals applied to {moved}")
 
