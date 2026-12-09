@@ -120,3 +120,13 @@ def test_the_training_row_cache_is_capped(tmp_path):
     (tmp_path / "a.123.tmp.npz").write_bytes(b"x" * 1000)                    # a file being written is left alone
     assert train.prune_rows(str(tmp_path), cap_gb=2500 / 1e9) == 3
     assert sorted(f for f in os.listdir(tmp_path)) == ["3.npz", "4.npz", "a.123.tmp.npz"]     # the oldest went first
+
+
+def test_fold_check_half_year_folds():
+    t = pd.date_range("2024-01-01", "2026-06-01", freq="4h", tz="UTC").as_unit("ns").asi8
+    dt = pd.to_datetime(t[1:] - 1, utc=True)
+    net = np.where((dt.year == 2025) & (dt.month <= 6), -1e-4, 1e-4)                       # one losing half of five
+    f = LP.fold_check(pd.DataFrame({"time": t[1:], "net": net}), "4h", {"period": "half", "min_share": 0.7, "min_days": 60, "min_folds": 4, "max_year_share": 0.5})
+    assert set(f["years"]) == {"2024H1", "2024H2", "2025H1", "2025H2", "2026H1"} and f["positive"] == 4 and f["need"] == 4 and f["ok"]
+    assert f["top_year"] in f["years"] and f["top_share"] < 0.5
+    assert not LP.fold_check(pd.DataFrame({"time": t[1:], "net": net}), "4h", {"period": "half", "min_share": 0.9, "min_days": 60})["ok"]

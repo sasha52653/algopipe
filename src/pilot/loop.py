@@ -323,9 +323,12 @@ def fold_check(bars: pd.DataFrame, bar: str, spec: dict) -> dict:
     A strategy has no fitted parameters to refit (a model strategy's predictions are already walk-forward), so its
     walk-forward test is this consistency across folds. With max_year_share set, no single year may earn more than that
     share of the development profit (all bars, partial years included): an edge earned mostly in one regime is not
-    consistent. {positive, of, need, top_year, top_share, ok, years}."""
+    consistent. With period "half" the folds are half-years (2025H1, 2025H2, ...) instead of calendar years: for a short
+    history, where one calendar year would be most of the data. {positive, of, need, top_year, top_share, ok, years}."""
     per_day = 86400 * 10**9 // BAR_NS[bar]
-    yr = pd.to_datetime(bars["time"].to_numpy() - 1, utc=True).year
+    dt = pd.to_datetime(bars["time"].to_numpy() - 1, utc=True)
+    yr = (np.array([f"{y}H{1 if m <= 6 else 2}" for y, m in zip(dt.year, dt.month)], dtype=object) if spec.get("period") == "half"
+          else dt.year)
     g = bars["net"].groupby(yr)
     ys = {str(y): float(x.sum()) for y, x in g if len(x) >= float(spec.get("min_days", 90)) * per_day}
     n = len(ys); pos = sum(v > 0 for v in ys.values()); need = int(np.ceil(float(spec.get("min_share", 0.67)) * n))
@@ -788,10 +791,10 @@ class Pilot:
                 if f["positive"] >= f["need"] and f["of"] >= int(fs.get("min_folds", 3)):
                     row["stage"] = (f"development only (passed the gate, but {f['top_year']} earned {f['top_share']:.0%} of the development profit "
                                     f"(limit {float(fs['max_year_share']):.0%}): the edge is concentrated in one year)" if f.get("top_share") is not None else
-                                    "development only (passed the gate, but the development profit is not positive across years)")
+                                    "development only (passed the gate, but the development profit is not positive across periods)")
                 else:
                     row["stage"] = (f"development only (passed the gate, but not the walk-forward rule: positive in {f['positive']} of {f['of']} "
-                                    f"years, needs {f['need']}" + (f" of at least {fs.get('min_folds', 3)}" if f["of"] < int(fs.get("min_folds", 3)) else "") + ")")
+                                    f"{'half-years' if fs.get('period') == 'half' else 'years'}, needs {f['need']}" + (f" of at least {fs.get('min_folds', 3)}" if f["of"] < int(fs.get("min_folds", 3)) else "") + ")")
             elif shot:
                 row["stage"] = f"development only (the idea {row['idea']!r} has had its validation shot: #{shot})"
             elif better and (fam in self.validated or R.family_ids(s) & self.judged_fams.get(s["bar"], set()) or seen):
