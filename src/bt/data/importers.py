@@ -57,7 +57,8 @@ def import_hl_bars_archive(store: Store, archive_dir: str, bar: str = "4h", log=
     for the history before the API's candles. A bar labelled T covers snapshots in (T - bar, T]: open, high, low and
     close of the mark price (not traded prices, so ranges are a little narrower), and a volume proxy: the 24h traded
     dollar volume at the bar's last snapshot x bar / 24h, in coins (the archive has no per-bar volume, so this is the
-    day's average pace). Bars with fewer than min_share of their minutes are left out. months: ('YYYYMM', 'YYYYMM')."""
+    day's average pace). Bars with fewer than min_share of the snapshots the archive's cadence that day allows (one a
+    minute; about every four minutes from late 2026) are left out. months: ('YYYYMM', 'YYYYMM')."""
     import io, lz4.frame
     from ..util import BAR_NS
     B = BAR_NS[bar]; per_day = 86400 * 10**9 / B; MIN = 60 * 10**9
@@ -80,7 +81,11 @@ def import_hl_bars_archive(store: Store, archive_dir: str, bar: str = "4h", log=
         g = d.groupby(["coin", "T"], sort=False)
         o = g.agg(open=("mark_px", "first"), high=("mark_px", "max"), low=("mark_px", "min"), close=("mark_px", "last"),
                   dvol=("day_ntl_vlm", "last"), n=("time", "size")).reset_index()
-        o = o[(o["n"] >= min_share * B / MIN) & (o["dvol"] > 0)]             # (the archive keeps quoting delisted coins with no volume)
+        ts = np.sort(d["time"].to_numpy(np.int64)); ts = ts[np.r_[True, np.diff(ts) > 0]]   # the archive's snapshot times
+        ds = np.diff(ts)
+        day_of = ts[1:] // (86400 * 10**9)                                 # its cadence per day (1 minute, later about 4): median step
+        step = pd.Series(ds).groupby(day_of).median().reindex(o["T"].to_numpy(np.int64) // (86400 * 10**9), method="nearest").to_numpy() if len(ds) else MIN
+        o = o[(o["n"] >= min_share * B / np.maximum(step, MIN)) & (o["dvol"] > 0)]   # (the archive keeps quoting delisted coins with no volume)
         if len(o):                                                          # a bar belongs to the month its span ends in: (T - 1 ns)
             o = o[pd.to_datetime(o["T"] - 1, utc=True).dt.strftime("%Y%m") == m]
         out = pd.DataFrame({"time": o["T"].to_numpy(np.int64), "instrument": [hl_id(c) for c in o["coin"]],
