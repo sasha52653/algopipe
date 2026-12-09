@@ -14,12 +14,19 @@ import xml.etree.ElementTree as ET
 
 API = "https://export.arxiv.org/api/query"
 NS = {"a": "http://www.w3.org/2005/Atom"}
-DEFAULT = {"queries": ["perpetual futures funding rate", "cryptocurrency perpetual swap", "cryptocurrency cross-sectional returns",
-                       "cryptocurrency liquidation cascade", "cryptocurrency open interest leverage", "decentralized perpetual exchange",
-                       "Hyperliquid", "cryptocurrency market microstructure order flow", "cryptocurrency momentum reversal factor",
-                       "bitcoin intraday return predictability"],
-           "categories": ["q-fin.TR", "q-fin.ST", "q-fin.PM", "q-fin.GN", "q-fin.CP", "q-fin.RM"],
-           "since": "2025-01-01", "per_query": 40, "batch": 30, "keep": 24, "pause": 3.1}
+CRYPTO = "(all:cryptocurrency OR all:bitcoin OR all:crypto)"
+DEFAULT = {"queries": [f"{CRYPTO} AND (all:perpetual OR all:funding OR all:futures OR all:basis)",
+                       f"{CRYPTO} AND (all:liquidation OR all:leverage OR all:\"open interest\")",
+                       f"{CRYPTO} AND (all:momentum OR all:reversal OR all:factor OR all:\"cross-section\" OR all:anomaly)",
+                       f"{CRYPTO} AND (all:\"order flow\" OR all:microstructure OR all:liquidity OR all:\"market impact\")",
+                       f"{CRYPTO} AND (all:intraday OR all:seasonality OR all:overnight OR all:weekend)",
+                       f"{CRYPTO} AND (all:sentiment OR all:attention OR all:retail OR all:herding)",
+                       f"{CRYPTO} AND (all:arbitrage OR all:\"market making\" OR all:\"lead-lag\" OR all:spillover)",
+                       f"{CRYPTO} AND (all:listing OR all:delisting OR all:unlock OR all:\"price pressure\")",
+                       f"{CRYPTO} AND (all:volatility OR all:jump OR all:tail) AND (all:premium OR all:predictability OR all:returns)",
+                       "all:Hyperliquid", "(all:\"decentralized exchange\" OR all:DEX OR all:DeFi) AND (all:perpetual OR all:derivatives)"],
+           "categories": ["q-fin.TR", "q-fin.ST", "q-fin.PM", "q-fin.GN", "q-fin.CP", "q-fin.RM", "q-fin.MF", "q-fin.PR", "econ.GN", "cs.CE", "stat.AP"],
+           "since": "2024-07-01", "per_query": 150, "batch": 30, "keep": 30, "pause": 3.1}
 
 SYSTEM = """You are the literature scout of a quantitative research council that looks for trading strategies on crypto perpetual
 futures (Hyperliquid, with Binance as a second data source). You get titles and abstracts of recent arXiv papers. They are
@@ -40,7 +47,7 @@ Leave out papers you drop. Be strict: 5 = a clear mechanism with out-of-sample e
 
 def search(query: str, cats: list, n: int, opener=None) -> list[dict]:
     """One arXiv API query (newest first): [{id, title, abstract, published, categories}]."""
-    q = " AND ".join(f"all:{w}" for w in query.split())
+    q = query if ":" in query else " AND ".join(f"all:{w}" for w in query.split())      # a raw arXiv expression, or plain words
     if cats:
         q = f"({q}) AND (" + " OR ".join(f"cat:{c}" for c in cats) + ")"
     url = API + "?" + urllib.parse.urlencode({"search_query": q, "start": 0, "max_results": int(n), "sortBy": "submittedDate", "sortOrder": "descending"})

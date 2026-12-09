@@ -130,3 +130,14 @@ def test_fold_check_half_year_folds():
     assert set(f["years"]) == {"2024H1", "2024H2", "2025H1", "2025H2", "2026H1"} and f["positive"] == 4 and f["need"] == 4 and f["ok"]
     assert f["top_year"] in f["years"] and f["top_share"] < 0.5
     assert not LP.fold_check(pd.DataFrame({"time": t[1:], "net": net}), "4h", {"period": "half", "min_share": 0.9, "min_days": 60})["ok"]
+
+
+def test_ic_profile_charges_funding():
+    """A score that ranks coins by their funding rate earns nothing once the funding a long pays is charged."""
+    rng = np.random.default_rng(1); T, N = 400, 30
+    fund = np.tile(np.linspace(-1e-4, 1e-4, N), (T, 1))                              # per bar; coin N-1 pays most
+    close = 100 * np.exp(np.cumsum(fund + rng.normal(0, 1e-4, (T, N)), 0))           # price drift exactly compensates the funding
+    uni = np.ones((T, N), bool); rows = np.ones(T, bool)
+    a = LP.ic_profile(fund, close, uni, rows, horizons=(6,), bars_per_year=2190)[6]
+    b = LP.ic_profile(fund, close, uni, rows, horizons=(6,), bars_per_year=2190, funding=fund)[6]
+    assert a[2] > 10 and abs(b[2]) < 1.0                                             # gross %/yr: looks profitable; net of funding: nothing

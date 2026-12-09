@@ -153,14 +153,16 @@ def uses_ctx(s: dict) -> bool:
 
 
 def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, horizons=IC_HORIZONS, cost: float = 0.0,
-               bars_per_year: float = 2190.0, q: float = 0.2) -> dict:
+               bars_per_year: float = 2190.0, q: float = 0.2, funding: np.ndarray | None = None) -> dict:
     """What the score earns per unit of time at each holding horizon h, after costs: a book long the top and short the
     bottom fifth of the universe by score (gross 1), each sub-book held h bars and staggered. For each h:
     [rank IC with the h-bar return, t of the spread (non-overlapping bars), gross %/yr, cost %/yr, net %/yr, churn]
     where gross = mean (top - bottom) h-bar simple return / 2 / h per bar, churn = share of the top and bottom names
     replaced after h bars, cost = 2 x churn / h x cost per side per bar. A persistent signal ranks longer-horizon returns
     better (they are bigger), so the IC rises with h; net per year is what to compare across horizons. rows: bars that
-    count; cost: fee + slippage per side, as a fraction of traded notional."""
+    count; cost: fee + slippage per side, as a fraction of traded notional. funding: the funding rate settled in each bar
+    (positive: longs pay), same shape as close; with it every return is net of the funding a long pays over the hold, so a
+    book long high-funding coins is charged what it pays (and the short side credited)."""
     import warnings
     X = np.where(uni & np.isfinite(x), x, np.nan)
     rk = pd.DataFrame(X).rank(axis=1, pct=True).to_numpy()
@@ -168,6 +170,7 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
     n_ok = np.isfinite(rk).sum(1)
     px = np.where(close > 0, close, np.nan)                                   # simple returns: what a book earns (a log return
     lc = px                                                                   # understates a short's loss on a rise: -sigma^2/2 drag)
+    cf = np.cumsum(np.nan_to_num(np.asarray(funding, float)), 0) if funding is not None else None
     out = {}
     with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -175,6 +178,8 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
             if h >= len(lc) - 1:
                 continue
             f = np.full_like(lc, np.nan); f[:-h] = lc[h:] / lc[:-h] - 1
+            if cf is not None:
+                f[:-h] -= cf[h:] - cf[:-h]                                     # funding settled in (t, t + h], paid by a long
             ok = np.isfinite(rk) & np.isfinite(f)
             spread = np.nanmean(np.where(top & ok, f, np.nan), 1) - np.nanmean(np.where(bot & ok, f, np.nan), 1)
             a = pd.DataFrame(np.where(ok, rk, np.nan)).rank(axis=1).to_numpy(); b = pd.DataFrame(np.where(ok, f, np.nan)).rank(axis=1).to_numpy()
@@ -1000,7 +1005,8 @@ class Pilot:
         rows = (mv.times >= to_ns(w["from"])) & (mv.times < to_ns(w["to"]))
         fee, slip = EX.cost_rates(self.ex, list(mv.instruments))
         cost = float(np.median(fee + slip)) if len(fee) else 0.0
-        prof = ic_profile(np.asarray(x, float), mv["close"], cx.universe, rows, cost=cost, bars_per_year=365 * 86400 * 10**9 / BAR_NS[mv.bar])
+        prof = ic_profile(np.asarray(x, float), mv["close"], cx.universe, rows, cost=cost, bars_per_year=365 * 86400 * 10**9 / BAR_NS[mv.bar],
+                          funding=mv["funding"] if "funding" in mv.fields else None)
         best = max(prof, key=lambda h: prof[h][4]) if prof else None
         return {"hold": int(s["portfolio"].get("hold_bars", 1)), "ic": prof, "best": best, "cost_bps": round(cost * 1e4, 1)}
 
@@ -1105,7 +1111,8 @@ class Pilot:
         cx = self.sess.context(self.dk, {"universe": {**SC.UNIVERSE, **(spec.get("universe") or {})}})
         mv = cx.panel; w = dev_window(self.tcfg)
         fee, slip = EX.cost_rates(self.ex, list(mv.instruments))
-        sc = SC.run(cx, mv["close"], mv.times, w["from"], w["to"], bar, float(np.median(fee + slip)) if len(fee) else 0.0, float(spec.get("q", 0.1)))
+        sc = SC.run(cx, mv["close"], mv.times, w["from"], w["to"], bar, float(np.median(fee + slip)) if len(fee) else 0.0, float(spec.get("q", 0.1)),
+                    funding=mv["funding"] if "funding" in mv.fields else None)
         with open(p + ".tmp", "w") as f:
             json.dump(sc, f, default=float)
         os.replace(p + ".tmp", p)

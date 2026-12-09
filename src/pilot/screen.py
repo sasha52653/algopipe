@@ -49,7 +49,7 @@ def bh(ps: list[float], q: float) -> list[bool]:
 
 
 def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, cost: float, q: float = 0.1, formulas=None,
-        log=lambda m: None) -> dict:
+        log=lambda m: None, funding=None) -> dict:
     """The screen on one development panel. cx: a feature Context (its universe is the screen's universe)."""
     from .loop import ic_profile
     rows = (times >= to_ns(frm)) & (times < to_ns(to)); bpy = 365 * 86400 * 10**9 / BAR_NS[bar]
@@ -69,7 +69,7 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
             skipped[f] = f"{type(e).__name__}: {str(e)[:80]}"; continue
         if np.isfinite(np.where(cx.universe & rows[:, None], x, np.nan)).mean() < 0.02:
             skipped[f] = "almost no values"; continue
-        prof = ic_profile(x, close, cx.universe, rows, horizons=HORIZONS[bar], cost=cost, bars_per_year=bpy)
+        prof = ic_profile(x, close, cx.universe, rows, horizons=HORIZONS[bar], cost=cost, bars_per_year=bpy, funding=funding)
         for h, (ic, t, gross, cst, net, churn) in prof.items():
             if t is None:
                 continue
@@ -88,7 +88,7 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
         sign = 1 if r["gross"] > 0 else -1; held = 0; of = 0
         x = np.asarray(E.evaluate(E.parse(f, cx.bpd), cx), float)
         for y in years:
-            p = ic_profile(x, close, cx.universe, rows & (yr == y), horizons=(r["h"],), cost=cost, bars_per_year=bpy)
+            p = ic_profile(x, close, cx.universe, rows & (yr == y), horizons=(r["h"],), cost=cost, bars_per_year=bpy, funding=funding)
             if r["h"] in p:
                 of += 1; held += int(np.sign(p[r["h"]][2]) == sign)
         forget()
@@ -96,7 +96,7 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
                     "gross": abs(r["gross"]), "cost": r["cost"], "net": r["net_abs"], "churn": r["churn"], "years_held": held, "years": of})
     out.sort(key=lambda r: -r["net"])
     return {"bar": bar, "from": frm, "to": to, "universe": dict(UNIVERSE), "q": q, "tests": len(res), "candidates": len({r["formula"] for r in res}),
-            "discoveries": int(sum(keep)), "survivors": out, "skipped": skipped,
+            "discoveries": int(sum(keep)), "survivors": out, "skipped": skipped, "funding": funding is not None,
             "all": res}
 
 
@@ -104,7 +104,7 @@ def text(sc: dict, top: int = 25) -> str:
     """The screen for the council's prompts."""
     b = sc["bar"]; s = sc["survivors"]
     head = (f"THE SCREEN on {b} (development {sc['from'][:10]} to {sc['to'][:10]}): {sc['candidates']} single inputs x holding horizons = {sc['tests']} tests "
-            f"of a book long the top and short the bottom fifth by the input, costs included; held to a {sc['q']:.0%} false-discovery rate, "
+            f"of a book long the top and short the bottom fifth by the input, trading costs and funding payments included; held to a {sc['q']:.0%} false-discovery rate, "
             f"{len(s)} inputs pay after costs at their best horizon" + (f" (the best {top} listed)" if len(s) > top else "") + ". "
             "Raw material, not strategies: survivors overlap, about one in ten is noise, and nothing here chose a universe, sizes or risk limits.")
     if not s:
