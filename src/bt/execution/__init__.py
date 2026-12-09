@@ -4,7 +4,9 @@ Fill types
   taker_flat    fills at the close of bar T + delay_bars; cost per unit of traded weight = taker fee + slippage_bps
   taker_impact  as taker_flat, plus a market-impact cost that grows with order size relative to the instrument's
                 average daily dollar volume (needs capital_usd): curve {"type": "sqrt", "spread_bps", "coef"} gives
-                spread + coef x daily sigma x sqrt(order_usd / adv_usd); curve {"type": "table", "points": [[share of
+                spread + coef x daily sigma x sqrt(order_usd / adv_usd), where the spread is spread_bps, or with
+                spread_by_adv [[adv_usd, bps], ...] a spread that depends on the instrument's liquidity (interpolated in
+                log ADV, flat beyond its ends; a missing ADV counts as the least liquid point); curve {"type": "table", "points": [[share of
                 adv, bps], ...]} interpolates a fitted table (flat beyond its ends)
   maker         limit orders at the decision close -/+ offset_sigma x sigma, filled during the next bar only if it
                 trades through the limit by through_bps; unfilled orders are re-posted; fallback_after_bars unfilled
@@ -30,6 +32,10 @@ def load(path_or_obj) -> dict:
             raise ValueError("fill taker_impact needs curve {'type': 'sqrt', 'spread_bps', 'coef'} or {'type': 'table', 'points'}")
         if c["type"] == "sqrt" and not isinstance(c.get("coef"), (int, float)):
             raise ValueError("a sqrt impact curve needs coef (impact = spread_bps + coef x daily sigma x sqrt(order / ADV))")
+        if c["type"] == "sqrt" and "spread_by_adv" in c:
+            pts = c["spread_by_adv"]
+            if len(pts) < 2 or any(len(p) != 2 or p[0] <= 0 or p[1] < 0 for p in pts) or any(b[0] <= a[0] for a, b in zip(pts, pts[1:])):
+                raise ValueError("spread_by_adv needs at least two [adv_usd > 0, bps >= 0] points in increasing order of adv_usd")
         if c["type"] == "table":
             pts = c.get("points", [])
             if len(pts) < 2 or any(len(p) != 2 for p in pts):
@@ -113,7 +119,13 @@ def impact_model(spec: dict, adv_usd: np.ndarray, sigma: np.ndarray, bpd: int):
         with np.errstate(invalid="ignore", divide="ignore"):
             share = np.where(np.isfinite(adv[t]), a * cap / adv[t], 1.0)
         if c["type"] == "sqrt":
-            bps = float(c.get("spread_bps", 0.0)) + 1e4 * float(c["coef"]) * sd[t] * np.sqrt(share)
+            if "spread_by_adv" in c:
+                x, y = np.array(c["spread_by_adv"], float).T
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    spread = np.interp(np.where(np.isfinite(adv[t]), np.log(adv[t]), np.log(x[0])), np.log(x), y)
+            else:
+                spread = float(c.get("spread_bps", 0.0))
+            bps = spread + 1e4 * float(c["coef"]) * sd[t] * np.sqrt(share)
         else:
             x, y = np.array(c["points"], float).T
             bps = np.interp(share, x, y)

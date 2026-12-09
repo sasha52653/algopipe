@@ -54,7 +54,7 @@
     },
     "curve": {
      "type": "object",
-     "description": "taker_impact: {'type': 'sqrt', 'spread_bps', 'coef'} or {'type': 'table', 'points': [[share_of_adv, bps], ...]}",
+     "description": "taker_impact: {'type': 'sqrt', 'spread_bps', 'coef'} or {'type': 'table', 'points': [[share_of_adv, bps], ...]}; a sqrt curve may add spread_by_adv [[adv_usd, bps], ...]: a spread that depends on the instrument's liquidity (interpolated in log ADV, flat beyond its ends), replacing spread_bps",
      "required": [
       "type"
      ],
@@ -84,6 +84,15 @@
       },
       "source": {
        "type": "string"
+      },
+      "spread_by_adv": {
+       "type": "array",
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        }
+       }
       }
      },
      "additionalProperties": false

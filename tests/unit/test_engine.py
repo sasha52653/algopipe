@@ -78,6 +78,18 @@ def test_execution_checks_rebates_and_missing_volatility():
     assert imp[1] > imp[0] > 0                                     # a missing sigma is costed high, not at zero
 
 
+def test_spread_by_adv_charges_illiquid_instruments_more():
+    base = {"schema": "execution/1", "capital_usd": 1.0, "fees": {"default": {"taker_bps": 5.0}}}
+    curve = {"type": "sqrt", "coef": 0.0, "spread_by_adv": [[1e5, 20.0], [1e7, 4.0]]}
+    ex = EX.load(dict(base, fill={"type": "taker_impact", "curve": curve}))
+    adv = np.array([[1e4, 1e5, 1e6, 1e7, 1e9, np.nan]]); sigma = np.full((1, 6), 0.01)
+    bps = EX.impact_model(ex, adv, sigma, 6)(0, np.ones(6)) * 1e4
+    assert np.allclose(bps, [20.0, 20.0, 12.0, 4.0, 4.0, 20.0])     # log interpolation, flat ends, missing ADV = least liquid
+    assert np.allclose(EX.impact_model(dict(ex, cost_multiplier=2.0), adv, sigma, 6)(0, np.ones(6)) * 1e4, 2 * bps)
+    with pytest.raises(ValueError, match="spread_by_adv"):
+        EX.load(dict(base, fill={"type": "taker_impact", "curve": dict(curve, spread_by_adv=[[1e7, 4.0], [1e5, 20.0]])}))
+
+
 def test_alpha_regression_with_the_factor_as_the_whole_universe():
     n = 6 * 300; rng = np.random.default_rng(3); f = rng.normal(0, 0.01, n)
     bars = pd.DataFrame({"time": T0 + B4 * np.arange(n), "gross": 0.8 * f + 1e-4, "fees": 0.0, "slippage": 0.0, "funding": 0.0,
