@@ -1,5 +1,7 @@
 """python -m pilot run --config pilots/... [--proposer random --seed 0] [--runs DIR --out DIR --campaign NAME]
 python -m pilot council --config pilots/... [--rounds N]
+python -m pilot mech --config pilots/... [--rounds N]     the council on the mechanism tree (claims, predictions, moves)
+python -m pilot anomalies --config pilots/... [--bar 1h]  the machine screen: the tree's anomaly feed (no model calls)
 python -m pilot theses --config pilots/... [--rounds N]
 python -m pilot data list|show D1|approve D1|reject D1 --config pilots/...   the data desk: requests, jobs, drafts awaiting approval   the thesis council (mechanism first; the config's "theses" section)
 python -m pilot backfill --config pilots/... earlier strategies run on the config's whole development window (no new trials)
@@ -43,13 +45,15 @@ def _proposer(cfg, a):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m pilot"); sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fingerprint")
-    for name in ("run", "prompt", "council", "backfill", "theses"):
+    for name in ("run", "prompt", "council", "backfill", "theses", "mech", "anomalies"):
         p = sub.add_parser(name); p.add_argument("--config", required=True)
         p.add_argument("--proposer", choices=["llm", "random"], default="llm"); p.add_argument("--seed", type=int, default=0)
         p.add_argument("--runs"); p.add_argument("--out"); p.add_argument("--campaign"); p.add_argument("--proposals", type=int); p.add_argument("--usd", type=float)
         p.add_argument("--model", help="OpenRouter model id in place of the config's"); p.add_argument("--no-kb", action="store_true", help="without the knowledge base")
-        if name in ("council", "theses"):
+        if name in ("council", "theses", "mech"):
             p.add_argument("--rounds", type=int, help="stop after this many rounds")
+        if name == "anomalies":
+            p.add_argument("--bar", help="one timeframe (default: all)")
     p = sub.add_parser("data"); p.add_argument("action", choices=["list", "show", "approve", "reject"]); p.add_argument("draft", nargs="?")
     p.add_argument("--config", required=True)
     p = sub.add_parser("report"); p.add_argument("outs", nargs="+"); p.add_argument("--md"); p.add_argument("--json")
@@ -115,6 +119,21 @@ def main(argv=None):
             th["prior_notes"] = os.path.join(os.path.dirname(os.path.abspath(a.config)), th["prior_notes"])
         co = ThesisCouncil(pl, th, cfg["brief"].format(n_max=cfg["budget"]["proposals"]), (cfg.get("model") or {}).get("key_file"))
         log(json.dumps(co.run(max_rounds=a.rounds)))
+        return 0
+    if a.cmd == "anomalies":
+        from . import enumerate as EN
+        pl = Pilot(cfg, None, log)
+        for b in ([a.bar] if a.bar else pl.bars):
+            EN.run(pl, b, cfg.get("anomalies") if isinstance(cfg.get("anomalies"), dict) else None, log)
+        return 0
+    if a.cmd == "mech":
+        from .mech_council import MechCouncil
+        pl = Pilot(cfg, None, log)
+        co = MechCouncil(pl, cfg["council"], cfg["brief"].format(n_max=cfg["budget"]["proposals"]), (cfg.get("model") or {}).get("key_file"))
+        log(json.dumps(co.run(max_rounds=a.rounds)))
+        from . import report as RP
+        arm = RP.summarize(cfg["out"]); open(os.path.join(cfg["out"], "report.md"), "w").write(RP.markdown([arm]))
+        json.dump(arm, open(os.path.join(cfg["out"], "report.json"), "w"), indent=1, default=str)
         return 0
     if a.cmd == "council":
         from .council import Council

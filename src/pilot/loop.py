@@ -28,7 +28,7 @@ from bt.validation import Session, validate, apply_overrides, daily, rules, gove
 from bt.registry import GovernanceError
 from bt.util import to_ns, BAR_NS
 
-VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation", "horizon", "vs_ref", "also", "folds", "idea", "tune", "source")   # all a proposer ever sees of a row
+VISIBLE = ("n", "status", "error", "strategy", "dev", "by_year", "alarms", "nearest", "stage", "member", "validation", "horizon", "vs_ref", "also", "folds", "idea", "tune", "source", "claim", "move")   # all a proposer ever sees of a row
 DEV_KEYS = ("net", "sharpe", "sharpe_daily", "tstat", "maxdd", "cost", "funding", "gross", "turn_day", "gross_exposure", "worst_day", "beta_btc", "alpha", "alpha_t", "years")
 SIGNALS = ("expression", "none")
 PORTFOLIOS = ("top_bottom", "basket")

@@ -1,0 +1,318 @@
+"""The council on the mechanism tree (pilot.mech): each round a deterministic scheduler gives every member one move on
+one node; claims are tested at the level of the signal, coherent claims are implemented through the idea pipeline
+(grid, walk-forward tuner, gate, one validation shot per claim). No orchestrator model: the tree decides what is next.
+
+Before the first round the council reads the venue's own documentation into a mechanics brief (pilot.brief), the
+literature digest (pilot.scout) and, when the machine screen has been run (pilot.enumerate), its unexplained survivors."""
+from __future__ import annotations
+import json, os, time
+import numpy as np
+from bt import execution as EX
+from bt.strategy import expr as E
+from bt.util import to_ns, BAR_NS
+from . import proposers as PR, mech as M, tune as TU, scout as SCOUT, brief as BR, enumerate as EN
+from .council import Council, _obj, advance_round
+from .desk import DATA_ANSWER
+from . import council as CO
+from .loop import visible, dev_window, ic_profile, tf_configs, timeframe_lines
+
+REPAIR_CLAIM = """The claim below was rejected. Fix only what the error requires and keep the claim.
+Answer with one JSON object in the same format, with every key (claim, origin, source, mechanism, predictions)."""
+
+
+class MechCouncil(Council):
+    kind = "council"
+
+    def __init__(self, pilot, spec: dict, brief: str, key_file: str | None = None):
+        super().__init__(pilot, spec, brief, key_file)
+        mk = lambda m: CO.Client(dict(m, key_file=m.get("key_file") or key_file))
+        self.init_desk(spec, mk)
+        if self.desk:
+            self.system = self.system + "\n\n" + DATA_ANSWER
+        cfg = pilot.cfg
+        self.ms = M.spec_of(cfg); self.tree = M.Tree(cfg["tree"]["path"])
+        tfs = tf_configs(cfg); ml = next((t.get("ml") for t in tfs.values() if t.get("ml")), None)
+        head, sep, _ = PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg)).rpartition("Answer with one JSON object and nothing else:")
+        self.system_claim = (head if sep else self.system + "\n\n") + M.CLAIM_ANSWER.format(max_variants=self.ms["max_variants"], t1=M.z_needed(1, self.ms["base_p"]))
+        self.system = self.system + "\n\n" + M.IMPLEMENT
+        self.briefer = mk(spec["briefer"]) if spec.get("briefer") else self.scout
+        self.mechanics: list = []; self.anomalies: list = []
+        self.p_claims = os.path.join(pilot.out, "claims.jsonl")
+
+    # ---------------------------------------------------------------- no orchestrator model
+    def orchestrate(self, rows=None, notes=None) -> dict:
+        return {"notes": None, "next": {"scheduler": "the mechanism tree"}}
+
+    def prepare(self):
+        P = self.P; sp = P.cfg.get("mechanics")
+        if sp and self.briefer is not None and not self.mechanics:
+            def chat(system, user):
+                c = self.chat(self.briefer, "briefer", "mechanics", system, user); self.log_calls([c])
+                return c.get("text") or ""
+            try:
+                self.mechanics = BR.run(sp if isinstance(sp, dict) else {}, os.path.join(self.tree.dir, "mechanics.json"), chat, P.log)
+            except Exception as e:                                            # noqa: BLE001 - the campaign runs without the brief
+                P.log(f"mechanics brief failed: {type(e).__name__}: {str(e)[:200]}")
+        self.anomalies = EN.load(self.tree.dir, P.bars)
+        P.log(f"tree: {len(self.tree.claims)} claims from earlier campaigns, {len(self.mechanics)} venue rules, {len(self.anomalies)} anomalies")
+
+    def run(self, max_rounds: int | None = None, max_empty: int = 4) -> dict:
+        self.prepare()
+        return super().run(max_rounds, max_empty)
+
+    # ---------------------------------------------------------------- measuring predictions
+    def parse(self, expr: str, bar: str):
+        return E.parse(expr, int(86400 * 10**9 // BAR_NS[bar]))
+
+    def measure(self, preds: list[dict]) -> dict:
+        """{id: [each variant's result]} for the predictions, on their timeframes' development data."""
+        P, out = self.P, {}
+        for bar in dict.fromkeys(p["bar"] for p in preds):
+            P.use(bar)
+            cx = P.sess.context(P.dk, {"universe": dict(self.ms["universe"])}); mv = cx.panel; w = dev_window(P.tcfg)
+            rows = (mv.times >= to_ns(w["from"])) & (mv.times < to_ns(w["to"]))
+            fee, slip = EX.cost_rates(P.ex, list(mv.instruments)); cost = float(np.median(fee + slip)) if len(fee) else 0.0
+            bpy = 365 * 86400 * 10**9 / BAR_NS[bar]; fund = mv["funding"] if "funding" in mv.fields else None
+            keep = set(cx.cache)
+            for p in (q for q in preds if q["bar"] == bar):
+                res = []
+                for combo, ex in M.variants(p):
+                    for k in [k for k in cx.cache if k not in keep]:
+                        del cx.cache[k]
+                    try:
+                        x = np.asarray(E.evaluate(E.parse(ex, cx.bpd), cx), float)
+                        if x.shape != mv["close"].shape:
+                            x = np.broadcast_to(x, mv["close"].shape).copy()
+                    except Exception as e:                                    # noqa: BLE001
+                        res += [{"combo": combo, "hold": h, "error": f"{type(e).__name__}: {str(e)[:160]}"} for h in p["hold"]]; continue
+                    for h in p["hold"]:
+                        if p["test"] == "cross":
+                            r = ic_profile(x, mv["close"], cx.universe, rows, horizons=(h,), cost=cost, bars_per_year=bpy, funding=fund).get(h)
+                            res.append({"combo": combo, "hold": h, "t": r[1], "gross": r[2], "cost": r[3], "net": r[4]} if r and r[1] is not None else
+                                       {"combo": combo, "hold": h, "error": "fewer than 10 coins with a value on most bars"})
+                        else:
+                            r = M.timing_profile(x, mv["close"], cx.universe, rows, h, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar],
+                                                 min_trades=int(self.ms["min_trades"]), min_clusters=int(self.ms["min_clusters"]))
+                            res.append({"combo": combo, "hold": h, **(r or {"error": "the hold is longer than the data"})})
+                out[p["id"]] = res
+            for k in [k for k in cx.cache if k not in keep]:
+                del cx.cache[k]
+        return out
+
+    def test_claim(self, c: dict, changed: list[str]) -> None:
+        """Measure the changed predictions, judge every prediction and set the claim's coherence and status."""
+        ps = c["predictions"]
+        res = self.measure([ps[i] for i in changed])
+        extra = float(self.ms["data_extra_t"]) if c["origin"] == "data" else 0.0
+        for i in changed:
+            ps[i]["attempts"] = int(ps[i].get("attempts", 0)) + 1; ps[i]["raw"] = res[i]
+        for p in sorted(ps.values(), key=lambda p: bool(p.get("vs"))):        # a comparison is judged after its target
+            if "raw" not in p:
+                continue
+            need = M.z_needed(p.get("attempts", 1), self.ms["base_p"]) + extra
+            p["result"] = M.judge(p, p["raw"], need, self.ms, (ps.get(p.get("vs")) or {}).get("result"))
+        c["measured"] = int(c.get("measured", 0)) + 1
+        co = c["coherence"] = M.coherence(c, self.ms)
+        main = next(p for p in ps.values() if p["kind"] == "main"); mr = main.get("result") or {}
+        if co["ok"]:
+            c["status"] = "coherent"
+        elif mr.get("state") in ("fails", "untestable") and ((mr.get("med_t") or 0.0) < float(self.ms["near_t"]) or c["measured"] >= int(self.ms["max_measure"])):
+            c["status"] = "refuted"
+        elif c["measured"] >= int(self.ms["max_measure"]):
+            c["status"] = "refuted"
+        else:
+            c["status"] = "open"
+
+    # ---------------------------------------------------------------- the moves
+    def task_text(self, mv: dict) -> str:
+        t = self.tree
+        if mv["kind"] == "claim":
+            src = {"venue": "that follows from a rule in VENUE MECHANICS (name it: \"origin\": \"venue\", \"source\": \"M<n>\"): whom does the rule force to trade, and when?",
+                   "literature": "built on a paper in IDEAS FROM THE LITERATURE whose data is held (\"origin\": \"literature\", \"source\": \"arXiv:<id>\")",
+                   "knowledge": "from your knowledge of how leveraged perpetual-futures markets work (\"origin\": \"knowledge\"); prefer a mechanism specific enough "
+                                "that most traders would not have tested it"}[mv["origin"]]
+            return (f"MOVE: new claim. Propose a NEW claim {src}. It must not repeat a claim in THE TREE (any status, also refuted ones) under another name; "
+                    "the predictions must be testable with the data held.")
+        if mv["kind"] == "explain":
+            a = mv["anomaly"]
+            return (f"MOVE: explain an anomaly. The machine screen (every input, transform and condition, tested blindly) found this on {a['bar']} development data: "
+                    f"`{a['formula']}`: {a['direction']}, held {a['h']} bars, {a['net']:.0f}%/yr after costs (t {abs(a['t']):.1f}, direction held in {a['years_held']} of {a['years']} years). "
+                    "It has no explanation yet, and a pattern without a mechanism is probably noise. If a mechanism would plausibly produce it, state it as a claim "
+                    f"(\"origin\": \"data\", \"source\": \"{a['formula']}\"): the main prediction may use this formula, the side predictions and the placebo must use OTHER "
+                    "inputs or conditions that the mechanism implies. If nothing plausible explains it, answer {\"claim\": null, \"pass\": \"<why>\"}.")
+        c = t.claims[mv["claim"]]
+        if mv["kind"] == "remeasure":
+            return f"MOVE: measure again claim {c['id']} \"{c['name']}\" (shown in full in THE TREE). {M.REMEASURE}"
+        return (f"MOVE: implement claim {c['id']} \"{c['name']}\" (coherent; shown in full in THE TREE) as an idea with a grid; \"idea\": \"{c['name']}\". "
+                f"The change to make: {M.MOVES[mv['move']]}.")
+
+    def ask_move(self, role: str, mv: dict, hist: list[dict]) -> dict:
+        P = self.P; impl = mv["kind"] == "implement"
+        parts = [f"RESEARCH BRIEF\n{self.brief}", self.knowledge if impl else "", BR.text(self.mechanics), SCOUT.text(self.literature),
+                 getattr(P, "screen_text", ""), self.desk_text() if self.desk else "", M.tree_text(self.tree, mv.get("claim"))]
+        if impl:
+            parts += [TU.ideas_text(P.rows), f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table(hist, limit=30)}"]
+        task = self.task_text(mv)
+        parts.append(task + (f"\nThis is the council's idea number {len(hist) + 1} or later." if impl else ""))
+        system = self.system if impl else self.system_claim
+        return {"role": role, "task": task, "move": mv, "call": self.chat(self.members[role]["client"], role, mv["kind"], system, "\n\n".join(x for x in parts if x))}
+
+    def event(self, rec: dict) -> None:
+        with open(self.p_claims, "a") as f:
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "round": self.round, **rec}, default=float) + "\n")
+
+    def take_claim(self, a: dict) -> dict:
+        """A claim, an explanation or a new measurement: checked (one repair), measured, judged, recorded in the tree."""
+        mv, role, calls, t = a["move"], a["role"], [a["call"]], self.tree
+        base = {"member": role, "model": self.members[role]["id"], "move": mv["kind"]}
+        old = t.claims[mv["claim"]] if mv["kind"] == "remeasure" else None
+        if mv["kind"] == "explain":
+            f = mv["anomaly"]["formula"]; t.asked[f] = t.asked.get(f, 0) + 1; base["anomaly"] = f
+
+        def read(text):
+            ans = _obj(text or "")
+            if not ans:
+                return ans, "the answer is not a JSON object"
+            if old is not None and ans.get("abandon"):
+                return ans, None
+            if mv["kind"] == "explain" and ans.get("claim") is None and ans.get("pass"):
+                return ans, None
+            if old is not None:                                               # the claim stays; predictions are replaced or added by id
+                new = [p for p in (ans.get("predictions") or []) if isinstance(p, dict)]
+                ids = {p.get("id") for p in new}
+                merged = [p for p in old["predictions"].values() if p["id"] not in ids] + new
+                ans = {"claim": old["name"], "origin": old["origin"], "source": old.get("source"), "mechanism": old["mechanism"], "predictions": merged, "_new": sorted(ids)}
+                if not new:
+                    return ans, "no predictions given: give the predictions you measure again (same \"id\") with their new formulas"
+            elif mv["kind"] == "explain":
+                ans["origin"] = "data"; ans["source"] = mv["anomaly"]["formula"]
+            err = M.check_claim(ans, self.P.bars, self.ms, self.parse)
+            if err is None and old is None and t.find(ans["claim"]):
+                x = t.find(ans["claim"]); err = f"a claim named \"{x['name']}\" is already in the tree ({x['id']}, {x['status']}): propose a different claim"
+            if err is None and old is not None:
+                same = [p["id"] for p in ans["predictions"] if p["id"] in old["predictions"] and p["id"] in ans["_new"]
+                        and (p["expr"], p.get("grid") or {}, p["hold"], p["bar"], p["test"]) == tuple(old["predictions"][p["id"]].get(k) if k != "grid" else (old["predictions"][p["id"]].get("grid") or {}) for k in ("expr", "grid", "hold", "bar", "test"))]
+                if same:
+                    err = f"prediction {same[0]} is unchanged: a new measurement needs a different formula, timeframe or test"
+            return ans, err
+        ans, err = read(a["call"].get("text"))
+        if a["call"].get("error"):
+            err = f"model call failed: {a['call']['error']}"
+        errors = []
+        if err is not None and self.repairer is not None and (a["call"].get("text") or "").strip() and not a["call"].get("error"):
+            errors.append(err)
+            c2 = self.chat(self.repairer, "repairer", "repair", self.system_claim, f"{REPAIR_CLAIM}\n\nERROR: {err}\n\nTHE ANSWER:\n{a['call'].get('text', '')[:20000]}")
+            calls.append(c2)
+            ans, err = read(c2.get("text"))
+            if c2.get("error"):
+                err = f"repair call failed: {c2['error']}"
+        self.log_calls(calls)
+        cost = round(float(sum(c.get("cost") or 0.0 for c in calls)), 5)
+        if err is not None:
+            rec = {**base, "status": "invalid", "error": err, "errors": errors + [err], "cost": cost, "claim": old["id"] if old else None}
+            self.event(rec); t.save(); return rec
+        if old is not None and ans.get("abandon"):
+            old["status"] = "abandoned"; old["abandoned"] = str(ans["abandon"])[:400]
+            rec = {**base, "status": "abandoned", "claim": old["id"], "name": old["name"], "cost": cost}
+            self.event(rec); t.save(); return rec
+        if mv["kind"] == "explain" and ans.get("claim") is None:
+            rec = {**base, "status": "passed over", "why": str(ans.get("pass"))[:400], "cost": cost}
+            self.event(rec); t.save(); return rec
+        if old is None:
+            c = t.add(ans, {"campaign": self.P.campaign, "round": self.round, "member": role, "model": self.members[role]["id"]})
+            changed = []
+            for p in ans["predictions"]:
+                c["predictions"][p["id"]] = M.clean_prediction(p); changed.append(p["id"])
+        else:
+            c = old; changed = []
+            for p in ans["predictions"]:
+                if p["id"] in ans["_new"]:
+                    q = M.clean_prediction(p); q["attempts"] = int(c["predictions"].get(p["id"], {}).get("attempts", 0))
+                    c["predictions"][p["id"]] = q; changed.append(p["id"])
+        t0 = time.time()
+        try:
+            self.test_claim(c, changed)
+        except Exception as e:                                                # noqa: BLE001 - the claim stays in the tree, unmeasured
+            rec = {**base, "status": "error", "error": f"{type(e).__name__}: {str(e)[:300]}", "claim": c["id"], "name": c["name"], "cost": cost}
+            self.event(rec); t.save(); return rec
+        t.save()
+        rec = {**base, "status": c["status"], "claim": c["id"], "name": c["name"], "origin": c["origin"], "source": c.get("source"), "coherence": c["coherence"],
+               "predictions": {i: {k: v for k, v in (p.get("result") or {}).items()} for i, p in c["predictions"].items()}, "measured": changed,
+               "repaired": len(calls) > 1, "errors": errors, "cost": cost, "seconds": round(time.time() - t0, 1)}
+        self.event(rec)
+        self.P.log(f"  claim {c['id']} \"{c['name']}\" [{c['origin']}] by {role}: {c['status']}" + (f" ({c['coherence']['why']})" if c['coherence'].get('why') else "")
+                   + f"; main t {(next(p for p in c['predictions'].values() if p['kind'] == 'main').get('result') or {}).get('med_t')}")
+        return rec
+
+    def take_impl(self, a: dict) -> dict:
+        """An implementation of a coherent claim: the idea pipeline, with the claim's attempt-adjusted bar."""
+        P, mv = self.P, a["move"]; c = self.tree.claims[mv["claim"]]
+        p = self.vet(a)
+        if p.get("strategy") is not None:
+            p["idea"] = c["name"]
+        r = P.evaluate(p, {"member": a["role"], "model": self.members[a["role"]]["id"], "round": self.round, "task": a["task"][:600], "claim": c["id"], "move": mv["move"]})
+        tt = ((r.get("tune") or {}).get("tuned") or {}).get("tstat")
+        tt = tt if tt is not None else (r.get("dev") or {}).get("tstat")
+        k = 1 + sum(i.get("status") == "ok" for i in c["impls"])
+        need = M.z_needed(k, self.ms["base_p"])
+        if r.get("eligible") and tt is not None and tt < need:
+            r["eligible"] = False
+            r["stage"] = f"development only (passed the gate, but this is implementation {k} of the claim: the bar is now t >= {need:.2f}, it reached {tt:.2f})"
+        c["impls"].append({"campaign": P.campaign, "n": r["n"], "move": mv["move"], "status": r["status"], "t": tt, "stage": r.get("stage") or r.get("error"),
+                           "alarms": r.get("alarms") or [], "breadth": (r.get("tune") or {}).get("share")})
+        return r
+
+    # ---------------------------------------------------------------- a round
+    def one_round(self) -> dict:
+        P = self.P; P.frozen(); self.round += 1; t0 = time.time()
+        notes = self.arrivals() if self.desk else []
+        hist = [visible(r) for r in P.rows]
+        free = [r for r in self.members if r not in self.pending]
+        moves = M.schedule(self.tree, free, self.ms, self.round, self.anomalies, {"venue": bool(self.mechanics), "literature": bool(self.literature)})
+        futs = {}
+        for role in free:
+            f = self.pool.submit(self.ask_move, role, moves[role], hist)
+            if self.members[role]["blocking"]:
+                futs[role] = f
+            else:
+                self.pending[role] = f
+        answers = [f.result() for f in futs.values()]
+        for role, f in list(self.pending.items()):
+            if f.done():
+                answers.append(f.result()); del self.pending[role]
+        rows, claims = [], []
+        for a in answers:                                                     # one at a time: they share the panels
+            mv = a["move"]
+            if mv["kind"] == "implement":
+                c = self.tree.claims[mv["claim"]]
+                if c["status"] != "coherent":                                 # a slow member's answer to a claim since closed
+                    self.log_calls([dict(a["call"], purpose="discarded")]); continue
+                rows.append(self.take_impl(a))
+            else:
+                if mv["kind"] == "remeasure" and self.tree.claims[mv["claim"]]["status"] != "open":
+                    self.log_calls([dict(a["call"], purpose="discarded")]); continue
+                claims.append(self.take_claim(a))
+        sent = advance_round(rows, P, lambda r: P.save(r, t0))
+        for r in rows:                                                        # the tree learns each implementation's final stage and a shot
+            c = self.tree.claims[r["claim"]]
+            im = next(i for i in reversed(c["impls"]) if i["n"] == r["n"] and i["campaign"] == P.campaign)
+            im["stage"] = r.get("stage") or r.get("error")
+            if r.get("validation"):
+                c["status"] = "shot"; c["shot"] = {"campaign": P.campaign, "n": r["n"], "result": r["validation"]}
+        self.tree.save()
+        if self.desk and self.steward_due():
+            notes += self.steward_round()
+        st = {}
+        for c in self.tree.claims.values():
+            st[c["status"]] = st.get(c["status"], 0) + 1
+        rec = {"round": self.round, "moves": {k: {**v, **({"anomaly": v["anomaly"]["formula"]} if v.get("anomaly") else {})} for k, v in moves.items()},
+               "proposals": [r["n"] for r in rows], "by": {r["n"]: r["member"] for r in rows},
+               "claims": [{"claim": x.get("claim"), "status": x["status"], "move": x["move"]} for x in claims], "tree": st,
+               "validated": sent, "holdout": [r["n"] for r in rows if r.get("holdout")], "successes": [r["n"] for r in rows if r.get("success")],
+               "data": [x for x in notes if x.startswith("data:")], "next": self.plan, "pending": sorted(self.pending), "spent": round(P.spent, 4),
+               "seconds": round(time.time() - t0, 1)}
+        with open(self.p_rounds, "a") as f:
+            f.write(json.dumps(rec, default=str) + "\n")
+        P.log(f"round {self.round}: claims {[(x.get('claim'), x['status']) for x in claims]}, implementations {[r['n'] for r in rows]}, validated {sent}"
+              + (f", SUCCESS {rec['successes']}" if rec["successes"] else "") + f" | tree {st} | ${P.spent:.2f}")
+        return rec

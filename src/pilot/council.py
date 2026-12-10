@@ -345,7 +345,7 @@ class Council(DeskMixin):
                     stop = f"{max_rounds} rounds done"
                 else:
                     rec = self.one_round(); done += 1
-                    empty = empty + 1 if not any(P.rows[n - 1]["status"] == "ok" for n in rec["proposals"]) and not rec.get("requests") else 0
+                    empty = empty + 1 if not any(P.rows[n - 1]["status"] == "ok" for n in rec["proposals"]) and not rec.get("requests") and not rec.get("claims") else 0
                     if empty >= max_empty:
                         stop = f"{max_empty} rounds without a valid proposal"
         finally:                                                              # a pod is never left running, also on an error

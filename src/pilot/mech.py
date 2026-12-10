@@ -1,0 +1,442 @@
+"""The mechanism tree: the council's search, rooted in economic claims and kept across campaigns.
+
+A CLAIM is the root of a branch: who is forced or biased into trading, who takes the other side, why the price has not
+adjusted, and where the claim comes from (the venue's own rules, a paper, the model's market knowledge, or an anomaly in
+the data). A claim comes with PREDICTIONS, each a test the backtester runs on development at the level of the signal,
+before any strategy exists:
+
+  main       the effect itself
+  side       what else must be true if the story is right (a dose-response, where it is stronger, who it hits)
+  falsifier  a placebo: a case the story says shows NO effect
+
+  cross test   the score ranks the coins; a book long the top and short the bottom fifth, held h bars (loop.ic_profile)
+  timing test  the score's sign is a position in each coin (0 or missing: none), held h bars (timing_profile)
+
+Every prediction is measured over its whole small grid (parameters x holding periods) and judged by the MEDIAN variant,
+so no variant is selected; measuring a prediction again in another way raises the bar it must clear (z_needed). A claim
+whose main prediction holds, whose placebos show nothing and half of whose side predictions hold is COHERENT, and only
+a coherent claim may be implemented as a strategy (the idea pipeline: grid, walk-forward tuner, gate, one validation
+shot per claim). Each further implementation of a claim raises its bar too.
+
+The search is best-first over the tree, by a deterministic scheduler (no model picks the next step): each round every
+member gets one MOVE on one node - propose a new claim, explain an anomaly, measure a claim again, or implement a
+coherent claim with a typed change chosen from the last implementation's diagnosis. The tree (claims.json in the
+config's tree.path) outlives the campaign: the next one starts from every claim, test and implementation so far."""
+from __future__ import annotations
+import itertools, json, math, os, re, time
+from statistics import NormalDist
+import numpy as np, pandas as pd
+from . import tune as TU
+
+ORIGINS = ("venue", "literature", "knowledge", "data")
+KINDS = ("main", "side", "falsifier")
+DEFAULT = {"max_open": 14, "max_impl": 8, "max_measure": 3, "max_variants": 12, "base_p": 0.0228, "weak_t": 1.0, "none_t": 1.5,
+           "share": 0.6, "weak_share": 0.5, "near_t": 0.5, "side_share": 0.5, "data_extra_t": 0.5, "anomalies_top": 6, "anomaly_asks": 2,
+           "universe": {"min_adv_usd": 2e6, "adv_days": 7, "min_history_days": 60}, "min_trades": 50, "min_clusters": 20}
+
+CLAIM_ANSWER = """CLAIMS AND PREDICTIONS. Your task this round is a CLAIM, not a strategy. A claim is an economic mechanism stated so that it
+can be wrong: who is FORCED or biased into trading, who takes the other side, and why the price has not adjusted. Then the
+predictions that follow from it, each one a test the backtester runs on development at the level of the signal:
+- exactly one "main" prediction: the effect itself;
+- one to three "side" predictions: what else must be true if the story is right and need not be true otherwise (it is stronger
+  where the forcing is stronger, it hits the coins the story says, a dose-response, it shows on another timeframe);
+- one or two "falsifier" predictions: a placebo. A case that looks similar but where the story says there is NO effect
+  ("expect": "none"), such as the same price move without the forcing. A claim without a placebo that could fail is not accepted.
+A prediction is a formula in the strategy language (the reference above), with "$NAME" parameters and a small "grid" if a number
+could reasonably differ, and one to three holding periods "hold" in bars. Two kinds of test:
+- "test": "cross": the formula ranks the coins at each bar; the test is a book long the top fifth and short the bottom fifth by the
+  formula, held `hold` bars, after trading costs and funding. "expect": "high" (high values outperform), "low" or "none".
+  Restrict a test to a subset with where(condition, score, 0/0); at least 10 coins must have a value at a bar for it to count.
+- "test": "timing": the formula's SIGN is a position in each coin at each bar (> 0 long, < 0 short, 0 or missing: none), held
+  `hold` bars; the test is the mean net return per trade after costs and funding. "expect": "high" means the positions earn.
+  Use where(condition, 1, 0/0) for "buy when the condition holds". This is the test for events and market-wide states.
+A prediction may instead compare itself with another: "vs": "<id>" means its effect is LARGER than that prediction's (same kind
+of test): the way to state "stronger when open interest fell more".
+All variants of a prediction (grid x holds, at most {max_variants}) are measured and the MEDIAN is judged, so give honest ranges, not
+a tuned value. The main prediction must hold with a median t of at least {t1:.1f}; measuring it again another way raises that bar.
+A claim that is coherent (main holds, placebos show nothing, half the side predictions hold) may then be implemented as a
+strategy; one that is not stays open for another measurement or is refuted.
+"origin" is where the claim comes from: "venue" (it follows from a rule in VENUE MECHANICS: name it, "source": "M<n>"),
+"literature" ("source": "arXiv:<id>"), "knowledge" (your knowledge of markets) or "data" (prompted by an anomaly in the data:
+held to a higher bar, and its side predictions must use inputs other than the anomaly's own formula).
+
+Answer with one JSON object and nothing else:
+{{"claim": "<short stable name>", "origin": "venue|literature|knowledge|data", "source": "<M<n>, arXiv:<id>, or the anomaly's formula; else omit>",
+ "mechanism": {{"forced": "<who is forced or biased into trading, and when>", "counterparty": "<who takes the other side and earns>",
+               "persists": "<why the price has not adjusted>"}},
+ "predictions": [{{"id": "p1", "kind": "main|side|falsifier", "text": "<the prediction in plain words>", "test": "cross|timing",
+                  "bar": "<timeframe>", "expr": "<formula, may hold $NAME>", "grid": {{"<NAME>": [<values>]}}, "hold": [<bars>],
+                  "expect": "high|low|none", "vs": "<id, optional>"}}, ...]}}"""
+
+REMEASURE = """This round you MEASURE AGAIN an existing claim whose predictions did not all hold. Keep the claim and its mechanism; give new
+formulas only for the predictions you change (same "id"), and you may add a side prediction or a placebo. Change the measurement,
+not the story: another input for the same quantity, another timeframe, a cleaner condition. Each new measurement of a prediction
+raises the bar it must clear, so do not re-submit a formula with small changes. If you conclude the claim is wrong, answer
+{"claim": "<its name>", "abandon": "<why>"}. Otherwise answer in the claim format with the same "claim" name."""
+
+IMPLEMENT = """This round you IMPLEMENT a coherent claim as a strategy: an idea with a grid in the format above, with "idea" set to the claim's
+name exactly. Build it from the predictions that held (their formulas, holding periods and conditions are development results you
+can use); the move named in your task says what to change relative to the claim's last implementation. Add "move": "<the move>"."""
+
+MOVES = {
+    "first": "first implementation: trade the main prediction as it was measured (its formula, the holding periods where it held), in a simple book; no extra conditions yet",
+    "change_horizon": "change_horizon: the grid was not broadly profitable; move the holding-period and lookback ranges to where the claim's predictions held, and keep the formula",
+    "change_universe": "change_universe: trade the coins the mechanism is about (the side predictions say where the effect is stronger): liquidity floor, number of names, history",
+    "add_condition": "add_condition: the result was positive but below the bar; restrict the book with where() to the state in which a side prediction showed the effect is stronger (one condition)",
+    "neutralize": "neutralize: remove what the mechanism does not claim: demean the score, rank within liquidity, or subtract the market's move, so the return is the effect and not beta",
+    "diversify": "diversify: one coin or one month carried the profit; more names a side, a max_weight rule, a broader universe, a longer staggered hold",
+    "regime": "regime: the profit sat in one period; add the market-state condition the mechanism implies (when is the forcing active?) as a where() gate or a timing basket",
+    "swap_input": "swap_input: measure the forcing with another input that held in the predictions (a different proxy for the same quantity), keep the book",
+    "combine": "combine: blend this claim's score with the score of another coherent claim in the tree whose returns should differ (a sum of ranks), same book",
+}
+
+
+def spec_of(cfg: dict) -> dict:
+    t = cfg.get("tree") if isinstance(cfg.get("tree"), dict) else {}
+    return {**DEFAULT, **t, "universe": {**DEFAULT["universe"], **(t.get("universe") or {})}}
+
+
+def z_needed(attempts: int, base_p: float = DEFAULT["base_p"]) -> float:
+    """The t a result must reach when it is the best of `attempts` tries (Bonferroni on a one-sided p): 2.0, 2.28, 2.43, 2.54..."""
+    return float(NormalDist().inv_cdf(1.0 - base_p / max(1, int(attempts))))
+
+
+# ------------------------------------------------------------------------------------------------ the tests
+def forward(close: np.ndarray, funding, h: int) -> np.ndarray:
+    """The h-bar simple return of a long from each bar's close, net of the funding it pays over the hold."""
+    px = np.where(close > 0, close, np.nan); f = np.full_like(px, np.nan, dtype=float)
+    f[:-h] = px[h:] / px[:-h] - 1
+    if funding is not None:
+        cf = np.cumsum(np.nan_to_num(np.asarray(funding, float)), 0); f[:-h] -= cf[h:] - cf[:-h]
+    return f
+
+
+def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, h: int, cost: float, funding=None,
+                   bars_per_day: float = 24.0, min_trades: int = 50, min_clusters: int = 20) -> dict | None:
+    """The sign of x as a position in each coin, held h bars: mean net return per trade (bps) after a round trip's costs and
+    funding, with a t clustered by blocks of max(h, one day) bars (trades in a block share their market move). None when
+    there are too few trades."""
+    if h >= len(close) - 1:
+        return None
+    f = forward(close, funding, h)
+    pos = np.sign(np.where(uni & np.isfinite(x), x, 0.0))
+    ok = (pos != 0) & np.isfinite(f) & rows[:, None]
+    ti, ci = np.nonzero(ok)
+    if len(ti) < min_trades:
+        return {"n": int(len(ti)), "error": f"only {len(ti)} trades (needs {min_trades})"}
+    g0 = pos[ti, ci] * f[ti, ci]; v = g0 - 2.0 * cost
+    cl = ti // int(max(h, round(bars_per_day)))
+    m = float(v.mean()); g = pd.Series(v - m).groupby(cl).sum()
+    if g.size < min_clusters:
+        return {"n": int(len(v)), "error": f"the trades fall in only {g.size} separate periods (needs {min_clusters})"}
+    se = math.sqrt(float((g ** 2).sum())) / len(v)
+    return {"n": int(len(v)), "clusters": int(g.size), "net": round(m * 1e4, 1), "gross": round(float(g0.mean()) * 1e4, 1),
+            "t": round(m / se, 2) if se > 0 else 0.0, "coins": int(len(np.unique(ci)))}
+
+
+def check_prediction(p, bars, spec: dict, parse) -> str | None:
+    """A prediction's shape; parse(expr, bar) raises on a bad formula."""
+    if not isinstance(p, dict):
+        return "a prediction must be an object"
+    pid = p.get("id")
+    if not isinstance(pid, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,11}", pid):
+        return "each prediction needs a short \"id\" (letters and digits)"
+    if p.get("kind") not in KINDS:
+        return f"prediction {pid}: \"kind\" must be one of {', '.join(KINDS)}"
+    if p.get("test") not in ("cross", "timing"):
+        return f"prediction {pid}: \"test\" must be \"cross\" or \"timing\""
+    if p.get("bar") not in bars:
+        return f"prediction {pid}: \"bar\" must be one of {', '.join(bars)}"
+    if p.get("expect") not in ("high", "low", "none"):
+        return f"prediction {pid}: \"expect\" must be \"high\", \"low\" or \"none\""
+    if p["kind"] == "falsifier" and p["expect"] != "none":
+        return f"prediction {pid}: a falsifier is a placebo, \"expect\": \"none\" (state a comparison as a side prediction with \"vs\")"
+    if p["kind"] == "main" and (p["expect"] == "none" or p.get("vs")):
+        return f"prediction {pid}: the main prediction states an effect (\"high\" or \"low\"), without \"vs\""
+    if p.get("vs") and p["expect"] == "none":
+        return f"prediction {pid}: a comparison (\"vs\") needs \"expect\": \"high\" or \"low\""
+    if not isinstance(p.get("text"), str) or not p["text"].strip():
+        return f"prediction {pid}: say the prediction in words (\"text\")"
+    h = p.get("hold")
+    if not isinstance(h, list) or not 1 <= len(h) <= 3 or any(not isinstance(x, int) or isinstance(x, bool) or x < 1 for x in h) or len(set(h)) != len(h):
+        return f"prediction {pid}: \"hold\" is a list of 1 to 3 different holding periods in bars"
+    e, g = p.get("expr"), p.get("grid") or {}
+    if not isinstance(e, str) or not e.strip():
+        return f"prediction {pid}: no formula (\"expr\")"
+    if not isinstance(g, dict):
+        return f"prediction {pid}: \"grid\" must be an object"
+    for k, v in g.items():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(k)) or not isinstance(v, list) or not 2 <= len(v) <= 4 or any(isinstance(x, (dict, list, bool)) or x is None for x in v):
+            return f"prediction {pid}: grid parameter {k}: give 2 to 4 plain values"
+    used = TU.places(e)
+    if used - set(g):
+        return f"prediction {pid}: the formula uses parameters the grid does not define: {', '.join('$' + x for x in sorted(used - set(g)))}"
+    if set(g) - used:
+        return f"prediction {pid}: the grid defines parameters the formula does not use: {', '.join(sorted(set(g) - used))}"
+    n = math.prod(len(v) for v in g.values()) * len(h)
+    if n > int(spec["max_variants"]):
+        return f"prediction {pid}: {n} variants (grid x holds); at most {spec['max_variants']}"
+    for combo, ex in variants(p):
+        try:
+            parse(ex, p["bar"])
+        except Exception as err:                                              # noqa: BLE001
+            return f"prediction {pid}" + (f" ({TU.combo_text(combo)})" if combo else "") + f": {str(err)[:300]}"
+    return None
+
+
+def variants(p: dict) -> list[tuple[dict, str]]:
+    g = p.get("grid") or {}
+    if not g:
+        return [({}, p["expr"])]
+    keys = list(g)
+    return [(dict(zip(keys, vals)), TU._sub(p["expr"], dict(zip(keys, vals)))) for vals in itertools.product(*[g[k] for k in keys])]
+
+
+def check_claim(ans, bars, spec: dict, parse) -> str | None:
+    if not isinstance(ans, dict):
+        return "the answer must be a JSON object"
+    if not isinstance(ans.get("claim"), str) or not TU.idea_key(ans["claim"]):
+        return "no \"claim\" name"
+    if ans.get("origin") not in ORIGINS:
+        return f"\"origin\" must be one of {', '.join(ORIGINS)}"
+    m = ans.get("mechanism")
+    if not isinstance(m, dict) or any(not isinstance(m.get(k), str) or len(m[k].strip()) < 15 for k in ("forced", "counterparty", "persists")):
+        return "\"mechanism\" needs three sentences: \"forced\" (who is forced or biased into trading), \"counterparty\" (who earns on the other side), \"persists\" (why the price has not adjusted)"
+    ps = ans.get("predictions")
+    if not isinstance(ps, list) or not 3 <= len(ps) <= 6:
+        return "give 3 to 6 predictions: one main, at least one side, at least one falsifier"
+    for p in ps:
+        err = check_prediction(p, bars, spec, parse)
+        if err:
+            return err
+    ids = [p["id"] for p in ps]; kinds = [p["kind"] for p in ps]
+    if len(set(ids)) != len(ids):
+        return "prediction ids must differ"
+    if kinds.count("main") != 1 or "side" not in kinds or "falsifier" not in kinds:
+        return "a claim has exactly one main prediction, at least one side prediction and at least one falsifier"
+    by = {p["id"]: p for p in ps}
+    for p in ps:
+        if p.get("vs") and (p["vs"] not in by or p["vs"] == p["id"] or by[p["vs"]]["test"] != p["test"] or by[p["vs"]].get("vs")):
+            return f"prediction {p['id']}: \"vs\" must name another prediction of this claim with the same kind of test (and not itself a comparison)"
+    return None
+
+
+def judge(p: dict, res: list[dict], need: float, spec: dict, other: dict | None = None) -> dict:
+    """A prediction's state from its variants' results [{t, net, ...} or {error}]: the median variant decides."""
+    done = [r for r in res if r.get("t") is not None]
+    out = {"variants": len(res), "tested": len(done), "unit": "%/yr" if p["test"] == "cross" else "bps/trade"}
+    if len(done) < max(1, math.ceil(len(res) / 2)):
+        why = next((r["error"] for r in res if r.get("error")), "too few observations")
+        return {**out, "state": "untestable", "why": f"{len(res) - len(done)} of {len(res)} variants could not be measured: {why}"}
+    sgn = -1.0 if p["expect"] == "low" else 1.0
+    ts = np.array([r["t"] for r in done], float); nets = np.array([r["net"] for r in done], float)
+    out.update(med_t=round(float(np.median(ts)), 2), med_net=round(float(np.median(nets)), 1), n=int(np.median([r.get("n") or 0 for r in done])))
+    if p["expect"] == "none":
+        out["state"] = "holds" if abs(out["med_t"]) < float(spec["none_t"]) else "fails"
+        out["need"] = f"|median t| < {spec['none_t']}"
+        return out
+    st = sgn * ts
+    # a cross test's net is the long-top book's; the low side earns the mirror image before costs, and pays the same costs
+    sn = np.array([(r["net"] if sgn > 0 else -r.get("gross", r["net"]) - r.get("cost", 0.0)) if p["test"] == "cross" else
+                   (r["net"] if sgn > 0 else -r.get("gross", r["net"]) - (r.get("gross", r["net"]) - r["net"])) for r in done], float)
+    out.update(med_t=round(float(np.median(st)), 2), med_net=round(float(np.median(sn)), 1), share=round(float((sn > 0).mean()), 2))
+    if p.get("vs"):
+        o = (other or {}).get("med_net")
+        out["need"] = f"a larger effect than {p['vs']}" + (f" ({o:+.1f} {out['unit']})" if o is not None else "")
+        out["state"] = "untestable" if o is None else ("holds" if out["med_net"] > o and out["med_net"] > 0 and out["med_t"] >= float(spec["weak_t"]) else "fails")
+        return out
+    out["need"] = f"median t >= {need:.2f}, {spec['share']:.0%} of variants positive after costs"
+    if out["med_t"] >= need and out["share"] >= float(spec["share"]):
+        out["state"] = "holds"
+    elif out["med_t"] >= float(spec["weak_t"]) and out["share"] >= float(spec["weak_share"]):
+        out["state"] = "weak"
+    else:
+        out["state"] = "fails"
+    return out
+
+
+def coherence(claim: dict, spec: dict) -> dict:
+    """Whether the claim hangs together: main holds, no placebo shows an effect, enough side predictions hold."""
+    ps = claim["predictions"].values()
+    st = lambda p: (p.get("result") or {}).get("state", "untested")
+    main = next(p for p in ps if p["kind"] == "main")
+    sides = [p for p in ps if p["kind"] == "side"]; fals = [p for p in ps if p["kind"] == "falsifier"]
+    s_ok = sum(st(p) in ("holds", "weak") for p in sides); f_bad = sum(st(p) == "fails" for p in fals)
+    f_un = sum(st(p) in ("untestable", "untested") for p in fals)
+    need_s = max(1, math.ceil(len(sides) * float(spec["side_share"])))
+    ok = st(main) == "holds" and f_bad == 0 and f_un < len(fals) and s_ok >= need_s
+    mt = (main.get("result") or {}).get("med_t") or 0.0
+    why = []
+    if st(main) != "holds":
+        why.append(f"the main prediction {st(main)}")
+    if f_bad:
+        why.append(f"{f_bad} placebo{'s' if f_bad > 1 else ''} showed an effect")
+    if f_un == len(fals):
+        why.append("no placebo could be measured")
+    if s_ok < need_s:
+        why.append(f"{s_ok} of {len(sides)} side predictions hold (needs {need_s})")
+    return {"ok": bool(ok), "score": round(float(mt) + 0.5 * s_ok - 1.0 * f_bad, 2), "main": st(main), "sides": [s_ok, len(sides)], "falsifiers_failed": f_bad,
+            "why": "; ".join(why)}
+
+
+# ------------------------------------------------------------------------------------------------ the tree
+class Tree:
+    def __init__(self, path: str):
+        self.dir = os.path.expanduser(path); os.makedirs(self.dir, exist_ok=True)
+        self.p = os.path.join(self.dir, "claims.json")
+        d = json.load(open(self.p)) if os.path.exists(self.p) else {}
+        self.claims: dict = d.get("claims", {}); self.asked: dict = d.get("anomalies_asked", {})
+
+    def save(self):
+        with open(self.p + ".tmp", "w") as f:
+            json.dump({"claims": self.claims, "anomalies_asked": self.asked, "saved": time.strftime("%Y-%m-%d %H:%M")}, f, indent=1, default=float)
+        os.replace(self.p + ".tmp", self.p)
+
+    def find(self, name) -> dict | None:
+        k = TU.idea_key(name)
+        return next((c for c in self.claims.values() if c["key"] == k), None)
+
+    def add(self, ans: dict, where: dict) -> dict:
+        cid = f"C{len(self.claims) + 1}"
+        c = {"id": cid, "name": ans["claim"].strip()[:80], "key": TU.idea_key(ans["claim"]), "origin": ans["origin"], "source": str(ans.get("source") or "")[:120] or None,
+             "mechanism": {k: str(ans["mechanism"][k]).strip()[:500] for k in ("forced", "counterparty", "persists")},
+             "predictions": {}, "status": "open", "impls": [], "created": where, "measured": 0}
+        self.claims[cid] = c
+        return c
+
+    def explained(self, formula: str) -> bool:
+        return any(formula in (p.get("expr") or "") or formula == c.get("source") for c in self.claims.values() for p in c["predictions"].values())
+
+
+def clean_prediction(p: dict) -> dict:
+    return {"id": p["id"], "kind": p["kind"], "text": p["text"].strip()[:400], "test": p["test"], "bar": p["bar"], "expr": p["expr"], "grid": p.get("grid") or {},
+            "hold": list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {})}
+
+
+def last_impl(c: dict) -> dict | None:
+    return c["impls"][-1] if c["impls"] else None
+
+
+def next_move(c: dict) -> str:
+    """The typed change for a coherent claim's next implementation, from its last one's diagnosis."""
+    im = last_impl(c); tried = [i.get("move") for i in c["impls"]]
+    if im is None:
+        return "first"
+    stage = str(im.get("stage") or ""); t = im.get("t")
+    pick = lambda *names: next((n for n in names if n not in tried[-3:]), names[0])
+    if im.get("status") != "ok":
+        return "first" if all(i.get("status") != "ok" for i in c["impls"]) else pick("swap_input", "change_horizon")
+    if "made" in " ".join(im.get("alarms") or []) and (t or 0) >= 1:
+        return pick("diversify", "change_universe")
+    if "not broadly profitable" in stage:
+        return pick("change_horizon", "swap_input", "change_universe")
+    if "walk-forward rule" in stage or "across periods" in stage or "concentrated in one year" in stage:
+        return pick("regime", "neutralize")
+    if t is not None and t >= 1.0:
+        return pick("add_condition", "neutralize", "combine")
+    return pick("swap_input", "change_universe", "change_horizon", "neutralize")
+
+
+def prediction_line(p: dict) -> str:
+    r = p.get("result") or {}
+    head = f"  - {p['id']} [{p['kind']}, {p['test']} on {p['bar']}, expect {p['expect']}" + (f", larger than {p['vs']}" if p.get("vs") else "") + f"] {p['text'][:220]}"
+    f = f"\n      formula: {p['expr']}" + (f" grid {json.dumps(p['grid'])}" if p.get("grid") else "") + f" hold {p['hold']}"
+    if not r:
+        return head + f + "\n      result: not measured"
+    res = f"\n      result: {r.get('state', '?').upper()}"
+    if r.get("med_t") is not None:
+        res += (f" - median t {r['med_t']:+.2f}" + (f", median net {r['med_net']:+.1f} {r.get('unit', '')}" if r.get("med_net") is not None else "")
+                + (f", {r['share']:.0%} of {r.get('tested')} variants positive" if r.get("share") is not None else (f" over {r['tested']} variants" if r.get("tested") else "")))
+    if r.get("need"):
+        res += f" (needed: {r['need']})"
+    if r.get("why"):
+        res += f" ({r['why'][:160]})"
+    if p.get("attempts", 1) > 1:
+        res += f"; measurement {p['attempts']}"
+    return head + f + res
+
+
+def claim_text(c: dict, full: bool = True) -> str:
+    co = c.get("coherence") or {}
+    st = {"open": "OPEN", "coherent": "COHERENT", "refuted": "REFUTED", "shot": "CLOSED (had its validation shot)", "abandoned": "ABANDONED"}.get(c["status"], c["status"])
+    L = [f"{c['id']} \"{c['name']}\" [{st}; origin {c['origin']}" + (f" {c['source']}" if c.get("source") else "") + (f"; coherence {co.get('score')}" if co else "")
+         + (f"; {co['why']}" if co.get("why") and c["status"] == "open" else "") + "]"]
+    m = c["mechanism"]
+    if full:
+        L.append(f"  forced: {m['forced'][:300]}\n  other side: {m['counterparty'][:300]}\n  persists: {m['persists'][:300]}")
+        L += [prediction_line(p) for p in c["predictions"].values()]
+    else:
+        L.append(f"  {m['forced'][:200]}")
+        L.append("  predictions: " + ", ".join(f"{p['id']} {p['kind']} {(p.get('result') or {}).get('state', 'untested')}" + (f" (t {(p.get('result') or {}).get('med_t'):+.1f})" if (p.get("result") or {}).get("med_t") is not None else "") for p in c["predictions"].values()))
+    for i in c["impls"][-(6 if full else 2):]:
+        L.append(f"  implementation {i.get('campaign')} #{i.get('n')} [{i.get('move')}]: " + (f"tuned t {i['t']:+.2f}, " if i.get("t") is not None else "") + str(i.get("stage") or i.get("status"))[:200])
+    if c.get("abandoned"):
+        L.append(f"  abandoned: {c['abandoned'][:200]}")
+    return "\n".join(L)
+
+
+def tree_text(tree: Tree, focus: str | None = None, chars: int = 14000) -> str:
+    """The tree for a prompt: the claim in focus in full, the rest by status, within a size limit."""
+    order = {"coherent": 0, "open": 1, "shot": 2, "refuted": 3, "abandoned": 4}
+    cs = sorted(tree.claims.values(), key=lambda c: (c["id"] != focus, order.get(c["status"], 9), -((c.get("coherence") or {}).get("score") or 0)))
+    head = ("THE TREE (every claim so far, across campaigns; development results only). A claim is CLOSED once an implementation had its "
+            "validation shot; REFUTED claims are listed so they are not proposed again.")
+    if not cs:
+        return head + "\n(no claims yet)"
+    L, used = [head], len(head)
+    for c in cs:
+        t = claim_text(c, full=(c["id"] == focus or (c["status"] in ("coherent", "open") and used < chars * 0.6)))
+        if used + len(t) > chars:
+            t = f"{c['id']} \"{c['name']}\" [{c['status']}]"
+        L.append(t); used += len(t)
+    return "\n".join(L)
+
+
+def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies: list[dict], have: dict) -> dict:
+    """The round's moves, best first: {role: {"kind", "claim"?, "move"?, "origin"?, "anomaly"?}}. have: which sources of
+    claims exist {"venue": bool, "literature": bool}."""
+    cs = list(tree.claims.values())
+    impl = sorted([c for c in cs if c["status"] == "coherent" and len(c["impls"]) < int(spec["max_impl"])],
+                  key=lambda c: -((c["coherence"]["score"]) + max([i.get("t") or 0 for i in c["impls"]] + [0]) - 0.5 * len(c["impls"])))
+    def near(c):
+        mt = (next(p for p in c["predictions"].values() if p["kind"] == "main").get("result") or {}).get("med_t")
+        return mt if mt is not None else -9.0
+    rem = sorted([c for c in cs if c["status"] == "open" and c.get("measured", 0) < int(spec["max_measure"]) and near(c) >= float(spec["near_t"])], key=lambda c: -(near(c) - c.get("measured", 0)))
+    n_open = sum(c["status"] in ("open", "coherent") for c in cs)
+    anom = [a for a in anomalies if not tree.explained(a["formula"]) and tree.asked.get(a["formula"], 0) < int(spec["anomaly_asks"])]
+    origins = [o for o in ("venue", "knowledge", "literature") if have.get(o, True)]
+    out, taken = {}, set()
+
+    def take(queue):
+        for c in queue:
+            if c["id"] not in taken:
+                taken.add(c["id"]); return c
+        return None
+
+    def new_claim(i):
+        if n_open >= int(spec["max_open"]) and (impl or rem):
+            return None
+        return {"kind": "claim", "origin": origins[(round_no + i) % len(origins)]}
+    for i, role in enumerate(roles):
+        mv = None
+        explores = role == "explorer" and len(roles) > 1                       # one member always widens the tree
+        if role == "contrarian" and anom and round_no % 2 == 0:
+            mv = {"kind": "explain", "anomaly": anom[0]}; anom = anom[1:]
+        elif not explores:
+            c = take(impl) if role != "contrarian" or round_no % 2 else None    # the best coherent claim first
+            if c:
+                mv = {"kind": "implement", "claim": c["id"], "move": next_move(c)}
+            else:
+                c = take(rem)
+                mv = {"kind": "remeasure", "claim": c["id"]} if c else None
+        if mv is None:
+            mv = new_claim(i)
+        if mv is None:                                                        # the frontier is full: work on it
+            c = take(impl)
+            if c:
+                mv = {"kind": "implement", "claim": c["id"], "move": next_move(c)}
+            else:
+                c = take(rem)
+                mv = {"kind": "remeasure", "claim": c["id"]} if c else {"kind": "claim", "origin": origins[(round_no + i) % len(origins)]}
+        out[role] = mv
+    return out
