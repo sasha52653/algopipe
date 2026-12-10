@@ -10,7 +10,7 @@ tmp = tempfile.mkdtemp()
 # day 1: A goes long 10 BTC at 100, B short 10 at 100; A (big profit earlier) ... day 1 B realises +1000 on ETH (becomes smart)
 d1 = [json.dumps({"events": [["0xA", fill("BTC", "B", 10, 100, 0, day0 + 10)], ["0xB", fill("BTC", "A", 10, 100, 0, day0 + 10, crossed=False)]]}).encode(),
       json.dumps({"events": [["0xB", fill("ETH", "B", 1, 10, -1, day0 + 2 * H, pnl=1000)], ["0xC", fill("ETH", "A", 1, 10, 1, day0 + 2 * H, crossed=False)]]}).encode(),
-      json.dumps({"events": [["0xA", fill("BTC", "B", 10, 120, 10, day0 + 3 * H)], ["0xD", fill("BTC", "A", 10, 120, 0, day0 + 3 * H, crossed=False)]]}).encode()]
+      json.dumps({"events": [["0xZ", fill("#123", "B", 5, 0.5, 0, day0 + 3 * H)], ["0xA", fill("BTC", "B", 10, 120, 10, day0 + 3 * H)], ["0xD", fill("BTC", "A", 10, 120, 0, day0 + 3 * H, crossed=False)]]}).encode()]
 day1 = day0 + 24 * H
 d2 = [json.dumps({"events": [["0xB", fill("BTC", "B", 5, 90, -10, day1 + 10)], ["0xE", fill("BTC", "A", 5, 90, 0, day1 + 10, crossed=False)]]}).encode()]
 D.finish(D.reduce_lines(d1)).to_parquet(os.path.join(tmp, "20250601.parquet")); D.finish(D.reduce_lines(d2)).to_parquet(os.path.join(tmp, "20250602.parquet"))

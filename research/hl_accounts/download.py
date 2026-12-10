@@ -42,7 +42,7 @@ def reduce_lines(lines) -> pd.DataFrame:
         evs = o["events"] if isinstance(o, dict) else [o]
         for user, f in evs:
             c = f.get("coin", "")
-            if c.startswith("@") or "/" in c or ":" in c:                     # spot pairs and builder-deployed markets
+            if c.startswith("@") or c.startswith("#") or "/" in c or ":" in c:                     # spot pairs, outcome markets and builder-deployed markets
                 continue
             t = int(f["time"]); h = -(-t // HOUR_MS) * HOUR_MS              # the hour the fill ends in (ms)
             sz = float(f["sz"]); px = float(f["px"]); sgn = 1.0 if f.get("side") == "B" else -1.0

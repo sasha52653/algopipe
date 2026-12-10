@@ -218,6 +218,7 @@ def run(days_dir: str, store_root: str | None, frm="00000000", to="99999999", dr
     for fi, f in enumerate(files):
         t0 = time.time(); day = os.path.basename(f)[:8]; day_ns = int(pd.Timestamp(day, tz="UTC").value)
         d = pd.read_parquet(f, columns=["user", "coin", "hour", "pos0", "pos1", "t1", "notional", "taker", "pnl", "px"])
+        d = d[~d["coin"].astype(str).str.startswith("#")]                     # outcome markets (HIP-4): daily binaries, not perps
         if carry is not None:                                                 # rows of this day's first hour that sat in yesterday's file
             d = pd.concat([carry, d], ignore_index=True)
         d["hour_ns"] = d["hour"].astype(np.int64) * 10**6
