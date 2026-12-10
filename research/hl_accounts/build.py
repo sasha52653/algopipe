@@ -18,6 +18,7 @@ ext:hl_acct   (snapshot, hourly) the state after the hour
   basis_short   (average entry of open shorts - price) / price: > 0 shorts in profit
   heads         log((long holders + 1) / (short holders + 1)): the crowd by headcount
   size_tilt     log(average long size / average short size): big accounts vs the crowd
+  oi_seen       the long open interest (in coins) of the accounts seen so far: against the reported open interest, the coverage
 ext:hl_aflow  (interval, additive) each hour's change
   flow_<group>  change in the group's net position / the coin's open interest at the hour's start
 ext:hl_conc   (snapshot, daily) concentration at 00:00 UTC
@@ -34,7 +35,7 @@ import numpy as np, pandas as pd
 H_NS = 3600 * 10**9
 GROUPS = ("smart", "dumb", "whale", "small", "maker", "new")
 HALF_LIFE = 60.0; N_SMART = 200; N_WHALE = 100; SMALL_USD = 1e4; N_ACTIVE = 300; MAKER_TAKER = 0.25; NEW_DAYS = 7
-TABLES = {"hl_acct": ("snapshot", [f"net_{g}" for g in GROUPS] + ["basis_long", "basis_short", "heads", "size_tilt"],
+TABLES = {"hl_acct": ("snapshot", [f"net_{g}" for g in GROUPS] + ["basis_long", "basis_short", "heads", "size_tilt", "oi_seen"],
                       "Hyperliquid positioning reconstructed account by account from every fill: each group's net position as a share of open interest, the average entry of open longs and shorts against the price, and the crowd by headcount", 2.0),
           "hl_aflow": ("interval", [f"flow_{g}" for g in GROUPS], "Hyperliquid hourly change in each account group's net position, as a share of the coin's open interest", None),
           "hl_conc": ("snapshot", ["top10_long", "top10_short", "holders"], "Hyperliquid concentration at 00:00 UTC: share of long and short open interest held by the ten largest holders, and the number of holders", 26.0)}
@@ -171,6 +172,7 @@ def snapshot(st: State, coins: list[str]) -> dict:
         out["basis_long"] = (px - eL) / px; out["basis_short"] = (eS - px) / px
         out["heads"] = np.where(ok, np.log((st.nL[:nc] + 1) / (st.nS[:nc] + 1)), np.nan)
         out["size_tilt"] = np.where((st.nL[:nc] > 0) & (st.nS[:nc] > 0) & (L > 0) & (S > 0), np.log((L / st.nL[:nc]) / (S / st.nS[:nc])), np.nan)
+    out["oi_seen"] = np.where(L > 0, L, np.nan)
     return out
 
 

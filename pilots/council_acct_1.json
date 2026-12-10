@@ -1,0 +1,638 @@
+{
+  "schema": "pilot/2",
+  "name": "council-acct-1",
+  "campaign": "council-acct-1",
+  "store": "~/algopipe-research/btstore",
+  "runs": "~/algopipe-runs",
+  "out": "~/algopipe-runs/pilots/council-acct-1",
+  "bt_fingerprint": "0a5845ce8a1de73d",
+  "model": {
+    "id": "anthropic/claude-sonnet-5.5",
+    "key_file": "~/.config/algopipe/openrouter.key",
+    "max_tokens": 32000,
+    "reasoning": {
+      "enabled": true,
+      "effort": "medium"
+    },
+    "timeout": 900
+  },
+  "budget": {
+    "proposals": 60,
+    "usd": 40
+  },
+  "execution": "../specs/exec/hl_measured.json",
+  "data": {
+    "hl_dev": {
+      "schema": "data/1",
+      "snapshot": "research-20261211-hlacct",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx",
+        "ext:hl_minute",
+        "ext:hl_oiflow",
+        "ext:hl_prem",
+        "ext:hl_book",
+        "ext:hl_acct",
+        "ext:hl_aflow",
+        "ext:hl_conc"
+      ],
+      "from": "2025-02-01 00:00",
+      "to": "2026-03-21 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding",
+            "positioning"
+          ],
+          "join": "asset",
+          "as": "bn",
+          "trade": true
+        }
+      ],
+      "sources": [
+        "hyperliquid_api",
+        "hyperliquid_s3"
+      ]
+    },
+    "bn_dev": {
+      "schema": "data/1",
+      "snapshot": "research-20261207-0508-ext-bnannounce",
+      "venue": "binance",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "positioning"
+      ],
+      "from": "2020-12-01 00:00",
+      "to": "2026-03-21 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    },
+    "hl_v": {
+      "schema": "data/1",
+      "snapshot": "research-20261211-hlacct",
+      "venue": "hyperliquid",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx",
+        "ext:hl_minute",
+        "ext:hl_oiflow",
+        "ext:hl_prem",
+        "ext:hl_book",
+        "ext:hl_acct",
+        "ext:hl_aflow",
+        "ext:hl_conc"
+      ],
+      "from": "2025-09-01 00:00",
+      "to": "2026-09-21 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding",
+            "positioning"
+          ],
+          "join": "asset",
+          "as": "bn",
+          "trade": true
+        }
+      ]
+    },
+    "bn_v": {
+      "schema": "data/1",
+      "snapshot": "research-20261207-0508-ext-bnannounce",
+      "venue": "binance",
+      "bar": "4h",
+      "tables": [
+        "bars",
+        "funding",
+        "positioning"
+      ],
+      "from": "2025-06-15 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    },
+    "bn1d_dev": {
+      "schema": "data/1",
+      "snapshot": "research-20261207-0508-ext-bnannounce",
+      "venue": "binance",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding",
+        "positioning"
+      ],
+      "from": "2020-06-01 00:00",
+      "to": "2026-03-21 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    },
+    "hl1d_dev": {
+      "schema": "data/1",
+      "snapshot": "research-20261211-hlacct",
+      "venue": "hyperliquid",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding",
+        "ext:hl_acct",
+        "ext:hl_aflow",
+        "ext:hl_conc"
+      ],
+      "from": "2025-02-01 00:00",
+      "to": "2026-03-21 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "positioning"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ]
+    },
+    "bn1d_v": {
+      "schema": "data/1",
+      "snapshot": "research-20261207-0508-ext-bnannounce",
+      "venue": "binance",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding",
+        "positioning"
+      ],
+      "from": "2025-06-01 00:00",
+      "to": "2026-12-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    },
+    "hl1d_v": {
+      "schema": "data/1",
+      "snapshot": "research-20261211-hlacct",
+      "venue": "hyperliquid",
+      "bar": "1d",
+      "tables": [
+        "bars",
+        "funding",
+        "ext:hl_acct",
+        "ext:hl_aflow",
+        "ext:hl_conc"
+      ],
+      "from": "2025-09-01 00:00",
+      "to": "2026-09-21 00:00",
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "positioning"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ]
+    },
+    "hl1h_dev": {
+      "schema": "data/1",
+      "snapshot": "research-20261211-hlacct",
+      "venue": "hyperliquid",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx",
+        "hl_flow",
+        "ext:hl_minute",
+        "ext:hl_oiflow",
+        "ext:hl_prem",
+        "ext:hl_book",
+        "ext:hl_acct",
+        "ext:hl_aflow",
+        "ext:hl_conc"
+      ],
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding",
+            "positioning"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ],
+      "sources": [
+        "hyperliquid_api",
+        "hyperliquid_s3"
+      ],
+      "precision": "float32",
+      "from": "2025-02-01 00:00",
+      "to": "2026-03-21 00:00"
+    },
+    "hl1h_v": {
+      "schema": "data/1",
+      "snapshot": "research-20261211-hlacct",
+      "venue": "hyperliquid",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding",
+        "asset_ctx",
+        "hl_flow",
+        "ext:hl_minute",
+        "ext:hl_oiflow",
+        "ext:hl_prem",
+        "ext:hl_book",
+        "ext:hl_acct",
+        "ext:hl_aflow",
+        "ext:hl_conc"
+      ],
+      "factor": "hl:perp:BTC",
+      "flow_from": "bn",
+      "funding_time_round": "none",
+      "extra": [
+        {
+          "venue": "binance",
+          "kind": "perp",
+          "tables": [
+            "bars",
+            "funding",
+            "positioning"
+          ],
+          "join": "asset",
+          "as": "bn"
+        }
+      ],
+      "sources": [
+        "hyperliquid_api",
+        "hyperliquid_s3"
+      ],
+      "precision": "float32",
+      "from": "2025-09-01 00:00",
+      "to": "2026-09-21 00:00"
+    },
+    "bn1h_dev": {
+      "schema": "data/1",
+      "snapshot": "research-20261209-hl1h",
+      "venue": "binance",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding",
+        "positioning"
+      ],
+      "from": "2023-10-01 00:00",
+      "to": "2026-03-21 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    }
+  },
+  "gate": "net > 0 and tstat >= 2",
+  "robustness": [
+    {
+      "delay_bars": 1
+    },
+    {
+      "cost_multiplier": 2
+    }
+  ],
+  "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+  "same_idea_corr": 0.7,
+  "timeframes": {
+    "1h": {
+      "dev": {
+        "data": "hl1h_dev",
+        "from": "2025-08-01 00:00",
+        "to": "2026-03-21 00:00",
+        "also": [
+          {
+            "name": "binance 1h, same period",
+            "data": "bn1h_dev",
+            "from": "2025-08-01 00:00",
+            "to": "2026-03-21 00:00",
+            "gate": "net > 0"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 1)",
+        "windows": [
+          {
+            "name": "hyperliquid_2026_mar_sep_1h",
+            "data": "hl1h_v",
+            "from": "2026-03-21 00:00",
+            "to": "2026-09-21 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "gate": "net > 0 and tstat >= 2",
+      "folds": {
+        "period": "half",
+        "min_share": 0.5,
+        "min_days": 60,
+        "min_folds": 2,
+        "max_year_share": 0.5
+      },
+      "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+      "tradable_check": false
+    },
+    "4h": {
+      "dev": {
+        "data": "hl_dev",
+        "from": "2025-08-01 00:00",
+        "to": "2026-03-21 00:00",
+        "also": [
+          {
+            "name": "binance 4h, same period",
+            "data": "bn_dev",
+            "from": "2025-08-01 00:00",
+            "to": "2026-03-21 00:00",
+            "gate": "net > 0"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 1)",
+        "windows": [
+          {
+            "name": "hyperliquid_2026_mar_sep_4h",
+            "data": "hl_v",
+            "from": "2026-03-21 00:00",
+            "to": "2026-09-21 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "gate": "net > 0 and tstat >= 2",
+      "folds": {
+        "period": "half",
+        "min_share": 0.5,
+        "min_days": 60,
+        "min_folds": 2,
+        "max_year_share": 0.5
+      },
+      "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+      "tradable_check": false
+    },
+    "1d": {
+      "dev": {
+        "data": "hl1d_dev",
+        "from": "2025-08-01 00:00",
+        "to": "2026-03-21 00:00",
+        "also": [
+          {
+            "name": "binance daily, same period",
+            "data": "bn1d_dev",
+            "from": "2025-08-01 00:00",
+            "to": "2026-03-21 00:00",
+            "gate": "net > 0"
+          }
+        ]
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 1)",
+        "windows": [
+          {
+            "name": "hyperliquid_2026_mar_sep_1d",
+            "data": "hl1d_v",
+            "from": "2026-03-21 00:00",
+            "to": "2026-09-21 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "tradable_check": false,
+      "gate": "net > 0 and tstat >= 2",
+      "folds": {
+        "period": "half",
+        "min_share": 0.5,
+        "min_days": 60,
+        "min_folds": 2,
+        "max_year_share": 0.5
+      },
+      "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)"
+    }
+  },
+  "kb": {
+    "path": "~/algopipe-kb/kb.sqlite",
+    "sources": [
+      {
+        "name": "research",
+        "runs": "~/algopipe-runs"
+      },
+      {
+        "name": "baselines",
+        "runs": "~/algopipe-baselines"
+      }
+    ],
+    "pilots": [
+      "~/algopipe-runs/pilots",
+      "~/algopipe-baselines"
+    ],
+    "read_sources": [
+      "research"
+    ],
+    "digest_chars": 12000,
+    "analyst": true
+  },
+  "council": {
+    "orchestrator": {
+      "id": "anthropic/claude-opus-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "members": [
+      {
+        "role": "explorer",
+        "id": "openai/gpt-6.2-sol",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "refiner",
+        "id": "anthropic/claude-sonnet-5.5",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "contrarian",
+        "id": "qwen/qwen4-max",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900,
+        "blocking": false
+      }
+    ],
+    "repairer": {
+      "id": "anthropic/claude-haiku-5.5",
+      "max_tokens": 16000,
+      "timeout": 300
+    },
+    "lead_rows": 24,
+    "lead_digest_chars": 5000,
+    "steward": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "data_engineer": {
+      "id": "anthropic/claude-opus-5.5",
+      "max_tokens": 32000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "data_desk": {
+      "dir": "~/algopipe-research/data",
+      "usd_max": 200,
+      "steward_every": 3
+    },
+    "scout": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "briefer": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    }
+  },
+  "brief": "Find strategies that earn money trading HYPERLIQUID perpetual futures, each one built on an explicit economic CLAIM: who is forced or biased into trading, who takes the other side, and why the price has not adjusted yet. WHY HYPERLIQUID-NATIVE. Earlier campaigns developed ideas on Binance's long history and checked them on Hyperliquid; what worked on Binance (taker flow, illiquidity, the crowd's long/short ratio) mostly did not carry over, and they could not use what is unique to Hyperliquid. This campaign develops on Hyperliquid itself. The price of that is a short history: enough liquid coins only since 2024, so development is January 2024 to 20 March 2026. THE DATA (Hyperliquid on three timeframes: 1h bars, built from Hyperliquid's minute-by-minute state archive, 4h bars, and daily bars): prices and volumes (on 1h the volume is the day's average pace: there is no per-hour traded volume and no Hyperliquid taker flow); hourly funding; from Hyperliquid's own hourly state: open interest (oi_chg, oi_turn), the premium of the perp over its oracle (prem), the order book's impact spread (spread, spread_chg); from every fill since May 2025: liquidations by side (liq), taker flow opening and closing positions (open_flow, close_flow) - these start mid-2025, so an idea on them has one year of development; on 1h and 4h bars, intra-hour statistics from the minute snapshots, read as ext(name='hl_minute', field=F) and additive over bars (sum(ext(name='hl_minute', field='rv2'), 24) is a day's realised variance): rv2 (squared log steps of the mark price: realised variance), rv2_down (falling steps only: downside variance), oi_down (the falls in log open interest within the bar, <= 0: positions closed or liquidated, a liquidation proxy that reaches back to 2024) and oi_up (the rises, >= 0: positions opened); on 1h and 4h bars, more statistics from the same minute snapshots (all additive: sum(ext(...), k) over k bars): ext(name='hl_oiflow', field=F) - WHO moved open interest, each step sorted by the direction of price: oi_lu (open interest up while the price rose, >= 0: longs opening), oi_su (up while the price fell, >= 0: shorts opening), oi_sc (down while the price rose, <= 0: shorts closing or squeezed), oi_ll (down while the price fell, <= 0: longs closing or liquidated); ext(name='hl_prem', field=F) - prem_sum, prem2_sum and n (snapshots): the hour's mean premium is prem_sum / n, its variance prem2_sum / n - mean^2; ext(name='hl_book', field=F) - spr_sum (impact spread summed over snapshots; divide by n), imb_sum (the book's tilt: > 0 when the impact ask is farther from the mid than the impact bid) and r3 (cubed price steps: realised skew is r3 / rv2^1.5); from the same coin on Binance (the 'bn' join): its price and funding (px_gap, fund_gap: the gaps between the exchanges), its taker flow (tbi), and Binance's positioning: ls_ratio(kind), ls_chg(bars, kind), taker_ls(bars) - the crowd on the larger exchange. The universe venue is hyperliquid. HOW THIS CAMPAIGN WORKS. The search is a TREE rooted in claims, kept across campaigns (THE TREE below). Each round a scheduler gives you ONE MOVE on one node; do that move and nothing else. (1) NEW CLAIM: state the mechanism and 3 to 6 predictions that follow from it - the effect itself, side predictions that must also be true if the story is right, and a placebo that must show nothing. The backtester measures every prediction on development at the level of the signal (no strategy yet), over its whole small grid, and judges the MEDIAN variant: the main prediction needs a median t of at least 2. A claim is COHERENT when its main prediction holds, its placebos show nothing and at least half of its side predictions hold. A claim whose side predictions hold is far more believable than one good backtest, and a placebo that shows the same effect means the story is wrong. (2) MEASURE AGAIN: a claim that came close can be measured another way (another input for the same quantity, another timeframe); every new measurement raises the bar. After three measurements without coherence it is refuted. (3) IMPLEMENT: only a coherent claim becomes a strategy: an idea with a small grid (see IDEAS AND GRIDS), tuned walk-forward (re-picked every 61 days on the trailing 240 days). It passes development when (a) at least 60% of the grid's combinations are profitable, (b) the TUNED result has net > 0 with t of at least 2 - and each further implementation of the same claim raises that t (2.0, 2.28, 2.43, 2.54 ...), (c) it is profitable in at least 70% of the half-years its tuned result covers and (d) no half-year earns more than half of the profit. Each implementation makes ONE typed change to the last one, named in your task. (4) ONE VALIDATION SHOT PER CLAIM: the first implementation that passes development is run once on Hyperliquid over the following six months (21 March to 20 September 2026), which you never see: it must be profitable there with t of at least 1, with costs doubled, with trades one bar late, and with no coin making more than 35% of the profit. You learn only passed or not passed, and the claim is closed either way. WHERE CLAIMS COME FROM. Three sources may originate a claim: the exchange's own rules (VENUE MECHANICS: how liquidations, funding, the oracle and mark price, margin tiers and listings work - claims that follow from a rule are specific to this venue and less crowded), the literature (IDEAS FROM THE LITERATURE) and your knowledge of leveraged markets. The data may prompt a claim (an anomaly to explain) but cannot be its only support: a story written after seeing a pattern must make new predictions that then hold. ON 1h BARS costs bite: hold positions for many hours or trade only on rare conditions. A MARKET-WIDE STATE (the same value for every coin) can be built from any per-coin formula x as its cross-sectional mean, x - demean(x): for example the average fall in open interest across coins this hour marks a market-wide liquidation wave. Use it in a where() condition, or in a timing test. WHAT EARLIER WORK FOUND on development data (raw material for claims, not claims): (i) open-interest FLOW ranks coins: coins where longs were opening over the last 1 to 3 days (sum of oi_lu high) outperformed over the next day (about +26% a year on 1h bars, +36% on 4h, t 3.3 to 3.7), and coins where longs had just been flushed (sum of oi_ll very negative) rebounded over the next hours to two days (+20% to +27% a year, t 3.0 to 3.4); both effects are largest in the most active coins and 'longs opening' needs a rising price, so neither is yet shown to be more than momentum. (ii) A minute-level event study: after a sharp 15-minute fall with open interest down 3% or more on liquid coins, the price rebounded over the next hour (about +50 bps net per trade, t 3.5 on 750 trades); the rebound was far larger on days when many coins fell together (+70 to +190 bps) and absent when one coin fell alone (+5 bps), and it grew with the fall in open interest - the pattern forced selling predicts. Premium dislocations, spread blow-outs and upward spikes showed nothing after costs. (iii) Buying high-funding coins pays its gain away in funding. (iv) Premium variance, book spread and tilt, and realised skew did not rank coins. (v) What worked on Binance (taker accumulation, illiquidity, the crowd's long/short ratio) did not carry over to Hyperliquid. CLOSED IDEAS on Hyperliquid (used their shot, not passed; do not propose them or close relatives): 'Major-perp oracle discount recovery' (1h: majors below the oracle after open interest fell; it hardly traded on the hidden months), 'Hyperliquid slow residual drift' (4h; one coin earned half the profit), 'Young-listing hype decay', 'Slow price location with funding skip', 'Binance taker flow leads Hyperliquid', 'Broad slow screen composite', 'Slow location, fast rebalance', 'OI turnover with slow price location', the learned model C, and 'Forced-selling rebound after a sharp 15-minute fall' traded at the minute level (too few events in six months; an hourly version of the same trade is the same claim - but the liquidation-wave STATE may condition other claims). Tried many times without passing development: 'Oracle premium and funding demand persistence' (buying high-funding coins pays its gain away in funding), 'Forced deleveraging overshoot on majors', 'Majors downside-variance capitulation', 'Binance perp-listing supply arrival'. An idea must fire often enough to be judged in six months and must spread its profit over many coins (no coin above 35% of it): books of 10 or more a side on a $1M to $2M universe are sturdier than 6 a side on $5M. DATA YOU DO NOT HAVE. If an idea needs data the council lacks, file a request (see DATA REQUESTS and the DATA section): Hyperliquid is fully transparent (every account's fills and positions are public), so ideas about who holds what, where liquidations cluster, or how informed accounts trade can be asked for. A request costs nothing; a person approves any new source before a download. SIZE THE BOOK TO HYPERLIQUID: a top_bottom book trades nothing while fewer than min_names coins pass the universe filters, and n_long + n_short should be about two fifths of the names. Names passing a 7-day average volume filter: at $1M a day about 53 in 2024, 75 in 2025, 62 in 2026; at $5M about 18, 34, 25. Timing ideas on the largest coins are welcome: a universe with top_n_by_adv of 3 to 5 is BTC, ETH, SOL and their peers (lists of named coins are not available), with a book that is long or short them on a condition. Prefer holds of days over hours. Costs: 4.5 bps taker fee plus 5.9 bps slippage on every trade (about 21 bps a round trip) and funding on every position. Every implementation is a formula idea with a grid (no learned models). An idea whose tuned daily returns correlate 0.7 or more with one already judged is the same idea and is not judged again. The council has {n_max} implementations in all; claims and their tests do not count against that. The knowledge base below shows what earlier campaigns' strategies did on development.",
+  "judge_on_strategy_venue": true,
+  "memory": "lean",
+  "book": {
+    "max_corr": 0.5,
+    "min_t": 1.0,
+    "max_member_share": 0.5,
+    "min_members": 3
+  },
+  "screen": {
+    "q": 0.1,
+    "top": 25,
+    "universe": {
+      "min_adv_usd": 2000000.0
+    },
+    "extra": [
+      "sum(ext(name='hl_minute', field='rv2'), {L})",
+      "sum(ext(name='hl_minute', field='rv2_down'), {L}) / sum(ext(name='hl_minute', field='rv2'), {L})",
+      "sum(ext(name='hl_minute', field='rv2'), {L}) / sum(ext(name='hl_minute', field='rv2'), 168)",
+      "sum(ext(name='hl_minute', field='oi_down'), {L})",
+      "sum(ext(name='hl_minute', field='oi_up'), {L})",
+      "sum(ext(name='hl_oiflow', field='oi_lu'), {L})",
+      "sum(ext(name='hl_oiflow', field='oi_su'), {L})",
+      "sum(ext(name='hl_oiflow', field='oi_sc'), {L})",
+      "sum(ext(name='hl_oiflow', field='oi_ll'), {L})",
+      "(sum(ext(name='hl_oiflow', field='oi_lu'), {L}) + sum(ext(name='hl_oiflow', field='oi_ll'), {L})) - (sum(ext(name='hl_oiflow', field='oi_su'), {L}) + sum(ext(name='hl_oiflow', field='oi_sc'), {L}))",
+      "sum(ext(name='hl_oiflow', field='oi_lu'), {L}) - sum(ext(name='hl_oiflow', field='oi_su'), {L})",
+      "sum(ext(name='hl_oiflow', field='oi_ll'), {L}) - sum(ext(name='hl_oiflow', field='oi_sc'), {L})",
+      "sum(ext(name='hl_prem', field='prem_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})",
+      "sum(ext(name='hl_prem', field='prem2_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L}) - (sum(ext(name='hl_prem', field='prem_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})) * (sum(ext(name='hl_prem', field='prem_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L}))",
+      "sum(ext(name='hl_book', field='spr_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})",
+      "sum(ext(name='hl_book', field='imb_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})",
+      "sum(ext(name='hl_book', field='r3'), {L}) / (sum(ext(name='hl_minute', field='rv2'), {L}) * sqrt(sum(ext(name='hl_minute', field='rv2'), {L})))",
+      "(sum(ext(name='hl_book', field='spr_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})) / (sum(ext(name='hl_book', field='spr_sum'), 168) / sum(ext(name='hl_prem', field='n'), 168))"
+    ]
+  },
+  "probation": true,
+  "tune": {
+    "min_variants": 4,
+    "max_variants": 16,
+    "every_days": 61,
+    "min_history_days": 150,
+    "lookback_days": 240,
+    "min_obs": 60,
+    "breadth": 0.6
+  },
+  "scout": {
+    "data": "Hyperliquid perps on 1h, 4h and daily bars from 2024: prices, 24h volume, hourly funding, open interest, premium over the oracle, order-book impact spread, intra-hour realised variance and falls/rises in open interest (from minute snapshots), liquidations by side and opening/closing taker flow (from May 2025); for the same coin on Binance: prices, taker buy/sell volume, funding, open interest, long/short ratios of all accounts and of top traders. Not held: order-book depth beyond the impact spread, individual accounts' positions, options, on-chain flows, news and social data."
+  },
+  "tree": {
+    "path": "~/algopipe-runs/tree/hl-acct",
+    "universe": {
+      "min_adv_usd": 2000000.0
+    }
+  },
+  "mechanics": {},
+  "anomalies": {
+    "top": 40,
+    "top_singles": 24
+  }
+}
