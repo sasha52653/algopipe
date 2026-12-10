@@ -45,7 +45,7 @@ class MechCouncil(Council):
 
     def prepare(self):
         P = self.P; sp = P.cfg.get("mechanics")
-        if sp and self.briefer is not None and not self.mechanics:
+        if sp is not None and sp is not False and self.briefer is not None and not self.mechanics:
             def chat(system, user):
                 c = self.chat(self.briefer, "briefer", "mechanics", system, user); self.log_calls([c])
                 return c.get("text") or ""
