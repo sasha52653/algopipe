@@ -38,6 +38,7 @@ class MechCouncil(Council):
         self.briefer = mk(spec["briefer"]) if spec.get("briefer") else self.scout
         self.mechanics: list = []; self.anomalies: list = []
         self.p_claims = os.path.join(pilot.out, "claims.jsonl")
+        self.dead_rounds = 0
 
     # ---------------------------------------------------------------- no orchestrator model
     def orchestrate(self, rows=None, notes=None) -> dict:
@@ -281,6 +282,8 @@ class MechCouncil(Council):
         for role, f in list(self.pending.items()):
             if f.done():
                 answers.append(f.result()); del self.pending[role]
+        dead = bool(answers) and all(a["call"].get("error") for a in answers)       # every model call failed (no credit, no network)
+        self.dead_rounds = self.dead_rounds + 1 if dead else 0
         rows, claims = [], []
         for a in answers:                                                     # one at a time: they share the panels
             mv = a["move"]
@@ -312,6 +315,8 @@ class MechCouncil(Council):
                "validated": sent, "holdout": [r["n"] for r in rows if r.get("holdout")], "successes": [r["n"] for r in rows if r.get("success")],
                "data": [x for x in notes if x.startswith("data:")], "next": self.plan, "pending": sorted(self.pending), "spent": round(P.spent, 4),
                "seconds": round(time.time() - t0, 1)}
+        if self.dead_rounds >= 2:
+            rec["stop"] = "every model call failed in two rounds running: " + str(answers[0]["call"].get("error"))[:160]
         with open(self.p_rounds, "a") as f:
             f.write(json.dumps(rec, default=str) + "\n")
         P.log(f"round {self.round}: claims {[(x.get('claim'), x['status']) for x in claims]}, implementations {[r['n'] for r in rows]}, validated {sent}"

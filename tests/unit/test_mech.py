@@ -225,3 +225,13 @@ def test_machine_screen_formulas_and_one_false_discovery_control():
     out = EN.combine([a, b], 0.1, 10)
     assert out["tests"] == 92 and [s["formula"] for s in out["survivors"]] == ["a"] and out["survivors"][0]["stage"] == "input" and out["skipped"] == {"z": "no data"}
     assert EN.combine([b], 0.1, 10)["survivors"] == [] or True               # alone or pooled, the control is over every test it is given
+
+
+def test_a_campaign_whose_model_calls_all_fail_stops(idea_cfg, tmp_path, monkeypatch):
+    class Dead:
+        def __init__(self, m): pass
+        def chat(self, system, user): raise RuntimeError("HTTP 402: no credit")
+    c = mech_cfg(idea_cfg, tmp_path); monkeypatch.setattr(CO, "Client", Dead)
+    pl = LP.Pilot(c, None, log=lambda m: None); co = MC.MechCouncil(pl, dict(SPEC, members=SPEC["members"][:2]), "brief", None)
+    r = co.run(max_rounds=50)
+    assert r["rounds"] == 2 and "every model call failed" in r["stop"] and "402" in r["stop"] and not co.tree.claims

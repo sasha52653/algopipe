@@ -52,6 +52,10 @@ could reasonably differ, and one to three holding periods "hold" in bars. Two ki
   Use where(condition, 1, 0/0) for "buy when the condition holds". This is the test for events and market-wide states.
 A prediction may instead compare itself with another: "vs": "<id>" means its effect is LARGER than that prediction's (same kind
 of test): the way to state "stronger when open interest fell more".
+COSTS DECIDE. Every test is after trading costs (about 10 bps a side) and funding. A cross book that replaces most of its names
+every day pays about 60% a year, every 4 hours about 350%: an effect of a few percent a year needs holding periods of days, or a
+score that changes slowly. Choose `hold` and lookbacks so the book turns over slowly unless the effect you claim is large; a
+timing trade pays about 21 bps a round trip, so it must be rare and large.
 All variants of a prediction (grid x holds, at most {max_variants}) are measured and the MEDIAN is judged, so give honest ranges, not
 a tuned value. The main prediction must hold with a median t of at least {t1:.1f}; measuring it again another way raises that bar.
 A claim that is coherent (main holds, placebos show nothing, half the side predictions hold) may then be implemented as a
