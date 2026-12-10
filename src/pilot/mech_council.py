@@ -267,6 +267,7 @@ class MechCouncil(Council):
         P = self.P; P.frozen(); self.round += 1; t0 = time.time()
         notes = self.arrivals() if self.desk else []
         hist = [visible(r) for r in P.rows]
+        self.anomalies = EN.load(self.tree.dir, P.bars)                       # the machine screen may finish while the campaign runs
         free = [r for r in self.members if r not in self.pending]
         moves = M.schedule(self.tree, free, self.ms, self.round, self.anomalies, {"venue": bool(self.mechanics), "literature": bool(self.literature)})
         futs = {}
