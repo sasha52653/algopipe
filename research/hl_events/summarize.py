@@ -5,6 +5,10 @@ import sys, json, math
 import numpy as np, pandas as pd
 
 ev = pd.read_parquet(sys.argv[1])
+n0 = len(ev)
+ev = ev[np.isfinite(ev["net_long"]) & np.isfinite(ev["net_short"]) & np.isfinite(ev["mid_ret"]) & (ev["spread"] >= 0) & (ev["spread"] <= 0.05) & (ev["mid_ret"].abs() <= 0.5)
+        & (ev["net_long"].abs() <= 0.6) & (ev["net_short"].abs() <= 0.6)].copy()
+print("rows dropped as bad quotes (no or absurd impact prices, moves over 50%):", n0 - len(ev), "of", n0)
 ev["day"] = ev["time"] // (86400 * 10**9)
 dt = pd.to_datetime(ev["time"], utc=True); ev["half"] = dt.dt.year.astype(str) + "H" + np.where(dt.dt.month <= 6, "1", "2")
 ev["fam"] = ev["kind"].str.replace(r"\d+$", "", regex=True); ev["K"] = ev["kind"].str.extract(r"(\d+)$")[0].fillna("0").astype(int)
