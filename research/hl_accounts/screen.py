@@ -36,9 +36,9 @@ def main(cfg_path, out, bars=None):
         fee, slip = EX.cost_rates(P.ex, list(mv.instruments)); cost = float(np.median(fee + slip))
         sc = SC.run(cx, mv["close"], mv.times, w["from"], w["to"], bar, cost, 0.1, formulas=formulas(bar), funding=mv["funding"] if "funding" in mv.fields else None)
         cov = {}
-        if "oi" in mv.fields or "open_interest" in mv.fields:
+        if "ctx.oi" in mv.fields:
             seen = np.asarray(E.evaluate(E.parse("ext(name='hl_acct', field='oi_seen')", cx.bpd), cx), float)
-            oi = mv["open_interest"] if "open_interest" in mv.fields else mv["oi"]
+            oi = mv["ctx.oi"]
             r = pd.DataFrame(np.where(cx.universe & (oi > 0), seen / oi, np.nan), index=pd.to_datetime(mv.times, utc=True))
             cov = {str(k)[:7]: round(float(v), 3) for k, v in r.median(axis=1).resample("MS").median().items() if np.isfinite(v)}
         res[bar] = {k: v for k, v in sc.items() if k != "all"} | {"coverage": cov, "seconds": round(time.time() - t0)}
