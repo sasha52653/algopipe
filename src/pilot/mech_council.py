@@ -144,8 +144,11 @@ class MechCouncil(Council):
         c = t.claims[mv["claim"]]
         if mv["kind"] == "remeasure":
             return f"MOVE: measure again claim {c['id']} \"{c['name']}\" (shown in full in THE TREE). {M.REMEASURE}"
+        main = next(p for p in c["predictions"].values() if p["kind"] == "main")
+        low = (" DIRECTION: the main prediction expects LOW values of its formula to outperform, and a top_bottom book is LONG the HIGHEST scores: "
+               "the strategy's score must be the NEGATIVE of that formula (0 - (...)), or the book trades the claim upside down.") if main["expect"] == "low" else ""
         return (f"MOVE: implement claim {c['id']} \"{c['name']}\" (coherent; shown in full in THE TREE) as an idea with a grid; \"idea\": \"{c['name']}\". "
-                f"The change to make: {M.MOVES[mv['move']]}.")
+                f"The change to make: {M.MOVES[mv['move']]}." + low)
 
     def ask_move(self, role: str, mv: dict, hist: list[dict]) -> dict:
         P = self.P; impl = mv["kind"] == "implement"
@@ -259,7 +262,11 @@ class MechCouncil(Council):
         if r.get("eligible") and tt is not None and tt < need:
             r["eligible"] = False
             r["stage"] = f"development only (passed the gate, but this is implementation {k} of the claim: the bar is now t >= {need:.2f}, it reached {tt:.2f})"
-        c["impls"].append({"campaign": P.campaign, "n": r["n"], "move": mv["move"], "status": r["status"], "t": tt, "stage": r.get("stage") or r.get("error"),
+        hz = r.get("horizon") or {}; hp = (hz.get("ic") or {}).get(hz.get("hold")) or (hz.get("ic") or {}).get(str(hz.get("hold")))
+        if hp is None and hz.get("ic"):                                       # the profile's horizon nearest the hold
+            k = min(hz["ic"], key=lambda h: abs(int(h) - int(hz.get("hold") or 1))); hp = hz["ic"][k]
+        upside = bool(hp and hp[1] is not None and hp[1] <= -2.0 and (tt or 0) < 0)      # the score ranks the coins the wrong way round, reliably
+        c["impls"].append({"campaign": P.campaign, "n": r["n"], "move": mv["move"], "status": r["status"], "t": tt, "upside_down": upside, "stage": r.get("stage") or r.get("error"),
                            "alarms": r.get("alarms") or [], "breadth": (r.get("tune") or {}).get("share")})
         return r
 

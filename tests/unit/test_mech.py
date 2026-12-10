@@ -104,6 +104,9 @@ def test_scheduler_and_typed_moves(tmp_path):
     im(move="change_horizon", t=1.6, stage="development only (the walk-forward-tuned result did not pass the gate)"); assert M.next_move(a) == "add_condition"
     im(move="add_condition", t=1.7, stage="x", alarms=["hl:perp:WLD made 51% of the profit"]); assert M.next_move(a) == "diversify"
     im(move="diversify", t=2.1, stage="development only (passed the gate, but not the walk-forward rule: positive in 2 of 4"); assert M.next_move(a) == "regime"
+    im(move="regime", t=-5.0, stage="development only (the grid is not broadly profitable: 0 of 8", upside_down=True); assert M.next_move(a) == "flip"
+    im(move="flip", t=0.5, stage="development only (the grid is not broadly profitable: 3 of 8", upside_down=True); assert M.next_move(a) != "flip"
+    a["impls"] = a["impls"][:4]
     txt = M.tree_text(t, a["id"])
     assert "COHERENT" in txt and "REFUTED" in txt and "implementation x #4 [diversify]" in txt and "forced:" in txt
     t.save(); t2 = M.Tree(str(tmp_path / "tree"))

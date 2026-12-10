@@ -91,6 +91,7 @@ MOVES = {
     "diversify": "diversify: one coin or one month carried the profit; more names a side, a max_weight rule, a broader universe, a longer staggered hold",
     "regime": "regime: the profit sat in one period; add the market-state condition the mechanism implies (when is the forcing active?) as a where() gate or a timing basket",
     "swap_input": "swap_input: measure the forcing with another input that held in the predictions (a different proxy for the same quantity), keep the book",
+    "flip": "flip: the last implementation traded the claim UPSIDE DOWN (its score's top names underperformed, as the claim itself predicts for high values); the score must be the NEGATIVE of the formula so the book is long what the claim says outperforms. Change nothing else",
     "combine": "combine: blend this claim's score with the score of another coherent claim in the tree whose returns should differ (a sum of ranks), same book",
 }
 
@@ -328,6 +329,8 @@ def next_move(c: dict) -> str:
         return "first"
     stage = str(im.get("stage") or ""); t = im.get("t")
     pick = lambda *names: next((n for n in names if n not in tried[-3:]), names[0])
+    if im.get("upside_down") and "flip" not in tried:
+        return "flip"
     if im.get("status") != "ok":
         return "first" if all(i.get("status") != "ok" for i in c["impls"]) else pick("swap_input", "change_horizon")
     if "made" in " ".join(im.get("alarms") or []) and (t or 0) >= 1:
