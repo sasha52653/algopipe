@@ -12,7 +12,7 @@ Fixed before any validation number is seen:
   judged     the 4h book and the daily book, half each, on 21 June to 24 November 2026: PASS if net > 0 with t >= 1
              (the campaigns' validation rule). Each book alone is reported too.
 Usage: composite.py CONFIG OUT.json [--dev-only]"""
-import json, sys
+import gc, json, sys
 import numpy as np, pandas as pd
 from pilot.loop import Pilot, load_config, dev_window
 from pilot import mech as M, tune as TU
@@ -90,10 +90,13 @@ def main(cfg_path, out, dev_only=False):
         if dev_only:
             continue
         vw = P.tcfg["validation"]["windows"][0]; dk = vw["data"]
+        del cx, x, o; gc.collect()
+        P.keep_panels({dk}, dev=False)                                        # the validation tables alone: both do not fit in memory
         cxv = P.sess.context(dk, {"universe": dict(UNI)}); xv, _ = composite(cxv, sigs)
         s = strat(bar, best[0]["keep"], best[0]["hold"])
         o = api.backtest(s, P.datas[dk], P.ex, P.store, vw["from"], vw["to"], panel=P.sess.panel(dk), signal=xv, cx=cxv)
         m = o["metrics"]; val_d[bar] = daily(o["ledger"].bars)
+        del cxv, xv, o; gc.collect(); P.keep_panels(set(), dev=False)
         res["validation"][bar] = {"net": round(float(m["net"]), 1), "t": round(float(m["tstat"]), 2), "gross": round(float(m["gross"]), 1), "cost": round(float(m["cost"]), 1),
                                   "turn_day": round(float(m["turn_day"]), 3), "maxdd": round(float(m["maxdd"]), 1), "top_instrument_share": m.get("top_instrument_share")}
     both = lambda d: pd.concat([d["4h"], d["1d"]], axis=1).mean(axis=1, skipna=False) if len(d) == 2 else pd.Series(dtype=float)
