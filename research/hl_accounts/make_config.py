@@ -26,14 +26,29 @@ SIZE THE BOOK TO HYPERLIQUID: a top_bottom book trades nothing while fewer than 
 
 
 def main(base, cohorts_path, *rest):
+    """rest: [BUILD.log] OUT.json, then optional key=value: old=<earlier cohorts file> name=<campaign> snapshot=<id> notes=<text file>."""
+    kv = dict(x.split("=", 1) for x in rest if "=" in x and not x.endswith(".json") or x.startswith(("old=", "notes=")))
+    rest = [x for x in rest if not ("=" in x and x.split("=", 1)[0] in ("old", "name", "snapshot", "notes"))]
     out = rest[-1]; log = rest[0] if len(rest) > 1 else None
     c = json.load(open(base)); cs = json.load(open(cohorts_path))["cohorts"]
+    old = json.load(open(kv["old"]))["cohorts"] if kv.get("old") else []
     sizes = {}
     if log:
         for line in open(log):
             if line.startswith("{") and '"cohorts"' in line:
                 sizes = json.loads(line).get("cohorts", {})
-    c["brief"] = BRIEF.format(n=len(cs), cohorts=CR.cohorts_text(cs, sizes).replace("{", "(").replace("}", ")"))
+    text = CR.cohorts_text(cs, sizes)
+    if old:
+        text += ("\nCOHORTS FROM THE EARLIER ROUND (still available under the same two tables; rule only):\n"
+                 + "\n".join("- " + CR.cohorts_text([{k: v for k, v in x.items() if k in ("name", "where", "top", "bottom")}])[2:].rstrip(". ") for x in old))
+    if kv.get("notes"):
+        text += "\n" + open(kv["notes"]).read().strip()
+    c["brief"] = BRIEF.format(n=len(cs) + len(old), cohorts=text.replace("{", "(").replace("}", ")"))
+    if kv.get("name"):
+        c["name"] = c["campaign"] = kv["name"]; c["out"] = "~/algopipe-runs/pilots/" + kv["name"]
+    if kv.get("snapshot"):
+        for d in c["data"].values():
+            d["snapshot"] = kv["snapshot"]
     ex = []
     for x in cs:
         n = x["name"]; net = f"ext(name='hl_cnet', field='{n}')"
