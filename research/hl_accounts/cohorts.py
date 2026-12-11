@@ -40,7 +40,7 @@ class CState(B.State):
     def __init__(self, k: int):
         super().__init__()
         u = len(self.score); self.k = k
-        for a in ("pnl_all", "mark", "mvol", "wins", "days", "liq", "day_liq", "day_mark", "day_mvol"):
+        for a in ("pnl_all", "mark", "mvol", "wins", "days", "liq", "day_liq", "day_mark", "day_mvol", "cum_mark", "cum_mvol", "cum_vol"):
             setattr(self, a, np.zeros(u))
         self.last = np.zeros(u, np.int64)
         self.member = np.zeros((k, u), bool); self.gL = np.zeros((k, B.MAXC)); self.gS = np.zeros((k, B.MAXC))
@@ -49,7 +49,8 @@ class CState(B.State):
         if n <= len(self.score):
             return
         m = max(n, 2 * len(self.score))
-        for a in ("score", "vol", "tvol", "day_pnl", "day_vol", "day_tvol", "pnl_all", "mark", "mvol", "wins", "days", "liq", "day_liq", "day_mark", "day_mvol"):
+        for a in ("score", "vol", "tvol", "day_pnl", "day_vol", "day_tvol", "pnl_all", "mark", "mvol", "wins", "days", "liq", "day_liq", "day_mark", "day_mvol",
+                  "cum_mark", "cum_mvol", "cum_vol"):
             x = getattr(self, a); b = np.zeros(m); b[:len(x)] = x; setattr(self, a, b)
         for a, fill in (("first", np.iinfo(np.int64).max), ("last", 0)):
             x = getattr(self, a); b = np.full(m, fill, np.int64); b[:len(x)] = x; setattr(self, a, b)
@@ -60,6 +61,7 @@ def roll_day(st: CState):
     """Yesterday's sums into the weighted statistics."""
     nu = len(st.users); act = st.day_vol[:nu] > 0
     st.score[:nu] = st.score[:nu] * DECAY + st.day_pnl[:nu]; st.pnl_all[:nu] += st.day_pnl[:nu]
+    st.cum_mark[:nu] += st.day_mark[:nu]; st.cum_mvol[:nu] += st.day_mvol[:nu]; st.cum_vol[:nu] += st.day_vol[:nu]
     st.vol[:nu] = st.vol[:nu] * DECAY + st.day_vol[:nu]; st.tvol[:nu] = st.tvol[:nu] * DECAY + st.day_tvol[:nu]
     st.liq[:nu] = st.liq[:nu] * DECAY + st.day_liq[:nu]
     st.mark[:nu] = st.mark[:nu] * DECAY + st.day_mark[:nu]; st.mvol[:nu] = st.mvol[:nu] * DECAY + st.day_mvol[:nu]
@@ -121,7 +123,7 @@ def directory(st: CState, s: dict, top: int = 12) -> dict:
 
 
 def run(days_dir: str, store_root: str | None, cohorts: list[dict], to="99999999", dry=False, log=print, sink: dict | None = None,
-        directory_at: str | None = None, directory_out: str | None = None) -> dict:
+        directory_at: str | None = None, directory_out: str | None = None, on_day=None) -> dict:
     from bt.data.importers import hl_id
     taken = set()
     for c in cohorts:
@@ -218,6 +220,8 @@ def run(days_dir: str, store_root: str | None, cohorts: list[dict], to="99999999
         held = keep
         roll_day(st)
         s = stats(st, day_ns)
+        if on_day is not None:
+            on_day(day, st, s)
         if K:
             m = membership(cohorts, rules, s); nu = m.shape[1]; st.member[:, :nu] = m; st.member[:, nu:] = False
             ns = st.ns; p = st.pos[:ns]; uid = st.s_uid[:ns]; cid = st.s_cid[:ns]; l, sh = np.maximum(p, 0), np.maximum(-p, 0)
