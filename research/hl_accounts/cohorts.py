@@ -24,87 +24,16 @@ ext:hl_cnet   (snapshot)  <name> = (cohort longs - cohort shorts) / (all longs +
 ext:hl_cflow  (interval)  <name> = change of the cohort's net position over the 4 hours / the coin's open interest at their start
 Usage: cohorts.py DAYS_DIR STORE COHORTS.json [--directory YYYYMMDD OUT.json] [--to YYYYMMDD] [--dry]"""
 from __future__ import annotations
-import ast, bisect, glob, json, os, re, sys, time
+import bisect, glob, json, os, re, sys, time
 import numpy as np, pandas as pd
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src"))
 import build as B
 
 H_NS = 3600 * 10**9; D_NS = 24 * H_NS; STEP = 4 * H_NS
-STATS = ("pnl60", "pnl_all", "vol60", "taker", "edge", "win", "mark", "mark_edge", "liq60", "gross", "n_pos", "long_share", "conc", "upnl", "age", "idle")
-MAX_COHORTS = 48
 DECAY = 0.5 ** (1.0 / 60.0)
 TABLES = {"hl_cnet": ("snapshot", "Hyperliquid account cohorts defined by the council: each cohort's net position as a share of the coin's open interest, every 4 hours", 5.0),
           "hl_cflow": ("interval", "Hyperliquid account cohorts: change in each cohort's net position over 4 hours, as a share of the coin's open interest", None)}
-_OK = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub, ast.Compare, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq,
-       ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Name, ast.Load, ast.Constant)
-
-
-def parse_rule(expr: str) -> ast.Expression:
-    if not isinstance(expr, str) or len(expr) > 400:
-        raise ValueError("a condition is a short text")
-    tree = ast.parse(expr.strip(), mode="eval")
-    for n in ast.walk(tree):
-        if not isinstance(n, _OK):
-            raise ValueError(f"not allowed in a condition: {type(n).__name__} (use comparisons, and/or/not, + - * /, numbers and statistics)")
-        if isinstance(n, ast.Name) and n.id not in STATS:
-            raise ValueError(f"unknown statistic {n.id!r}; the statistics are: {', '.join(STATS)}")
-        if isinstance(n, ast.Constant) and (isinstance(n.value, bool) or not isinstance(n.value, (int, float))):
-            raise ValueError("only numbers are allowed as constants")
-    return tree
-
-
-def eval_rule(node, env: dict):
-    if isinstance(node, ast.Expression):
-        return eval_rule(node.body, env)
-    if isinstance(node, ast.Constant):
-        return float(node.value)
-    if isinstance(node, ast.Name):
-        return env[node.id]
-    if isinstance(node, ast.UnaryOp):
-        v = eval_rule(node.operand, env)
-        return ~np.asarray(v, bool) if isinstance(node.op, ast.Not) else -v
-    if isinstance(node, ast.BoolOp):
-        vs = [np.asarray(eval_rule(v, env), bool) for v in node.values]; out = vs[0]
-        for v in vs[1:]:
-            out = (out & v) if isinstance(node.op, ast.And) else (out | v)
-        return out
-    if isinstance(node, ast.BinOp):
-        a, b = eval_rule(node.left, env), eval_rule(node.right, env)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            return a + b if isinstance(node.op, ast.Add) else a - b if isinstance(node.op, ast.Sub) else a * b if isinstance(node.op, ast.Mult) else a / b
-    if isinstance(node, ast.Compare):
-        left = eval_rule(node.left, env); out = None
-        for op, c in zip(node.ops, node.comparators):
-            right = eval_rule(c, env)
-            with np.errstate(invalid="ignore"):
-                r = {ast.Lt: np.less, ast.LtE: np.less_equal, ast.Gt: np.greater, ast.GtE: np.greater_equal, ast.Eq: np.equal, ast.NotEq: np.not_equal}[type(op)](left, right)
-            out = r if out is None else out & r; left = right
-        return out
-    raise ValueError("bad condition")
-
-
-def check_cohort(c, taken=()) -> str | None:
-    if not isinstance(c, dict):
-        return "a cohort is an object"
-    n = c.get("name")
-    if not isinstance(n, str) or not re.fullmatch(r"[a-z][a-z0-9_]{2,23}", n):
-        return "\"name\": 3 to 24 lower-case letters, digits and underscores, starting with a letter"
-    if n in taken:
-        return f"the name {n!r} is taken"
-    if c.get("where") is None and not c.get("top") and not c.get("bottom"):
-        return f"{n}: give \"where\", \"top\" or \"bottom\""
-    if c.get("top") and c.get("bottom"):
-        return f"{n}: \"top\" or \"bottom\", not both"
-    if c.get("where") is not None:
-        try:
-            parse_rule(c["where"])
-        except (ValueError, SyntaxError) as e:
-            return f"{n}: {str(e)[:200]}"
-    for k in ("top", "bottom"):
-        t = c.get(k)
-        if t is not None and (not isinstance(t, dict) or t.get("by") not in STATS or not isinstance(t.get("n"), int) or isinstance(t.get("n"), bool) or not 1 <= t["n"] <= 5000):
-            return f"{n}: \"{k}\" is {{\"by\": <statistic>, \"n\": 1..5000}}"
-    return None
+from pilot.cohort_rules import STATS, MAX_COHORTS, parse_rule, eval_rule, check_cohort   # noqa: E402,F401
 
 
 class CState(B.State):

@@ -45,7 +45,7 @@ def _proposer(cfg, a):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m pilot"); sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fingerprint")
-    for name in ("run", "prompt", "council", "backfill", "theses", "mech", "anomalies"):
+    for name in ("run", "prompt", "council", "backfill", "theses", "mech", "anomalies", "cohorts"):
         p = sub.add_parser(name); p.add_argument("--config", required=True)
         p.add_argument("--proposer", choices=["llm", "random"], default="llm"); p.add_argument("--seed", type=int, default=0)
         p.add_argument("--runs"); p.add_argument("--out"); p.add_argument("--campaign"); p.add_argument("--proposals", type=int); p.add_argument("--usd", type=float)
@@ -54,6 +54,12 @@ def main(argv=None):
             p.add_argument("--rounds", type=int, help="stop after this many rounds")
         if name == "anomalies":
             p.add_argument("--bar", help="one timeframe (default: all)")
+        if name == "cohorts":
+            p.add_argument("--directory", required=True, help="the account directory (research/hl_accounts/cohorts.py --directory)")
+            p.add_argument("--out", required=True, help="where to write the proposed cohorts")
+            p.add_argument("--n", type=int, default=12, help="cohorts per member")
+            p.add_argument("--tried", help="a text file: what earlier cohorts showed")
+            p.add_argument("--taken", help="a cohorts file whose names are already used")
     p = sub.add_parser("data"); p.add_argument("action", choices=["list", "show", "approve", "reject"]); p.add_argument("draft", nargs="?")
     p.add_argument("--config", required=True)
     p = sub.add_parser("report"); p.add_argument("outs", nargs="+"); p.add_argument("--md"); p.add_argument("--json")
@@ -119,6 +125,13 @@ def main(argv=None):
             th["prior_notes"] = os.path.join(os.path.dirname(os.path.abspath(a.config)), th["prior_notes"])
         co = ThesisCouncil(pl, th, cfg["brief"].format(n_max=cfg["budget"]["proposals"]), (cfg.get("model") or {}).get("key_file"))
         log(json.dumps(co.run(max_rounds=a.rounds)))
+        return 0
+    if a.cmd == "cohorts":
+        from . import cohort_rules as CR
+        taken = [c["name"] for c in json.load(open(a.taken))["cohorts"]] if a.taken else []
+        r = CR.propose(cfg, json.load(open(a.directory)), a.n, open(a.tried).read() if a.tried else "", taken, log=log)
+        json.dump(r, open(a.out, "w"), indent=1)
+        log(f"cohorts: {len(r['cohorts'])} kept, {len(r['rejected'])} rejected, ${r['cost']:.2f} -> {a.out}")
         return 0
     if a.cmd == "anomalies":
         from . import enumerate as EN
