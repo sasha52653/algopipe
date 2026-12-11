@@ -23,7 +23,7 @@ def minute_prices(mdir: str, day: str):
     if not os.path.exists(f):
         return None
     d = pd.read_csv(io.BytesIO(lz4.frame.decompress(open(f, "rb").read())), usecols=["time", "coin", "mid_px", "mark_px"])
-    d["m"] = (pd.to_datetime(d["time"], utc=True).astype("int64") // (60 * 10**9)).astype(np.int64)
+    d["m"] = ((pd.to_datetime(d["time"], utc=True) - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(minutes=1)).astype(np.int64)
     d["px"] = d["mid_px"].where(d["mid_px"] > 0, d["mark_px"])
     return d.pivot_table(index="m", columns="coin", values="px", aggfunc="last")
 
