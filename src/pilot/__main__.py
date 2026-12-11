@@ -56,7 +56,7 @@ def main(argv=None):
             p.add_argument("--bar", help="one timeframe (default: all)")
         if name == "cohorts":
             p.add_argument("--directory", required=True, help="the account directory (research/hl_accounts/cohorts.py --directory)")
-            p.add_argument("--out", required=True, help="where to write the proposed cohorts")
+            p.add_argument("--cohorts", required=True, help="where to write the proposed cohorts")
             p.add_argument("--n", type=int, default=12, help="cohorts per member")
             p.add_argument("--tried", help="a text file: what earlier cohorts showed")
             p.add_argument("--taken", help="a cohorts file whose names are already used")
@@ -130,8 +130,8 @@ def main(argv=None):
         from . import cohort_rules as CR
         taken = [c["name"] for c in json.load(open(a.taken))["cohorts"]] if a.taken else []
         r = CR.propose(cfg, json.load(open(a.directory)), a.n, open(a.tried).read() if a.tried else "", taken, log=log)
-        json.dump(r, open(a.out, "w"), indent=1)
-        log(f"cohorts: {len(r['cohorts'])} kept, {len(r['rejected'])} rejected, ${r['cost']:.2f} -> {a.out}")
+        json.dump(r, open(a.cohorts, "w"), indent=1)
+        log(f"cohorts: {len(r['cohorts'])} kept, {len(r['rejected'])} rejected, ${r['cost']:.2f} -> {a.cohorts}")
         return 0
     if a.cmd == "anomalies":
         from . import enumerate as EN
