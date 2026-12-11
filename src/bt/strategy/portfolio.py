@@ -8,23 +8,50 @@ import numpy as np
 
 
 def top_bottom(score: np.ndarray, n_long: int = 5, n_short: int = 5, gross: float = 1.0, weight: str = "equal",
-               min_names: int = 15, **_) -> np.ndarray:
+               min_names: int = 15, keep: int = 0, **_) -> np.ndarray:
     """Long the n_long highest scores, short the n_short lowest, equal weights summing to gross/2 per side (gross on
     the one side of a one-sided book: n_long or n_short 0). No book on bars with fewer than min_names scored
-    instruments. Ties broken by instrument order (stable sort)."""
+    instruments. Ties broken by instrument order (stable sort).
+
+    keep > 0 is a no-trade band: a name held in the previous bar's book stays while it still ranks within the top
+    (bottom) n + keep, and only the places it leaves are filled from the top (bottom) of the ranking. The book holds the
+    same number of names and trades only when a name has clearly left its side, which cuts turnover for a slow loss of
+    signal. A bar without a book empties the memory."""
     if weight != "equal":
         raise ValueError("top_bottom: only weight 'equal' in this version")
-    T, N = score.shape; Wt = np.zeros((T, N))
+    keep = int(keep or 0)
+    if keep < 0:
+        raise ValueError("top_bottom: keep must be 0 or more")
+    T, N = score.shape; Wt = np.zeros((T, N)); held_l: list = []; held_s: list = []
     for t in range(T):
         ids = np.nonzero(np.isfinite(score[t]))[0]
         if len(ids) < max(min_names, n_long + n_short):
+            held_l, held_s = [], []
             continue
         o = ids[np.argsort(score[t, ids], kind="stable")]
         side = gross / 2 if (n_long and n_short) else gross
+        if not keep:
+            longs = o[-n_long:] if n_long else o[:0]; shorts = o[:n_short] if n_short else o[:0]
+        else:
+            zone = set(o[-(n_long + keep):].tolist()) if n_long else set()
+            longs = [i for i in held_l if i in zone]
+            for i in o[::-1].tolist():
+                if len(longs) >= n_long:
+                    break
+                if i not in longs:
+                    longs.append(i)
+            zone = set(o[:n_short + keep].tolist()) if n_short else set()
+            shorts = [i for i in held_s if i in zone and i not in longs]
+            for i in o.tolist():
+                if len(shorts) >= n_short:
+                    break
+                if i not in shorts and i not in longs:
+                    shorts.append(i)
+            held_l, held_s = list(longs), list(shorts)
         if n_long:
-            Wt[t, o[-n_long:]] = side / n_long
+            Wt[t, longs] = side / n_long
         if n_short:
-            Wt[t, o[:n_short]] = -side / n_short
+            Wt[t, shorts] = -side / n_short
     return Wt
 
 

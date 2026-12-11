@@ -34,7 +34,9 @@ class MechCouncil(Council):
         tfs = tf_configs(cfg); ml = next((t.get("ml") for t in tfs.values() if t.get("ml")), None)
         head, sep, _ = PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg)).rpartition("Answer with one JSON object and nothing else:")
         self.system_claim = (head if sep else self.system + "\n\n") + M.CLAIM_ANSWER.format(max_variants=self.ms["max_variants"], t1=M.z_needed(1, self.ms["base_p"]))
-        self.system = self.system + "\n\n" + M.IMPLEMENT
+        self.system_claim += "\n\n" + M.NEED
+        self.system = self.system + "\n\n" + M.IMPLEMENT + "\n\n" + M.NEED
+        self.p_needs = os.path.join(self.tree.dir, "engine_requests.jsonl")
         self.briefer = mk(spec["briefer"]) if spec.get("briefer") else self.scout
         self.mechanics: list = []; self.anomalies: list = []
         self.p_claims = os.path.join(pilot.out, "claims.jsonl")
@@ -153,13 +155,25 @@ class MechCouncil(Council):
     def ask_move(self, role: str, mv: dict, hist: list[dict]) -> dict:
         P = self.P; impl = mv["kind"] == "implement"
         parts = [f"RESEARCH BRIEF\n{self.brief}", self.knowledge if impl else "", BR.text(self.mechanics), SCOUT.text(self.literature),
-                 getattr(P, "screen_text", ""), self.desk_text() if self.desk else "", M.tree_text(self.tree, mv.get("claim"))]
+                 getattr(P, "screen_text", ""), self.desk_text() if self.desk else "", M.needs_text(self.p_needs), M.tree_text(self.tree, mv.get("claim"))]
         if impl:
             parts += [TU.ideas_text(P.rows), f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table(hist, limit=30)}"]
         task = self.task_text(mv)
         parts.append(task + (f"\nThis is the council's idea number {len(hist) + 1} or later." if impl else ""))
         system = self.system if impl else self.system_claim
         return {"role": role, "task": task, "move": mv, "call": self.chat(self.members[role]["client"], role, mv["kind"], system, "\n\n".join(x for x in parts if x))}
+
+    def note_need(self, text: str, who: dict) -> None:
+        """An answer's "engine_needed": a capability the member says the tools lack, filed for a person to read."""
+        try:
+            n = (_obj(text or "") or {}).get("engine_needed")
+        except Exception:                                                     # noqa: BLE001
+            return
+        if isinstance(n, dict) and isinstance(n.get("what"), str) and n["what"].strip():
+            with open(self.p_needs, "a") as f:
+                f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "campaign": self.P.campaign, "round": self.round, **who,
+                                    "what": n["what"].strip()[:400], "why": str(n.get("why") or "").strip()[:600]}) + "\n")
+            self.P.log(f"  engine request by {who.get('member')}: {n['what'].strip()[:160]}")
 
     def event(self, rec: dict) -> None:
         with open(self.p_claims, "a") as f:
@@ -248,13 +262,30 @@ class MechCouncil(Council):
                    + f"; main t {(next(p for p in c['predictions'].values() if p['kind'] == 'main').get('result') or {}).get('med_t')}")
         return rec
 
+    def tested_book(self, cid: str) -> dict | None:
+        """The book a newly coherent claim was tested as, run through the idea pipeline without a model call."""
+        P = self.P; c = self.tree.claims[cid]
+        if c["impls"] or len(P.rows) >= P.n_max:
+            return None
+        main = next(p for p in c["predictions"].values() if p["kind"] == "main")
+        P.use(main["bar"]); tu = TU.spec_of(P.cfg) if hasattr(TU, "spec_of") else {}
+        ans = M.tested_book(c, P.datas[P.dk]["venue"], dict(self.ms["universe"]), int((tu or {}).get("min_variants", 4)), int((tu or {}).get("max_variants", 16)), self.ms["book"])
+        if ans is None:
+            return None
+        rep, self.repairer = self.repairer, None                              # the pipeline's book is not sent to a model for repair
+        try:
+            return self.take_impl({"role": "pipeline", "task": "the book the claim's main prediction was tested as", "move": {"kind": "implement", "claim": cid, "move": "tested_book"},
+                                   "call": {"text": json.dumps(ans), "cost": 0.0, "tokens_in": 0, "tokens_out": 0, "model": "none", "role": "pipeline", "purpose": "tested_book"}})
+        finally:
+            self.repairer = rep
+
     def take_impl(self, a: dict) -> dict:
         """An implementation of a coherent claim: the idea pipeline, with the claim's attempt-adjusted bar."""
         P, mv = self.P, a["move"]; c = self.tree.claims[mv["claim"]]
         p = self.vet(a)
         if p.get("strategy") is not None:
             p["idea"] = c["name"]
-        r = P.evaluate(p, {"member": a["role"], "model": self.members[a["role"]]["id"], "round": self.round, "task": a["task"][:600], "claim": c["id"], "move": mv["move"]})
+        r = P.evaluate(p, {"member": a["role"], "model": (self.members.get(a["role"]) or {}).get("id", "none"), "round": self.round, "task": a["task"][:600], "claim": c["id"], "move": mv["move"]})
         tt = ((r.get("tune") or {}).get("tuned") or {}).get("tstat")
         tt = tt if tt is not None else (r.get("dev") or {}).get("tstat")
         k = 1 + sum(i.get("status") == "ok" for i in c["impls"])
@@ -266,7 +297,9 @@ class MechCouncil(Council):
         if hp is None and hz.get("ic"):                                       # the profile's horizon nearest the hold
             k = min(hz["ic"], key=lambda h: abs(int(h) - int(hz.get("hold") or 1))); hp = hz["ic"][k]
         upside = bool(hp and hp[1] is not None and hp[1] <= -2.0 and (tt or 0) < 0)      # the score ranks the coins the wrong way round, reliably
-        c["impls"].append({"campaign": P.campaign, "n": r["n"], "move": mv["move"], "status": r["status"], "t": tt, "upside_down": upside, "stage": r.get("stage") or r.get("error"),
+        dv = r.get("dev") or {}; g = dv.get("gross")
+        cshare = round(abs(dv.get("cost") or 0.0) / g, 2) if g is not None and g > 0 else None      # the share of the gross return that trading costs took
+        c["impls"].append({"campaign": P.campaign, "n": r["n"], "move": mv["move"], "status": r["status"], "t": tt, "upside_down": upside, "cost_share": cshare, "gross": g, "cost": dv.get("cost"), "turn_day": dv.get("turn_day"), "stage": r.get("stage") or r.get("error"),
                            "alarms": r.get("alarms") or [], "breadth": (r.get("tune") or {}).get("share")})
         return r
 
@@ -294,6 +327,7 @@ class MechCouncil(Council):
         rows, claims = [], []
         for a in answers:                                                     # one at a time: they share the panels
             mv = a["move"]
+            self.note_need(a["call"].get("text"), {"member": a["role"], "move": mv["kind"], "claim": mv.get("claim")})
             if mv["kind"] == "implement":
                 c = self.tree.claims[mv["claim"]]
                 if c["status"] != "coherent":                                 # a slow member's answer to a claim since closed
@@ -303,6 +337,10 @@ class MechCouncil(Council):
                 if mv["kind"] == "remeasure" and self.tree.claims[mv["claim"]]["status"] != "open":
                     self.log_calls([dict(a["call"], purpose="discarded")]); continue
                 claims.append(self.take_claim(a))
+                if claims[-1].get("status") == "coherent":                    # trade what was tested, at once
+                    tb = self.tested_book(claims[-1]["claim"])
+                    if tb is not None:
+                        rows.append(tb)
         sent = advance_round(rows, P, lambda r: P.save(r, t0))
         for r in rows:                                                        # the tree learns each implementation's final stage and a shot
             c = self.tree.claims[r["claim"]]

@@ -142,6 +142,10 @@ Portfolio (positions are weights on a fixed capital of 1; gross = sum of absolut
   top_bottom: {{"type": "top_bottom", "n_long": L, "n_short": S, "gross": 1.0, "weight": "equal", "hold_bars": H,
      "min_names": M}} - equal weights: long the L highest signals, short the S lowest; no book when fewer than M
      instruments have a signal. One-sided books (L or S = 0) put the whole gross on one side.
+     Optional "keep": K is a NO-TRADE BAND: a name already in the book stays while it still ranks within the top (bottom)
+     L + K, and only the places it leaves are refilled. Same number of names, far less trading when the ranking shuffles
+     near the cut-off; K about equal to L typically halves turnover. Use it (with "hold_bars": 1 or a short hold) when a
+     signal ranks coins well but costs take most of the gross return.
   basket: {{"type": "basket", "side": "long"|"short", "gross": g, "weight": "equal", "hold_bars": H, "when": "<formula>",
      "exclude_after_rise": {{"pct": p, "bars": n}}, "hedge": {{"instrument": "factor"|"majors", "ratio": r}}}} - equal
      weights on every eligible instrument where `when` is true; optional squeeze guard (a member that rose more than p

@@ -32,7 +32,8 @@ ORIGINS = ("venue", "literature", "knowledge", "data")
 KINDS = ("main", "side", "falsifier")
 DEFAULT = {"max_open": 14, "max_impl": 8, "max_measure": 3, "max_variants": 12, "base_p": 0.0228, "weak_t": 1.0, "none_t": 1.5,
            "share": 0.6, "weak_share": 0.5, "near_t": 0.5, "side_share": 0.5, "data_extra_t": 0.5, "anomalies_top": 6, "anomaly_asks": 2,
-           "universe": {"min_adv_usd": 2e6, "adv_days": 7, "min_history_days": 60}, "min_trades": 50, "min_clusters": 20}
+           "universe": {"min_adv_usd": 2e6, "adv_days": 7, "min_history_days": 60}, "min_trades": 50, "min_clusters": 20,
+           "book": {"n": 10, "min": 25, "n_gated": 6, "min_gated": 15}}
 
 CLAIM_ANSWER = """CLAIMS AND PREDICTIONS. Your task this round is a CLAIM, not a strategy. A claim is an economic mechanism stated so that it
 can be wrong: who is FORCED or biased into trading, who takes the other side, and why the price has not adjusted. Then the
@@ -92,13 +93,32 @@ MOVES = {
     "regime": "regime: the profit sat in one period; add the market-state condition the mechanism implies (when is the forcing active?) as a where() gate or a timing basket",
     "swap_input": "swap_input: measure the forcing with another input that held in the predictions (a different proxy for the same quantity), keep the book",
     "flip": "flip: the last implementation traded the claim UPSIDE DOWN (its score's top names underperformed, as the claim itself predicts for high values); the score must be the NEGATIVE of the formula so the book is long what the claim says outperforms. Change nothing else",
+    "cut_turnover": "cut_turnover: trading costs took most of what the signal earned (see the claim's last implementation: its gross return and its costs). Keep the score and the names; TRADE LESS: add \"keep\": K to the top_bottom book (a no-trade band: a held name stays while it ranks within the top or bottom n + K; put K in the grid, around n), with \"hold_bars\": 1 or a short hold; or smooth the score with ema() so the ranking changes slowly. Do not add conditions",
     "combine": "combine: blend this claim's score with the score of another coherent claim in the tree whose returns should differ (a sum of ranks), same book",
 }
 
 
+NEED = """IF THE TOOLS CANNOT EXPRESS IT. If what the claim or the strategy really needs cannot be written in the strategy language or
+measured by the tests (a way to enter or exit, an order type, a portfolio rule, a kind of test, a statistic of the accounts), do
+not bend the idea to fit silently: do the best version you can AND add to your answer
+  "engine_needed": {"what": "<the missing capability, one sentence>", "why": "<what it would let this claim do, and how much it matters>"}
+A person reads these requests between campaigns and builds the ones that come up; the no-trade band of the top_bottom book
+("keep") exists because trading costs were killing signals that ranked coins well. Ask only for what is truly missing."""
+
+
+def needs_text(path: str, limit: int = 12) -> str:
+    """The engine requests filed so far (engine_requests.jsonl in the tree's folder), newest last."""
+    if not os.path.exists(path):
+        return ""
+    rows = [json.loads(x) for x in open(path)][-limit:]
+    if not rows:
+        return ""
+    return "ENGINE REQUESTS ALREADY FILED (do not repeat them):\n" + "\n".join(f"- {r.get('what', '')[:200]}" for r in rows)
+
+
 def spec_of(cfg: dict) -> dict:
     t = cfg.get("tree") if isinstance(cfg.get("tree"), dict) else {}
-    return {**DEFAULT, **t, "universe": {**DEFAULT["universe"], **(t.get("universe") or {})}}
+    return {**DEFAULT, **t, "universe": {**DEFAULT["universe"], **(t.get("universe") or {})}, "book": {**DEFAULT["book"], **(t.get("book") or {})}}
 
 
 def z_needed(attempts: int, base_p: float = DEFAULT["base_p"]) -> float:
@@ -318,6 +338,35 @@ def clean_prediction(p: dict) -> dict:
             "hold": list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {})}
 
 
+def tested_book(c: dict, venue: str, universe: dict, min_variants: int = 4, max_variants: int = 16, book: dict | None = None) -> dict | None:
+    """A coherent claim's first implementation, written by the pipeline: the book its main prediction was TESTED as (the
+    main formula, its grid and its holding periods; long the top and short the bottom of the ranking), so nothing is lost
+    between the test and the strategy. Only for a cross test; a timing claim is implemented by a member. An idea answer."""
+    m = next(p for p in c["predictions"].values() if p["kind"] == "main")
+    if m["test"] != "cross" or m["expect"] not in ("high", "low"):
+        return None
+    expr = m["expr"] if m["expect"] == "high" else f"0 - ({m['expr']})"
+    bk = {**DEFAULT["book"], **(book or {})}
+    gated = "where(" in m["expr"]; n = int(bk["n_gated"] if gated else bk["n"])
+    grid = {k: list(v) for k, v in (m.get("grid") or {}).items()}
+    while "H" in grid or "N" in grid or "K" in grid:                          # the prediction's own parameter names win
+        return None
+    grid["H"] = list(m["hold"])
+    size = lambda: math.prod(len(v) for v in grid.values())
+    pf = {"type": "top_bottom", "n_long": n, "n_short": n, "gross": 1.0, "weight": "equal", "hold_bars": "$H", "min_names": int(bk["min_gated"] if gated else bk["min"])}
+    if size() < min_variants:
+        grid["K"] = [0, n]; pf["keep"] = "$K"
+    if size() < min_variants:
+        grid["N"] = [n, n + 4]; pf["n_long"] = pf["n_short"] = "$N"
+    if not min_variants <= size() <= max_variants:
+        return None
+    return {"idea": c["name"], "hypothesis": f"{c['mechanism']['forced']} {c['mechanism']['counterparty']} {c['mechanism']['persists']}"[:1500],
+            "differs_from_earlier": "the book the claim's main prediction was tested as", "move": "tested_book",
+            "strategy": {"schema": "strategy/1", "name": f"{c['name'][:60]} (tested book)", "bar": m["bar"],
+                         "universe": {"venue": venue, "kind": "perp", **universe}, "signal": {"type": "expression", "expr": expr}, "portfolio": pf},
+            "grid": grid}
+
+
 def last_impl(c: dict) -> dict | None:
     return c["impls"][-1] if c["impls"] else None
 
@@ -327,10 +376,15 @@ def next_move(c: dict) -> str:
     im = last_impl(c); tried = [i.get("move") for i in c["impls"]]
     if im is None:
         return "first"
+    if len(c["impls"]) == 1 and im.get("move") == "tested_book" and im.get("status") != "ok":
+        return "first"                                                        # the pipeline's own book could not be built: a member writes the first one
     stage = str(im.get("stage") or ""); t = im.get("t")
     pick = lambda *names: next((n for n in names if n not in tried[-3:]), names[0])
     if im.get("upside_down") and "flip" not in tried:
         return "flip"
+    cs = im.get("cost_share")
+    if im.get("status") == "ok" and cs is not None and cs >= 0.4 and "cut_turnover" not in tried and (t is None or t < 2.0):
+        return "cut_turnover"
     if im.get("status") != "ok":
         return "first" if all(i.get("status") != "ok" for i in c["impls"]) else pick("swap_input", "change_horizon")
     if "made" in " ".join(im.get("alarms") or []) and (t or 0) >= 1:
@@ -376,7 +430,9 @@ def claim_text(c: dict, full: bool = True) -> str:
         L.append(f"  {m['forced'][:200]}")
         L.append("  predictions: " + ", ".join(f"{p['id']} {p['kind']} {(p.get('result') or {}).get('state', 'untested')}" + (f" (t {(p.get('result') or {}).get('med_t'):+.1f})" if (p.get("result") or {}).get("med_t") is not None else "") for p in c["predictions"].values()))
     for i in c["impls"][-(6 if full else 2):]:
-        L.append(f"  implementation {i.get('campaign')} #{i.get('n')} [{i.get('move')}]: " + (f"tuned t {i['t']:+.2f}, " if i.get("t") is not None else "") + str(i.get("stage") or i.get("status"))[:200])
+        L.append(f"  implementation {i.get('campaign')} #{i.get('n')} [{i.get('move')}]: " + (f"tuned t {i['t']:+.2f}, " if i.get("t") is not None else "")
+                 + (f"gross {i['gross']:+.1f}%/yr, costs {i['cost']:+.1f}%/yr, " if i.get("gross") is not None and i.get("cost") is not None else "")
+                 + str(i.get("stage") or i.get("status"))[:200])
     if c.get("abandoned"):
         L.append(f"  abandoned: {c['abandoned'][:200]}")
     return "\n".join(L)

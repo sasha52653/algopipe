@@ -9,7 +9,7 @@ from test_council import Fake, make, SPEC
 from test_tune import idea_cfg, idea, SP  # noqa: F401
 
 PARSE = lambda e, bar: LP.E.parse(e, 6)
-EASY = {"base_p": 0.9999, "share": 0.0, "weak_t": -1e9, "weak_share": 0.0, "near_t": -1e9, "none_t": 1e9, "min_trades": 5, "min_clusters": 2, "universe": {"min_adv_usd": 0, "min_history_days": 5}}
+EASY = {"base_p": 0.9999, "share": 0.0, "weak_t": -1e9, "weak_share": 0.0, "near_t": -1e9, "none_t": 1e9, "min_trades": 5, "min_clusters": 2, "universe": {"min_adv_usd": 0, "min_history_days": 5}, "book": {"n": 2, "min": 6}}
 
 
 def claim(name="forced sellers rebound", main="-mom(bars=$L)", extra=None, **kw):
@@ -107,6 +107,10 @@ def test_scheduler_and_typed_moves(tmp_path):
     im(move="regime", t=-5.0, stage="development only (the grid is not broadly profitable: 0 of 8", upside_down=True); assert M.next_move(a) == "flip"
     im(move="flip", t=0.5, stage="development only (the grid is not broadly profitable: 3 of 8", upside_down=True); assert M.next_move(a) != "flip"
     a["impls"] = a["impls"][:4]
+    im(move="first", t=1.2, stage="development only (the walk-forward-tuned result did not pass the gate)", cost_share=0.7, gross=30.0, cost=-21.0)
+    assert M.next_move(a) == "cut_turnover" and "keep" in M.MOVES["cut_turnover"] and "costs -21.0%/yr" in M.claim_text(a)
+    im(move="cut_turnover", t=1.4, stage="x", cost_share=0.6, gross=30.0, cost=-18.0); assert M.next_move(a) != "cut_turnover"
+    a["impls"] = a["impls"][:4]
     txt = M.tree_text(t, a["id"])
     assert "COHERENT" in txt and "REFUTED" in txt and "implementation x #4 [diversify]" in txt and "forced:" in txt
     t.save(); t2 = M.Tree(str(tmp_path / "tree"))
@@ -126,37 +130,49 @@ def model(log):
             return idea(name="whatever the model calls it")
         if "MOVE: measure again" in user:
             return json.dumps({"claim": "x", "predictions": [dict(claim()["predictions"][0], expr="-mom(bars=$L) - 0.2 * mom(bars=12)")]})
-        return json.dumps(claim())
+        return json.dumps(claim(engine_needed={"what": "a limit order that rests at the bid", "why": "halves the cost"}))
     return fn
 
 
-def test_council_claim_then_implementation_one_shot_and_the_tree_persists(idea_cfg, tmp_path, monkeypatch):
+def test_council_claim_then_the_tested_book_one_shot_and_the_tree_persists(idea_cfg, tmp_path, monkeypatch):
     seen = []; c = mech_cfg(idea_cfg, tmp_path)
     monkeypatch.setattr(CO, "Client", make({"gpt": model(seen), "haiku": lambda s, u: "x", "lead": lambda s, u: "x"}))
     spec = dict(SPEC, members=SPEC["members"][:1])
     pl = LP.Pilot(c, None, log=lambda m: None); co = MC.MechCouncil(pl, spec, "brief", None)
     assert "CLAIMS AND PREDICTIONS" in co.system_claim and "IDEAS AND GRIDS" not in co.system_claim and "IMPLEMENT a coherent claim" in co.system
-    co.run(max_rounds=2)
+    assert "IF THE TOOLS CANNOT EXPRESS IT" in co.system and "IF THE TOOLS CANNOT EXPRESS IT" in co.system_claim
+    co.run(max_rounds=1)
     t = co.tree; (cl,) = t.claims.values()
-    assert "MOVE: new claim" in seen[0] and "MOVE: implement claim C1" in seen[1] and "first implementation" in seen[1]
-    assert "forced: leveraged longs" in seen[1] and "result: HOLDS" in seen[1]             # the implementer reads the claim's measured predictions
+    assert "MOVE: new claim" in seen[0] and len(seen) == 1                    # one model call: the claim. The first strategy is the pipeline's
     p1, p2, p3 = (cl["predictions"][k] for k in ("p1", "p2", "p3"))
     assert p1["result"]["tested"] == 4 and p1["result"]["unit"] == "%/yr" and p2["result"]["unit"] == "bps/trade" and p3["result"]["state"] == "holds"
     assert p1["attempts"] == 1 and cl["measured"] == 1 and cl["coherence"]["ok"]
-    (r,) = pl.rows
-    assert r["status"] == "ok" and r["claim"] == "C1" and r["move"] == "first" and r["idea"] == cl["name"]          # the idea is the claim, whatever the model wrote
-    assert cl["impls"][0]["n"] == 1 and cl["impls"][0]["move"] == "first"
+    (r,) = pl.rows                                                            # the book the main prediction was tested as, in the same round
+    assert r["status"] == "ok" and r["claim"] == "C1" and r["move"] == "tested_book" and r["member"] == "pipeline" and r["idea"] == cl["name"] and r["cost"] == 0
+    assert r["strategy"]["signal"]["expr"] in ("-mom(bars=3)", "-mom(bars=6)") and r["strategy"]["portfolio"]["hold_bars"] in (2, 4)
+    assert r["tune"]["grid"] == {"L": [3, 6], "H": [2, 4]} and r["strategy"]["portfolio"]["n_long"] == 2
+    im = cl["impls"][0]
+    assert im["n"] == 1 and im["move"] == "tested_book" and "cost_share" in im and im["turn_day"] is not None
     assert r.get("validation") and cl["status"] == "shot" and cl["shot"]["n"] == 1
+    need = [json.loads(x) for x in open(os.path.join(str(tmp_path / "tree"), "engine_requests.jsonl"))]
+    assert need[0]["what"] == "a limit order that rests at the bid" and need[0]["member"] == "explorer" and need[0]["move"] == "claim"
     ev = [json.loads(x) for x in open(os.path.join(c["out"], "claims.jsonl"))]
     assert ev[0]["status"] == "coherent" and ev[0]["claim"] == "C1" and set(ev[0]["predictions"]) == {"p1", "p2", "p3"}
     rounds = [json.loads(x) for x in open(os.path.join(c["out"], "rounds.jsonl"))]
-    assert rounds[1]["moves"]["explorer"]["kind"] == "claim" and rounds[2]["moves"]["explorer"] == {"kind": "implement", "claim": "C1", "move": "first"}
+    assert rounds[1]["moves"]["explorer"]["kind"] == "claim" and rounds[1]["proposals"] == [1] and rounds[1]["validated"] == [1]
     assert not any("Set each member's next task" in u for u in Fake.prompts)   # no orchestrator call
+    # a low-side claim is traded the right way up, and a timing claim is left to a member
+    low = copy.deepcopy(cl); low["predictions"]["p1"]["expect"] = "low"
+    assert M.tested_book(low, "hyperliquid", {})["strategy"]["signal"]["expr"] == "0 - (-mom(bars=$L))"
+    tim = copy.deepcopy(cl); tim["predictions"]["p1"]["test"] = "timing"; assert M.tested_book(tim, "hyperliquid", {}) is None
+    one = copy.deepcopy(cl); one["predictions"]["p1"].update(grid={}, expr="vsurge()", hold=[3])
+    tb = M.tested_book(one, "hyperliquid", {}); assert tb["grid"] == {"H": [3], "K": [0, 10], "N": [10, 14]} and tb["strategy"]["portfolio"]["keep"] == "$K"
     # the next campaign starts from the tree: the closed claim is shown and cannot be proposed again
     c2 = LP.load_config(dict(c, out=c["out"] + "2", campaign="t2")); seen2 = []
     monkeypatch.setattr(CO, "Client", make({"gpt": model(seen2), "haiku": lambda s, u: "x", "lead": lambda s, u: "x"}))
     pl2 = LP.Pilot(c2, None, log=lambda m: None); co2 = MC.MechCouncil(pl2, spec, "brief", None); co2.run(max_rounds=1)
     assert "CLOSED (had its validation shot)" in seen2[0] and len(co2.tree.claims) == 1
+    assert "ENGINE REQUESTS ALREADY FILED" in seen2[0] and "rests at the bid" in seen2[0]
     e2 = [json.loads(x) for x in open(os.path.join(c2["out"], "claims.jsonl"))]
     assert e2[0]["status"] == "invalid" and "already in the tree" in e2[0]["errors"][0]
 

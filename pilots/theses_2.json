@@ -5,7 +5,7 @@
   "store": "~/algopipe-research/btstore",
   "runs": "~/algopipe-runs",
   "out": "~/algopipe-runs/pilots/theses-2",
-  "bt_fingerprint": "0a5845ce8a1de73d",
+  "bt_fingerprint": "6fb0314fdadf5cc7",
   "model": {
     "id": "anthropic/claude-sonnet-5.5",
     "key_file": "~/.config/algopipe/openrouter.key",

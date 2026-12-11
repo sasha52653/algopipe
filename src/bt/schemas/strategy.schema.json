@@ -263,6 +263,10 @@
      "type": "integer",
      "minimum": 1
     },
+    "keep": {
+     "type": "integer",
+     "minimum": 0
+    },
     "share_per_side": {
      "type": "number",
      "exclusiveMinimum": 0,

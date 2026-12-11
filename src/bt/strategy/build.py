@@ -23,7 +23,7 @@ class InvalidSpec(ValueError):
     pass
 
 
-PORTFOLIO_KEYS = {"top_bottom": {"n_long", "n_short", "gross", "weight", "min_names"},
+PORTFOLIO_KEYS = {"top_bottom": {"n_long", "n_short", "gross", "weight", "min_names", "keep"},
                   "bucket_neutral": {"share_per_side", "weight", "neutral_to", "gross", "min_names", "min_per_bucket", "min_held", "buckets"},
                   "basket": {"side", "gross", "weight", "exclude_after_rise", "hedge", "when"},
                   "pair": {"join", "main_side", "partner_side", "size", "when", "by_sign"},
