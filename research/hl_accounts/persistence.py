@@ -52,6 +52,7 @@ def main(days_dir, mdir, out):
             df = pd.DataFrame({k: s[k] for k in ("mark_edge", "edge", "vol60", "taker", "liq60", "gross", "age")}, index=names)
             sample[day] = df[s["_known"] & (s["idle"] <= 60)]
     C.run(days_dir, None, [], to=LAST, on_day=on_day, log=lambda m: None)
+    print("replay done:", len(snaps), "month starts,", len(sample), "sample days", flush=True)
     res = {"persistence": {}, "horizon": {}}
     # ---- 1. persistence, month to month
     months = sorted(snaps)
@@ -87,7 +88,7 @@ def main(days_dir, mdir, out):
         d = pd.read_parquet(f, columns=["user", "coin", "t1", "pos0", "pos1", "notional", "taker", "n", "px"])
         d = d[(d["n"] == 1) & (d["notional"] > 0) & ~d["coin"].astype(str).str.startswith("#")]
         d = d[d["coin"].astype(str).isin(px.columns)]
-        st = sample[day]; d = d[d["user"].astype(str).isin(st.index)]
+        st = sample[day]
         sgn = np.sign(d["pos1"] - d["pos0"]).to_numpy(); m0 = (d["t1"].to_numpy() // 60000).astype(np.int64)
         ci = px.columns.get_indexer(d["coin"].astype(str)); P = px.to_numpy(); mi = px.index.to_numpy()
         fill = d["px"].to_numpy(float); mk = {}
@@ -99,9 +100,10 @@ def main(days_dir, mdir, out):
             mk[h] = sgn * (v / fill - 1) * 1e4
         M = pd.DataFrame(mk, index=d.index); M["w"] = d["notional"].to_numpy(); M["taker"] = (d["taker"].to_numpy() > 0.5 * d["notional"].to_numpy())
         M = M[np.isfinite(M[list(HORIZONS)]).all(axis=1) & (M[list(HORIZONS)].abs() < 3000).all(axis=1)]
-        us = d.loc[M.index, "user"].astype(str).to_numpy()
-        for g, mask in groups(st).items():
-            sel = M[np.isin(us, st.index[mask.to_numpy()])]
+        G = pd.DataFrame(groups(st)); flags = G.reindex(d.loc[M.index, "user"].astype(str).to_numpy()).fillna(False).to_numpy(bool)   # a hashed lookup per fill
+        print(day, len(M), "single fills", flush=True)
+        for gi, g in enumerate(G.columns):
+            sel = M[flags[:, gi]]
             for side, x in (("taker", sel[sel["taker"]]), ("maker", sel[~sel["taker"]])):
                 a = acc.setdefault((g, side), {"n": 0, "w": 0.0, **{h: 0.0 for h in HORIZONS}, **{f"e{h}": 0.0 for h in HORIZONS}})
                 a["n"] += len(x); a["w"] += float(x["w"].sum())
