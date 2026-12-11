@@ -67,6 +67,14 @@ def stats(x: pd.Series) -> dict:
             "sharpe": round(float(x.mean() / x.std() * np.sqrt(365)), 2), "maxdd": round(float((1 - eq / eq.cummax()).max() * 100), 1)}
 
 
+def drop(P, keep=None):
+    for k in [k for k in P.sess.panels if k != keep]:
+        del P.sess.panels[k]
+    for ck in list(P.sess.ctx):
+        del P.sess.ctx[ck]
+    gc.collect()
+
+
 def main(cfg_path, out, dev_only=False):
     cfg = load_config(cfg_path); P = Pilot(cfg, None, log=lambda m: None); tree = M.Tree(cfg["tree"]["path"])
     res = {"signals": {}, "dev": {}, "choice": {}, "validation": {}}; dev_d, val_d = {}, {}
@@ -91,12 +99,12 @@ def main(cfg_path, out, dev_only=False):
             continue
         vw = P.tcfg["validation"]["windows"][0]; dk = vw["data"]
         del cx, x, o; gc.collect()
-        P.keep_panels({dk}, dev=False)                                        # the validation tables alone: both do not fit in memory
+        drop(P, keep=dk)                                                      # the validation tables alone: both do not fit in memory
         cxv = P.sess.context(dk, {"universe": dict(UNI)}); xv, _ = composite(cxv, sigs)
         s = strat(bar, best[0]["keep"], best[0]["hold"])
         o = api.backtest(s, P.datas[dk], P.ex, P.store, vw["from"], vw["to"], panel=P.sess.panel(dk), signal=xv, cx=cxv)
         m = o["metrics"]; val_d[bar] = daily(o["ledger"].bars)
-        del cxv, xv, o; gc.collect(); P.keep_panels(set(), dev=False)
+        del cxv, xv, o; drop(P)
         res["validation"][bar] = {"net": round(float(m["net"]), 1), "t": round(float(m["tstat"]), 2), "gross": round(float(m["gross"]), 1), "cost": round(float(m["cost"]), 1),
                                   "turn_day": round(float(m["turn_day"]), 3), "maxdd": round(float(m["maxdd"]), 1), "top_instrument_share": m.get("top_instrument_share")}
     both = lambda d: pd.concat([d["4h"], d["1d"]], axis=1).mean(axis=1, skipna=False) if len(d) == 2 else pd.Series(dtype=float)
