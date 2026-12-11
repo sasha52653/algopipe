@@ -27,14 +27,26 @@ def formulas(bar: str) -> list[str]:
     return out
 
 
+def cohort_formulas(bar: str, names: list[str]) -> list[str]:
+    """Each cohort's net position, its change, and its flow summed over a few spans; flows are 4-hour steps."""
+    spans = (1, 6, 18, 42) if bar == "4h" else (1, 3, 7, 14)
+    out = []
+    for n in names:
+        net = f"ext(name='hl_cnet', field='{n}')"
+        out += [net, f"delta({net}, {spans[1]})"] + [f"sum(ext(name='hl_cflow', field='{n}'), {k})" for k in spans]
+    return out
+
+
 def main(cfg_path, out, bars=None):
     cfg = load_config(cfg_path); P = Pilot(cfg, None, log=lambda m: None); res = {}
+    names = COHORTS
+    FORMULAS = (lambda bar: cohort_formulas(bar, names)) if names else formulas
     for bar in bars or P.bars:
         t0 = time.time(); P.use(bar)
         cx = P.sess.context(P.dk, {"universe": {**SC.UNIVERSE, **((cfg.get("screen") or {}).get("universe") or {})}})
         mv = cx.panel; w = dev_window(P.tcfg)
         fee, slip = EX.cost_rates(P.ex, list(mv.instruments)); cost = float(np.median(fee + slip))
-        sc = SC.run(cx, mv["close"], mv.times, w["from"], w["to"], bar, cost, 0.1, formulas=formulas(bar), funding=mv["funding"] if "funding" in mv.fields else None)
+        sc = SC.run(cx, mv["close"], mv.times, w["from"], w["to"], bar, cost, 0.1, formulas=FORMULAS(bar), funding=mv["funding"] if "funding" in mv.fields else None)
         cov = {}
         if "ctx.oi" in mv.fields:
             seen = np.asarray(E.evaluate(E.parse("ext(name='hl_acct', field='oi_seen')", cx.bpd), cx), float)
@@ -43,10 +55,16 @@ def main(cfg_path, out, bars=None):
             cov = {str(k)[:7]: round(float(v), 3) for k, v in r.median(axis=1).resample("MS").median().items() if np.isfinite(v)}
         res[bar] = {k: v for k, v in sc.items() if k != "all"} | {"coverage": cov, "seconds": round(time.time() - t0)}
         print(bar, sc["tests"], "tests", sc["discoveries"], "discoveries", len(sc["survivors"]), "pay after costs", "| coverage", cov, flush=True)
-        for s in sc["survivors"][:15]:
+        res[bar]["all_best"] = sorted(({"formula": r["formula"], "h": r["h"], "t": r["t"], "net": r.get("net_abs")} for r in sc["all"]), key=lambda r: -abs(r["t"]))[:40]
+        for s in sc["survivors"][:25]:
             print("  ", s["formula"][:110], s["direction"][:4], s["h"], s["net"], round(s["t"], 2), f"{s['years_held']}/{s['years']}", flush=True)
     json.dump(res, open(out, "w"), indent=1, default=float)
 
 
+COHORTS: list[str] = []
+
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3:] or None)
+    a = sys.argv[1:]
+    if "--cohorts" in a:
+        i = a.index("--cohorts"); COHORTS = [c["name"] for c in json.load(open(a[i + 1]))["cohorts"]]; del a[i:i + 2]
+    main(a[0], a[1], a[2:] or None)

@@ -24,23 +24,21 @@
   "data": {
     "hl_dev": {
       "schema": "data/1",
-      "snapshot": "research-20261211-hlacct",
+      "snapshot": "research-20261211-hlcoh1",
       "venue": "hyperliquid",
       "bar": "4h",
       "tables": [
         "bars",
         "funding",
-        "asset_ctx",
-        "ext:hl_minute",
-        "ext:hl_oiflow",
-        "ext:hl_prem",
-        "ext:hl_book",
+        "hl_flow",
         "ext:hl_acct",
         "ext:hl_aflow",
-        "ext:hl_conc"
+        "ext:hl_conc",
+        "ext:hl_cnet",
+        "ext:hl_cflow"
       ],
       "from": "2025-02-01 00:00",
-      "to": "2026-03-21 00:00",
+      "to": "2026-06-21 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -62,42 +60,24 @@
         "hyperliquid_api",
         "hyperliquid_s3"
       ]
-    },
-    "bn_dev": {
-      "schema": "data/1",
-      "snapshot": "research-20261207-0508-ext-bnannounce",
-      "venue": "binance",
-      "bar": "4h",
-      "tables": [
-        "bars",
-        "funding",
-        "positioning"
-      ],
-      "from": "2020-12-01 00:00",
-      "to": "2026-03-21 00:00",
-      "factor": "binance:perp:BTCUSDT",
-      "precision": "float32",
-      "funding_time_round": "1m"
     },
     "hl_v": {
       "schema": "data/1",
-      "snapshot": "research-20261211-hlacct",
+      "snapshot": "research-20261211-hlcoh1",
       "venue": "hyperliquid",
       "bar": "4h",
       "tables": [
         "bars",
         "funding",
-        "asset_ctx",
-        "ext:hl_minute",
-        "ext:hl_oiflow",
-        "ext:hl_prem",
-        "ext:hl_book",
+        "hl_flow",
         "ext:hl_acct",
         "ext:hl_aflow",
-        "ext:hl_conc"
+        "ext:hl_conc",
+        "ext:hl_cnet",
+        "ext:hl_cflow"
       ],
-      "from": "2025-09-01 00:00",
-      "to": "2026-09-21 00:00",
+      "from": "2026-03-01 00:00",
+      "to": "2026-11-25 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -116,52 +96,23 @@
         }
       ]
     },
-    "bn_v": {
-      "schema": "data/1",
-      "snapshot": "research-20261207-0508-ext-bnannounce",
-      "venue": "binance",
-      "bar": "4h",
-      "tables": [
-        "bars",
-        "funding",
-        "positioning"
-      ],
-      "from": "2025-06-15 00:00",
-      "to": "2026-12-01 00:00",
-      "factor": "binance:perp:BTCUSDT",
-      "precision": "float32",
-      "funding_time_round": "1m"
-    },
-    "bn1d_dev": {
-      "schema": "data/1",
-      "snapshot": "research-20261207-0508-ext-bnannounce",
-      "venue": "binance",
-      "bar": "1d",
-      "tables": [
-        "bars",
-        "funding",
-        "positioning"
-      ],
-      "from": "2020-06-01 00:00",
-      "to": "2026-03-21 00:00",
-      "factor": "binance:perp:BTCUSDT",
-      "precision": "float32",
-      "funding_time_round": "1m"
-    },
     "hl1d_dev": {
       "schema": "data/1",
-      "snapshot": "research-20261211-hlacct",
+      "snapshot": "research-20261211-hlcoh1",
       "venue": "hyperliquid",
       "bar": "1d",
       "tables": [
         "bars",
         "funding",
+        "hl_flow",
         "ext:hl_acct",
         "ext:hl_aflow",
-        "ext:hl_conc"
+        "ext:hl_conc",
+        "ext:hl_cnet",
+        "ext:hl_cflow"
       ],
       "from": "2025-02-01 00:00",
-      "to": "2026-03-21 00:00",
+      "to": "2026-06-21 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -177,37 +128,24 @@
           "as": "bn"
         }
       ]
-    },
-    "bn1d_v": {
-      "schema": "data/1",
-      "snapshot": "research-20261207-0508-ext-bnannounce",
-      "venue": "binance",
-      "bar": "1d",
-      "tables": [
-        "bars",
-        "funding",
-        "positioning"
-      ],
-      "from": "2025-06-01 00:00",
-      "to": "2026-12-01 00:00",
-      "factor": "binance:perp:BTCUSDT",
-      "precision": "float32",
-      "funding_time_round": "1m"
     },
     "hl1d_v": {
       "schema": "data/1",
-      "snapshot": "research-20261211-hlacct",
+      "snapshot": "research-20261211-hlcoh1",
       "venue": "hyperliquid",
       "bar": "1d",
       "tables": [
         "bars",
         "funding",
+        "hl_flow",
         "ext:hl_acct",
         "ext:hl_aflow",
-        "ext:hl_conc"
+        "ext:hl_conc",
+        "ext:hl_cnet",
+        "ext:hl_cflow"
       ],
-      "from": "2025-09-01 00:00",
-      "to": "2026-09-21 00:00",
+      "from": "2026-03-01 00:00",
+      "to": "2026-11-25 00:00",
       "factor": "hl:perp:BTC",
       "flow_from": "bn",
       "funding_time_round": "none",
@@ -223,106 +161,6 @@
           "as": "bn"
         }
       ]
-    },
-    "hl1h_dev": {
-      "schema": "data/1",
-      "snapshot": "research-20261211-hlacct",
-      "venue": "hyperliquid",
-      "bar": "1h",
-      "tables": [
-        "bars",
-        "funding",
-        "asset_ctx",
-        "hl_flow",
-        "ext:hl_minute",
-        "ext:hl_oiflow",
-        "ext:hl_prem",
-        "ext:hl_book",
-        "ext:hl_acct",
-        "ext:hl_aflow",
-        "ext:hl_conc"
-      ],
-      "factor": "hl:perp:BTC",
-      "flow_from": "bn",
-      "funding_time_round": "none",
-      "extra": [
-        {
-          "venue": "binance",
-          "kind": "perp",
-          "tables": [
-            "bars",
-            "funding",
-            "positioning"
-          ],
-          "join": "asset",
-          "as": "bn"
-        }
-      ],
-      "sources": [
-        "hyperliquid_api",
-        "hyperliquid_s3"
-      ],
-      "precision": "float32",
-      "from": "2025-02-01 00:00",
-      "to": "2026-03-21 00:00"
-    },
-    "hl1h_v": {
-      "schema": "data/1",
-      "snapshot": "research-20261211-hlacct",
-      "venue": "hyperliquid",
-      "bar": "1h",
-      "tables": [
-        "bars",
-        "funding",
-        "asset_ctx",
-        "hl_flow",
-        "ext:hl_minute",
-        "ext:hl_oiflow",
-        "ext:hl_prem",
-        "ext:hl_book",
-        "ext:hl_acct",
-        "ext:hl_aflow",
-        "ext:hl_conc"
-      ],
-      "factor": "hl:perp:BTC",
-      "flow_from": "bn",
-      "funding_time_round": "none",
-      "extra": [
-        {
-          "venue": "binance",
-          "kind": "perp",
-          "tables": [
-            "bars",
-            "funding",
-            "positioning"
-          ],
-          "join": "asset",
-          "as": "bn"
-        }
-      ],
-      "sources": [
-        "hyperliquid_api",
-        "hyperliquid_s3"
-      ],
-      "precision": "float32",
-      "from": "2025-09-01 00:00",
-      "to": "2026-09-21 00:00"
-    },
-    "bn1h_dev": {
-      "schema": "data/1",
-      "snapshot": "research-20261209-hl1h",
-      "venue": "binance",
-      "bar": "1h",
-      "tables": [
-        "bars",
-        "funding",
-        "positioning"
-      ],
-      "from": "2023-10-01 00:00",
-      "to": "2026-03-21 00:00",
-      "factor": "binance:perp:BTCUSDT",
-      "precision": "float32",
-      "funding_time_round": "1m"
     }
   },
   "gate": "net > 0 and tstat >= 2",
@@ -337,69 +175,20 @@
   "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
   "same_idea_corr": 0.7,
   "timeframes": {
-    "1h": {
-      "dev": {
-        "data": "hl1h_dev",
-        "from": "2025-08-01 00:00",
-        "to": "2026-03-21 00:00",
-        "also": [
-          {
-            "name": "binance 1h, same period",
-            "data": "bn1h_dev",
-            "from": "2025-08-01 00:00",
-            "to": "2026-03-21 00:00",
-            "gate": "net > 0"
-          }
-        ]
-      },
-      "validation": {
-        "gate": "all(validation, net > 0 and tstat >= 1)",
-        "windows": [
-          {
-            "name": "hyperliquid_2026_mar_sep_1h",
-            "data": "hl1h_v",
-            "from": "2026-03-21 00:00",
-            "to": "2026-09-21 00:00"
-          }
-        ]
-      },
-      "holdout": {
-        "windows": []
-      },
-      "gate": "net > 0 and tstat >= 2",
-      "folds": {
-        "period": "half",
-        "min_share": 0.5,
-        "min_days": 60,
-        "min_folds": 2,
-        "max_year_share": 0.5
-      },
-      "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
-      "tradable_check": false
-    },
     "4h": {
       "dev": {
         "data": "hl_dev",
         "from": "2025-08-01 00:00",
-        "to": "2026-03-21 00:00",
-        "also": [
-          {
-            "name": "binance 4h, same period",
-            "data": "bn_dev",
-            "from": "2025-08-01 00:00",
-            "to": "2026-03-21 00:00",
-            "gate": "net > 0"
-          }
-        ]
+        "to": "2026-06-21 00:00"
       },
       "validation": {
         "gate": "all(validation, net > 0 and tstat >= 1)",
         "windows": [
           {
-            "name": "hyperliquid_2026_mar_sep_4h",
+            "name": "hyperliquid_2026_jun_nov_4h",
             "data": "hl_v",
-            "from": "2026-03-21 00:00",
-            "to": "2026-09-21 00:00"
+            "from": "2026-06-21 00:00",
+            "to": "2026-11-25 00:00"
           }
         ]
       },
@@ -408,11 +197,11 @@
       },
       "gate": "net > 0 and tstat >= 2",
       "folds": {
-        "period": "half",
-        "min_share": 0.5,
+        "period": "quarter",
+        "min_share": 0.99,
         "min_days": 60,
         "min_folds": 2,
-        "max_year_share": 0.5
+        "max_year_share": 0.8
       },
       "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
       "tradable_check": false
@@ -421,25 +210,16 @@
       "dev": {
         "data": "hl1d_dev",
         "from": "2025-08-01 00:00",
-        "to": "2026-03-21 00:00",
-        "also": [
-          {
-            "name": "binance daily, same period",
-            "data": "bn1d_dev",
-            "from": "2025-08-01 00:00",
-            "to": "2026-03-21 00:00",
-            "gate": "net > 0"
-          }
-        ]
+        "to": "2026-06-21 00:00"
       },
       "validation": {
         "gate": "all(validation, net > 0 and tstat >= 1)",
         "windows": [
           {
-            "name": "hyperliquid_2026_mar_sep_1d",
+            "name": "hyperliquid_2026_jun_nov_1d",
             "data": "hl1d_v",
-            "from": "2026-03-21 00:00",
-            "to": "2026-09-21 00:00"
+            "from": "2026-06-21 00:00",
+            "to": "2026-11-25 00:00"
           }
         ]
       },
@@ -449,11 +229,11 @@
       "tradable_check": false,
       "gate": "net > 0 and tstat >= 2",
       "folds": {
-        "period": "half",
-        "min_share": 0.5,
+        "period": "quarter",
+        "min_share": 0.99,
         "min_days": 60,
         "min_folds": 2,
-        "max_year_share": 0.5
+        "max_year_share": 0.8
       },
       "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)"
     }
@@ -586,43 +366,26 @@
   },
   "screen": {
     "q": 0.1,
-    "top": 25,
+    "top": 30,
     "universe": {
       "min_adv_usd": 2000000.0
     },
     "extra": [
-      "sum(ext(name='hl_minute', field='rv2'), {L})",
-      "sum(ext(name='hl_minute', field='rv2_down'), {L}) / sum(ext(name='hl_minute', field='rv2'), {L})",
-      "sum(ext(name='hl_minute', field='rv2'), {L}) / sum(ext(name='hl_minute', field='rv2'), 168)",
-      "sum(ext(name='hl_minute', field='oi_down'), {L})",
-      "sum(ext(name='hl_minute', field='oi_up'), {L})",
-      "sum(ext(name='hl_oiflow', field='oi_lu'), {L})",
-      "sum(ext(name='hl_oiflow', field='oi_su'), {L})",
-      "sum(ext(name='hl_oiflow', field='oi_sc'), {L})",
-      "sum(ext(name='hl_oiflow', field='oi_ll'), {L})",
-      "(sum(ext(name='hl_oiflow', field='oi_lu'), {L}) + sum(ext(name='hl_oiflow', field='oi_ll'), {L})) - (sum(ext(name='hl_oiflow', field='oi_su'), {L}) + sum(ext(name='hl_oiflow', field='oi_sc'), {L}))",
-      "sum(ext(name='hl_oiflow', field='oi_lu'), {L}) - sum(ext(name='hl_oiflow', field='oi_su'), {L})",
-      "sum(ext(name='hl_oiflow', field='oi_ll'), {L}) - sum(ext(name='hl_oiflow', field='oi_sc'), {L})",
-      "sum(ext(name='hl_prem', field='prem_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})",
-      "sum(ext(name='hl_prem', field='prem2_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L}) - (sum(ext(name='hl_prem', field='prem_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})) * (sum(ext(name='hl_prem', field='prem_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L}))",
-      "sum(ext(name='hl_book', field='spr_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})",
-      "sum(ext(name='hl_book', field='imb_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})",
-      "sum(ext(name='hl_book', field='r3'), {L}) / (sum(ext(name='hl_minute', field='rv2'), {L}) * sqrt(sum(ext(name='hl_minute', field='rv2'), {L})))",
-      "(sum(ext(name='hl_book', field='spr_sum'), {L}) / sum(ext(name='hl_prem', field='n'), {L})) / (sum(ext(name='hl_book', field='spr_sum'), 168) / sum(ext(name='hl_prem', field='n'), 168))"
+      "__COHORTS__"
     ]
   },
   "probation": true,
   "tune": {
     "min_variants": 4,
     "max_variants": 16,
-    "every_days": 61,
-    "min_history_days": 150,
-    "lookback_days": 240,
+    "every_days": 30,
+    "min_history_days": 90,
+    "lookback_days": 120,
     "min_obs": 60,
     "breadth": 0.6
   },
   "scout": {
-    "data": "Hyperliquid perps on 1h, 4h and daily bars from 2024: prices, 24h volume, hourly funding, open interest, premium over the oracle, order-book impact spread, intra-hour realised variance and falls/rises in open interest (from minute snapshots), liquidations by side and opening/closing taker flow (from May 2025); for the same coin on Binance: prices, taker buy/sell volume, funding, open interest, long/short ratios of all accounts and of top traders. Not held: order-book depth beyond the impact spread, individual accounts' positions, options, on-chain flows, news and social data."
+    "data": "Hyperliquid perps on 4h and daily bars from August 2025: prices, volume, hourly funding, liquidations by side and opening/closing taker flow, and - reconstructed from every fill - the position of every account in every coin, grouped into cohorts by account behaviour (timing skill, maker or taker, size, leverage accidents, unrealised profit, age); for the same coin on Binance: prices, taker volume, funding, open interest, long/short ratios. Not held: order-book depth, options, on-chain flows, news and social data."
   },
   "tree": {
     "path": "~/algopipe-runs/tree/hl-acct",

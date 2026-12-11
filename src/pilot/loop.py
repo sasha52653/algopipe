@@ -329,10 +329,12 @@ def fold_check(bars: pd.DataFrame, bar: str, spec: dict) -> dict:
     walk-forward test is this consistency across folds. With max_year_share set, no single year may earn more than that
     share of the development profit (all bars, partial years included): an edge earned mostly in one regime is not
     consistent. With period "half" the folds are half-years (2025H1, 2025H2, ...) instead of calendar years: for a short
-    history, where one calendar year would be most of the data. {positive, of, need, top_year, top_share, ok, years}."""
+    history, where one calendar year would be most of the data; with "quarter", quarters, for a history of about a year.
+    {positive, of, need, top_year, top_share, ok, years}."""
     per_day = 86400 * 10**9 // BAR_NS[bar]
     dt = pd.to_datetime(bars["time"].to_numpy() - 1, utc=True)
     yr = (np.array([f"{y}H{1 if m <= 6 else 2}" for y, m in zip(dt.year, dt.month)], dtype=object) if spec.get("period") == "half"
+          else np.array([f"{y}Q{(m - 1) // 3 + 1}" for y, m in zip(dt.year, dt.month)], dtype=object) if spec.get("period") == "quarter"
           else dt.year)
     g = bars["net"].groupby(yr)
     ys = {str(y): float(x.sum()) for y, x in g if len(x) >= float(spec.get("min_days", 90)) * per_day}
