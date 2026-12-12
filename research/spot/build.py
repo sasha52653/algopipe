@@ -38,6 +38,10 @@ def bars(root, sub):
     return d[["time", "sym", "close", "quote_volume", "tb"]]
 
 
+def ns(t: pd.Series) -> np.ndarray:
+    return pd.to_datetime(t, utc=True).dt.tz_localize(None).astype("datetime64[ns]").astype("int64").to_numpy()
+
+
 def unit(ratio: pd.Series):
     """The power of ten that brings a price ratio to about one, or None when it does not (another token)."""
     r = ratio[np.isfinite(ratio) & (ratio > 0)]
@@ -70,7 +74,7 @@ def main(root, spot_dir, check=None):
     for f in sorted(glob.glob(os.path.join(spot_dir, "upbit", "KRW-*.parquet"))):
         a = os.path.basename(f)[4:-8]; d = pd.read_parquet(f)
         if len(d):
-            kr.append(pd.DataFrame({"time": d["open_time"].astype("int64").to_numpy() + H4, "asset": a, "kr_c": d["close"].to_numpy(float), "kr_v": d["value_krw"].to_numpy(float)}))
+            kr.append(pd.DataFrame({"time": ns(d["open_time"]) + H4, "asset": a, "kr_c": d["close"].to_numpy(float), "kr_v": d["value_krw"].to_numpy(float)}))
     kr = pd.concat(kr, ignore_index=True) if kr else pd.DataFrame(columns=["time", "asset", "kr_c", "kr_v"])
     if kr["time"].dtype != np.int64 or (len(kr) and kr["time"].iloc[0] < 10**17):       # datetime64 in another unit
         raise ValueError("Upbit times are not nanoseconds")
@@ -86,7 +90,7 @@ def main(root, spot_dir, check=None):
     for f in sorted(glob.glob(os.path.join(spot_dir, "coinbase", "*-USD.parquet"))):
         a = os.path.basename(f)[:-12]; d = pd.read_parquet(f)
         if len(d):
-            cb.append(pd.DataFrame({"time": d["open_time"].astype("int64").to_numpy() + DAY, "asset": a, "cb_c": d["close"].to_numpy(float), "cb_qv": (d["close"] * d["volume"]).to_numpy(float)}))
+            cb.append(pd.DataFrame({"time": ns(d["open_time"]) + DAY, "asset": a, "cb_c": d["close"].to_numpy(float), "cb_qv": (d["close"] * d["volume"]).to_numpy(float)}))
     cb = pd.concat(cb, ignore_index=True) if cb else pd.DataFrame(columns=["time", "asset", "cb_c", "cb_qv"])
     if len(cb) and cb["time"].iloc[0] < 10**17:
         raise ValueError("Coinbase times are not nanoseconds")
