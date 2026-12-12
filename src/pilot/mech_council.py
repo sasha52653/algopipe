@@ -276,6 +276,8 @@ class MechCouncil(Council):
         self.log_calls(calls)
         cost = round(float(sum(c.get("cost") or 0.0 for c in calls)), 5)
         if err is not None:
+            if old is not None:                                               # a member that cannot produce a new measurement is not asked for ever
+                old["bad_remeasure"] = int(old.get("bad_remeasure", 0)) + 1
             rec = {**base, "status": "invalid", "error": err, "errors": errors + [err], "cost": cost, "claim": old["id"] if old else None}
             self.event(rec); t.save(); return rec
         if old is not None and ans.get("abandon"):

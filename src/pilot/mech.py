@@ -550,7 +550,7 @@ def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies:
     def near(c):
         mt = (next(p for p in c["predictions"].values() if p["kind"] == "main").get("result") or {}).get("med_t")
         return mt if mt is not None else -9.0
-    rem = sorted([c for c in cs if c["status"] == "open" and c.get("measured", 0) < int(spec["max_measure"]) and near(c) >= float(spec["near_t"])], key=lambda c: -(near(c) - c.get("measured", 0)))
+    rem = sorted([c for c in cs if c["status"] == "open" and c.get("measured", 0) < int(spec["max_measure"]) and near(c) >= float(spec["near_t"]) and c.get("bad_remeasure", 0) < 2], key=lambda c: -(near(c) - c.get("measured", 0)))
     n_open = sum(c["status"] in ("open", "coherent") for c in cs)
     anom = [a for a in anomalies if not tree.explained(a["formula"]) and tree.asked.get(a["formula"], 0) < int(spec["anomaly_asks"])]
     origins = [o for o in ("venue", "knowledge", "literature") if have.get(o, True)]

@@ -97,6 +97,8 @@ def test_scheduler_and_typed_moves(tmp_path):
     assert s["refiner"] == {"kind": "implement", "claim": a["id"], "move": "first"} and s["contrarian"]["kind"] == "explain" and s["explorer"]["kind"] == "claim"
     s3 = M.schedule(t, roles, S, 3, an, {"venue": True, "literature": True})
     assert s3["contrarian"] == {"kind": "remeasure", "claim": b["id"]}
+    b["bad_remeasure"] = 2                                                    # two answers without a new measurement: the claim is left alone
+    assert M.schedule(t, roles, S, 3, an, {"venue": True, "literature": True})["contrarian"]["kind"] != "remeasure"; b["bad_remeasure"] = 0
     t.asked[an[0]["formula"]] = 2                                             # asked twice, never explained: dropped
     assert M.schedule(t, roles, S, 4, an, {})["contrarian"]["kind"] != "explain"
     im = lambda **k: a["impls"].append({"campaign": "x", "n": len(a["impls"]) + 1, "status": "ok", "alarms": [], **k})
