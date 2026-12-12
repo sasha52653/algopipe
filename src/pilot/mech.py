@@ -33,7 +33,72 @@ KINDS = ("main", "side", "falsifier")
 DEFAULT = {"max_open": 14, "max_impl": 8, "max_measure": 3, "max_variants": 12, "base_p": 0.0228, "weak_t": 1.0, "none_t": 1.5,
            "share": 0.6, "weak_share": 0.5, "near_t": 0.5, "side_share": 0.5, "data_extra_t": 0.5, "anomalies_top": 6, "anomaly_asks": 2,
            "universe": {"min_adv_usd": 2e6, "adv_days": 7, "min_history_days": 60}, "min_trades": 50, "min_clusters": 20,
-           "book": {"n": 10, "min": 25, "n_gated": 6, "min_gated": 15}}
+           "book": {"n": 10, "min": 25, "n_gated": 6, "min_gated": 15},
+           "edge_cost": 2.0, "rep_t": 1.0, "rep_share": 0.5, "confirm_t": 0.5, "confirm_t_alone": 1.0, "confirm_share": 0.6, "foci": True}
+
+CLOSED = ("refuted", "unreplicated", "unconfirmed", "shot", "abandoned")       # a claim nobody works on again
+
+# Where a single trade can earn several times what it costs: the areas a new claim is steered to, in rotation
+# (tree.foci: true for these, false for none, or a list of {"name", "text"}).
+FOCI = [
+    {"name": "slow", "text": "a SLOW effect: positions held for days to weeks (a cross test whose shortest hold is at least 3 days of bars, on a score that "
+                              "changes slowly), so that trading costs are a small part of what the effect earns"},
+    {"name": "event", "text": "a RARE, LARGE dislocation: a timing test on an event that happens at most a few times a month per coin and should move the "
+                               "price by well over 50 bps afterwards (a round trip costs about 21 bps)"},
+    {"name": "carry", "text": "CARRY: who pays whom to hold a position (funding, the premium over the oracle), when that payment is larger than the risk "
+                               "of collecting it, and what forces the payer to keep paying"},
+    {"name": "free", "text": ""},
+    {"name": "both_venues", "text": "an effect that should exist on EVERY perpetual-futures exchange, because the mechanism is about leverage, funding or "
+                                     "liquidation rules they all share: state it with inputs both exchanges have, so that it can be replicated"},
+]
+
+
+def foci_of(spec: dict) -> list[dict]:
+    f = spec.get("foci")
+    return [] if not f else (FOCI if f is True else [x for x in f if isinstance(x, dict) and x.get("name")])
+
+
+def gates_text(spec: dict, rep: dict | None, conf: dict | None) -> str:
+    """What a claim's author is told about the checks after coherence (the windows' labels come from the config)."""
+    L = [f"EDGE AGAINST COST. The main prediction holds only if, at its median variant, the effect before costs is at least {spec['edge_cost']:g} times "
+         "the trading costs of the test. An effect that only just covers its costs on development does not survive later data."]
+    if rep:
+        L.append(f"REPLICATION. When a claim is coherent, its main prediction is measured again, unchanged, on {rep.get('label', 'the other exchange')}. "
+                 f"If the effect is absent there (median t below {spec['rep_t']:g}, in the direction you predicted) the claim is CLOSED as unreplicated. "
+                 "So write the main prediction with inputs both exchanges have" + (f" ({rep['inputs']})" if rep.get("inputs") else "")
+                 + " unless the mechanism is truly specific to one exchange; a formula the other exchange cannot compute is not replicated and "
+                 "must clear a higher bar in the confirmation below.")
+    if conf:
+        L.append(f"CONFIRMATION. A coherent claim's main prediction is then measured ONCE, unchanged, on {conf.get('label', 'a later period')}: "
+                 "a period nobody has developed on. You are told only whether it passed. A claim that fails is CLOSED for good: no second "
+                 "measurement, no implementation. Most patterns found on development fail here, so do not offer a main prediction that only "
+                 "just holds, or holds for a few of its variants; prefer an effect that is large and holds across its whole grid.")
+    return "AFTER A CLAIM IS COHERENT\n" + "\n".join(L)
+
+
+def gate(p: dict, res: list[dict], t_need: float, share_need: float) -> dict:
+    """The main prediction on other data (the other exchange, or the confirmation window): the median variant, in the
+    predicted direction. state: holds, fails, or na (most variants could not be measured there)."""
+    done = [r for r in res if r.get("t") is not None]
+    out = {"variants": len(res), "tested": len(done)}
+    if len(done) < max(1, math.ceil(len(res) / 2)):
+        return {**out, "state": "na", "why": str(next((r["error"] for r in res if r.get("error")), "too few observations"))[:200]}
+    st, sn, _ = signed(p, done)
+    out.update(med_t=round(float(np.median(st)), 2), med_net=round(float(np.median(sn)), 1), share=round(float((sn > 0).mean()), 2),
+               need=f"median t >= {t_need:g}, median net > 0, {share_need:.0%} of variants positive")
+    out["state"] = "holds" if out["med_t"] >= t_need and (out["med_net"] > 0 or t_need < 0) and out["share"] >= share_need else "fails"   # a negative bar switches the check off
+    return out
+
+
+def signed(p: dict, done: list[dict]):
+    """(t, net, effect / cost) of each measured variant in the predicted direction. A cross test's net is the long-top
+    book's; the low side earns the mirror image before costs, and pays the same costs."""
+    sgn = -1.0 if p["expect"] == "low" else 1.0
+    cost = lambda r: (r.get("cost", 0.0) if p["test"] == "cross" else r.get("gross", r["net"]) - r["net"])
+    st = sgn * np.array([r["t"] for r in done], float)
+    sn = np.array([r["net"] if sgn > 0 else -r.get("gross", r["net"]) - cost(r) for r in done], float)
+    g = float(np.median([sgn * r.get("gross", r["net"]) for r in done])); c = float(np.median([abs(cost(r)) for r in done]))
+    return st, sn, (round(g / c, 2) if c > 1e-9 else None)
 
 CLAIM_ANSWER = """CLAIMS AND PREDICTIONS. Your task this round is a CLAIM, not a strategy. A claim is an economic mechanism stated so that it
 can be wrong: who is FORCED or biased into trading, who takes the other side, and why the price has not adjusted. Then the
@@ -260,10 +325,9 @@ def judge(p: dict, res: list[dict], need: float, spec: dict, other: dict | None 
         out["state"] = "holds" if abs(out["med_t"]) < float(spec["none_t"]) else "fails"
         out["need"] = f"|median t| < {spec['none_t']}"
         return out
-    st = sgn * ts
-    # a cross test's net is the long-top book's; the low side earns the mirror image before costs, and pays the same costs
-    sn = np.array([(r["net"] if sgn > 0 else -r.get("gross", r["net"]) - r.get("cost", 0.0)) if p["test"] == "cross" else
-                   (r["net"] if sgn > 0 else -r.get("gross", r["net"]) - (r.get("gross", r["net"]) - r["net"])) for r in done], float)
+    st, sn, ec = signed(p, done)
+    if ec is not None:
+        out["edge_cost"] = ec
     out.update(med_t=round(float(np.median(st)), 2), med_net=round(float(np.median(sn)), 1), share=round(float((sn > 0).mean()), 2))
     if p.get("vs"):
         o = (other or {}).get("med_net")
@@ -271,7 +335,10 @@ def judge(p: dict, res: list[dict], need: float, spec: dict, other: dict | None 
         out["state"] = "untestable" if o is None else ("holds" if out["med_net"] > o and out["med_net"] > 0 and out["med_t"] >= float(spec["weak_t"]) else "fails")
         return out
     out["need"] = f"median t >= {need:.2f}, {spec['share']:.0%} of variants positive after costs"
-    if out["med_t"] >= need and out["share"] >= float(spec["share"]):
+    thin = p["kind"] == "main" and ec is not None and 0.0 < float(spec.get("edge_cost") or 0.0) > ec
+    if out["med_t"] >= need and out["share"] >= float(spec["share"]) and thin:
+        out["state"] = "weak"; out["why"] = f"the effect is {ec:g} times its trading costs (a main prediction needs {float(spec['edge_cost']):g})"
+    elif out["med_t"] >= need and out["share"] >= float(spec["share"]):
         out["state"] = "holds"
     elif out["med_t"] >= float(spec["weak_t"]) and out["share"] >= float(spec["weak_share"]):
         out["state"] = "weak"
@@ -419,7 +486,8 @@ def prediction_line(p: dict) -> str:
 
 def claim_text(c: dict, full: bool = True) -> str:
     co = c.get("coherence") or {}
-    st = {"open": "OPEN", "coherent": "COHERENT", "refuted": "REFUTED", "shot": "CLOSED (had its validation shot)", "abandoned": "ABANDONED"}.get(c["status"], c["status"])
+    st = {"open": "OPEN", "coherent": "COHERENT", "refuted": "REFUTED", "shot": "CLOSED (had its validation shot)", "abandoned": "ABANDONED",
+          "unreplicated": "CLOSED (coherent on development, absent on the other exchange)", "unconfirmed": "CLOSED (coherent on development, failed its confirmation on later data)"}.get(c["status"], c["status"])
     L = [f"{c['id']} \"{c['name']}\" [{st}; origin {c['origin']}" + (f" {c['source']}" if c.get("source") else "") + (f"; coherence {co.get('score')}" if co else "")
          + (f"; {co['why']}" if co.get("why") and c["status"] == "open" else "") + "]"]
     m = c["mechanism"]
@@ -429,6 +497,12 @@ def claim_text(c: dict, full: bool = True) -> str:
     else:
         L.append(f"  {m['forced'][:200]}")
         L.append("  predictions: " + ", ".join(f"{p['id']} {p['kind']} {(p.get('result') or {}).get('state', 'untested')}" + (f" (t {(p.get('result') or {}).get('med_t'):+.1f})" if (p.get("result") or {}).get("med_t") is not None else "") for p in c["predictions"].values()))
+    rp, cf = c.get("replication"), c.get("confirmation")
+    if rp:
+        L.append(f"  replication on {rp.get('on', 'the other exchange')}: " + ("not possible there (" + str(rp.get("why"))[:120] + ")" if rp["state"] == "na" else
+                 f"{rp['state'].upper()} - median t {rp['med_t']:+.2f}, median net {rp['med_net']:+.1f}, {rp['share']:.0%} of variants positive"))
+    if cf:                                                                    # pass or fail only: the confirmation period stays unseen
+        L.append("  confirmation on later data: " + {"holds": "PASSED", "fails": "FAILED", "na": "could not be measured (too few observations)"}[cf["state"]])
     for i in c["impls"][-(6 if full else 2):]:
         L.append(f"  implementation {i.get('campaign')} #{i.get('n')} [{i.get('move')}]: " + (f"tuned t {i['t']:+.2f}, " if i.get("t") is not None else "")
                  + (f"gross {i['gross']:+.1f}%/yr, costs {i['cost']:+.1f}%/yr, " if i.get("gross") is not None and i.get("cost") is not None else "")
@@ -440,10 +514,10 @@ def claim_text(c: dict, full: bool = True) -> str:
 
 def tree_text(tree: Tree, focus: str | None = None, chars: int = 14000) -> str:
     """The tree for a prompt: the claim in focus in full, the rest by status, within a size limit."""
-    order = {"coherent": 0, "open": 1, "shot": 2, "refuted": 3, "abandoned": 4}
+    order = {"coherent": 0, "open": 1, "shot": 2, "unconfirmed": 3, "unreplicated": 3, "refuted": 4, "abandoned": 5}
     cs = sorted(tree.claims.values(), key=lambda c: (c["id"] != focus, order.get(c["status"], 9), -((c.get("coherence") or {}).get("score") or 0)))
     head = ("THE TREE (every claim so far, across campaigns; development results only). A claim is CLOSED once an implementation had its "
-            "validation shot; REFUTED claims are listed so they are not proposed again.")
+            "validation shot; REFUTED and other CLOSED claims are listed so they are not proposed again.")
     if not cs:
         return head + "\n(no claims yet)"
     L, used = [head], len(head)
@@ -459,8 +533,11 @@ def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies:
     """The round's moves, best first: {role: {"kind", "claim"?, "move"?, "origin"?, "anomaly"?}}. have: which sources of
     claims exist {"venue": bool, "literature": bool}."""
     cs = list(tree.claims.values())
+    def edge(c):                                                              # what the main effect earns over its costs, capped: thin effects wait
+        ec = (next(p for p in c["predictions"].values() if p["kind"] == "main").get("result") or {}).get("edge_cost")
+        return min(float(ec), 6.0) / 3.0 if ec is not None else 0.0
     impl = sorted([c for c in cs if c["status"] == "coherent" and len(c["impls"]) < int(spec["max_impl"])],
-                  key=lambda c: -((c["coherence"]["score"]) + max([i.get("t") or 0 for i in c["impls"]] + [0]) - 0.5 * len(c["impls"])))
+                  key=lambda c: -((c["coherence"]["score"]) + edge(c) + max([i.get("t") or 0 for i in c["impls"]] + [0]) - 0.5 * len(c["impls"])))
     def near(c):
         mt = (next(p for p in c["predictions"].values() if p["kind"] == "main").get("result") or {}).get("med_t")
         return mt if mt is not None else -9.0
@@ -468,6 +545,7 @@ def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies:
     n_open = sum(c["status"] in ("open", "coherent") for c in cs)
     anom = [a for a in anomalies if not tree.explained(a["formula"]) and tree.asked.get(a["formula"], 0) < int(spec["anomaly_asks"])]
     origins = [o for o in ("venue", "knowledge", "literature") if have.get(o, True)]
+    foci = foci_of(spec)
     out, taken = {}, set()
 
     def take(queue):
@@ -479,7 +557,12 @@ def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies:
     def new_claim(i):
         if n_open >= int(spec["max_open"]) and (impl or rem):
             return None
-        return {"kind": "claim", "origin": origins[(round_no + i) % len(origins)]}
+        return claim(i)
+
+    def claim(i):
+        mv = {"kind": "claim", "origin": origins[(round_no + i) % len(origins)]}
+        f = foci[(round_no + 2 * i) % len(foci)] if foci else None
+        return {**mv, "focus": f["name"]} if f and f.get("text") else mv
     for i, role in enumerate(roles):
         mv = None
         explores = role == "explorer" and len(roles) > 1                       # one member always widens the tree
@@ -500,6 +583,6 @@ def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies:
                 mv = {"kind": "implement", "claim": c["id"], "move": next_move(c)}
             else:
                 c = take(rem)
-                mv = {"kind": "remeasure", "claim": c["id"]} if c else {"kind": "claim", "origin": origins[(round_no + i) % len(origins)]}
+                mv = {"kind": "remeasure", "claim": c["id"]} if c else claim(i)
         out[role] = mv
     return out

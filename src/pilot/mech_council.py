@@ -34,13 +34,33 @@ class MechCouncil(Council):
         tfs = tf_configs(cfg); ml = next((t.get("ml") for t in tfs.values() if t.get("ml")), None)
         head, sep, _ = PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg)).rpartition("Answer with one JSON object and nothing else:")
         self.system_claim = (head if sep else self.system + "\n\n") + M.CLAIM_ANSWER.format(max_variants=self.ms["max_variants"], t1=M.z_needed(1, self.ms["base_p"]))
-        self.system_claim += "\n\n" + M.NEED
+        tr = cfg.get("tree") or {}
+        self.g_rep, self.g_conf = dict(tr.get("replicate") or {}), dict(tr.get("confirm") or {})      # {bar: {"data", "from", "to", "label"}}
+        self.check_gates(tfs)
+        r0, c0 = next(iter(self.g_rep.values()), None), next(iter(self.g_conf.values()), None)
+        self.system_claim += "\n\n" + M.gates_text(self.ms, r0, c0) + "\n\n" + M.NEED
         self.system = self.system + "\n\n" + M.IMPLEMENT + "\n\n" + M.NEED
         self.p_needs = os.path.join(self.tree.dir, "engine_requests.jsonl")
         self.briefer = mk(spec["briefer"]) if spec.get("briefer") else self.scout
         self.mechanics: list = []; self.anomalies: list = []
         self.p_claims = os.path.join(pilot.out, "claims.jsonl")
         self.dead_rounds = 0
+
+    def check_gates(self, tfs: dict) -> None:
+        """The replication data may not reach past the development window, and the confirmation window lies between the
+        development window and the validation windows: neither check may show anyone a period that judges strategies."""
+        for bar, g in self.g_rep.items():
+            if bar not in tfs or to_ns(g["to"]) > to_ns(tfs[bar]["dev"]["to"]):
+                raise ValueError(f"tree.replicate[{bar}] must be a timeframe of the campaign and end by its development window's end")
+        for bar, g in self.g_conf.items():
+            if bar not in tfs:
+                raise ValueError(f"tree.confirm[{bar}] is not a timeframe of the campaign")
+            for b, sub in tfs.items():                                        # every timeframe's results are seen by every member
+                if to_ns(g["from"]) < to_ns(sub["dev"]["to"]) or any(to_ns(a["to"]) > to_ns(g["from"]) for a in sub["dev"].get("also") or []):
+                    raise ValueError(f"tree.confirm[{bar}] starts before the {b} development data ends")
+                for w in sub["validation"]["windows"] + sub["holdout"]["windows"]:
+                    if to_ns(g["to"]) > to_ns(w["from"]):
+                        raise ValueError(f"tree.confirm[{bar}] reaches into the {b} window {w['name']}")
 
     # ---------------------------------------------------------------- no orchestrator model
     def orchestrate(self, rows=None, notes=None) -> dict:
@@ -67,12 +87,16 @@ class MechCouncil(Council):
     def parse(self, expr: str, bar: str):
         return E.parse(expr, int(86400 * 10**9 // BAR_NS[bar]))
 
-    def measure(self, preds: list[dict]) -> dict:
-        """{id: [each variant's result]} for the predictions, on their timeframes' development data."""
+    def measure(self, preds: list[dict], on: dict | None = None) -> dict:
+        """{id: [each variant's result]} for the predictions, on their timeframes' development data, or on other data
+        (on: {"data", "from", "to"}: the other exchange, the confirmation window), where a timing test needs fewer trades."""
         P, out = self.P, {}
+        mt, mc = int(self.ms["min_trades"]), int(self.ms["min_clusters"])
+        if on is not None:
+            mt, mc = max(15, mt // 3), max(8, mc // 2)
         for bar in dict.fromkeys(p["bar"] for p in preds):
             P.use(bar)
-            cx = P.sess.context(P.dk, {"universe": dict(self.ms["universe"])}); mv = cx.panel; w = dev_window(P.tcfg)
+            cx = P.sess.context(on["data"] if on else P.dk, {"universe": dict(self.ms["universe"])}); mv = cx.panel; w = on or dev_window(P.tcfg)
             rows = (mv.times >= to_ns(w["from"])) & (mv.times < to_ns(w["to"]))
             fee, slip = EX.cost_rates(P.ex, list(mv.instruments)); cost = float(np.median(fee + slip)) if len(fee) else 0.0
             bpy = 365 * 86400 * 10**9 / BAR_NS[bar]; fund = mv["funding"] if "funding" in mv.fields else None
@@ -95,7 +119,7 @@ class MechCouncil(Council):
                                        {"combo": combo, "hold": h, "error": "fewer than 10 coins with a value on most bars"})
                         else:
                             r = M.timing_profile(x, mv["close"], cx.universe, rows, h, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar],
-                                                 min_trades=int(self.ms["min_trades"]), min_clusters=int(self.ms["min_clusters"]))
+                                                 min_trades=mt, min_clusters=mc)
                             res.append({"combo": combo, "hold": h, **(r or {"error": "the hold is longer than the data"})})
                 out[p["id"]] = res
             for k in [k for k in cx.cache if k not in keep]:
@@ -126,6 +150,30 @@ class MechCouncil(Council):
         else:
             c["status"] = "open"
 
+    def run_gates(self, c: dict) -> None:
+        """A newly coherent claim's two checks, each run once: its main prediction, unchanged, on the other exchange
+        (absent there: closed as unreplicated) and on the confirmation window (failed: closed as unconfirmed; a claim that
+        could not be replicated needs a higher t there). The confirmation's numbers stay in the tree's file; no prompt shows them."""
+        main = next(p for p in c["predictions"].values() if p["kind"] == "main"); bar = main["bar"]; P = self.P
+        rp, cf = self.g_rep.get(bar), self.g_conf.get(bar)
+        try:
+            if rp and "replication" not in c:
+                g = M.gate(main, self.measure([main], rp)[main["id"]], float(self.ms["rep_t"]), float(self.ms["rep_share"]))
+                c["replication"] = {**g, "on": rp.get("label") or rp["data"]}
+                if g["state"] == "fails":
+                    c["status"] = "unreplicated"
+            if cf and c["status"] == "coherent" and "confirmation" not in c:
+                alone = not rp or c["replication"]["state"] != "holds"
+                g = M.gate(main, self.measure([main], cf)[main["id"]], float(self.ms["confirm_t_alone" if alone else "confirm_t"]), float(self.ms["confirm_share"]))
+                c["confirmation"] = g
+                if g["state"] == "fails":
+                    c["status"] = "unconfirmed"
+        finally:
+            P.use(bar); P.keep_panels(set())                                  # the other panels are not needed until the next coherent claim
+        P.log(f"  claim {c['id']} checks: replication {(c.get('replication') or {}).get('state', '-')}"
+              + (f" (t {c['replication'].get('med_t')})" if (c.get("replication") or {}).get("med_t") is not None else "")
+              + f", confirmation {(c.get('confirmation') or {}).get('state', '-')} -> {c['status']}")
+
     # ---------------------------------------------------------------- the moves
     def task_text(self, mv: dict) -> str:
         t = self.tree
@@ -134,7 +182,8 @@ class MechCouncil(Council):
                    "literature": "built on a paper in IDEAS FROM THE LITERATURE whose data is held (\"origin\": \"literature\", \"source\": \"arXiv:<id>\")",
                    "knowledge": "from your knowledge of how leveraged perpetual-futures markets work (\"origin\": \"knowledge\"); prefer a mechanism specific enough "
                                 "that most traders would not have tested it"}[mv["origin"]]
-            return (f"MOVE: new claim. Propose a NEW claim {src}. It must not repeat a claim in THE TREE (any status, also refuted ones) under another name; "
+            fo = next((f["text"] for f in M.foci_of(self.ms) if f["name"] == mv.get("focus")), "")
+            return (f"MOVE: new claim. Propose a NEW claim {src}. " + (f"WHERE TO LOOK this round: {fo}. " if fo else "") + f"It must not repeat a claim in THE TREE (any status, also refuted ones) under another name; "
                     "the predictions must be testable with the data held.")
         if mv["kind"] == "explain":
             a = mv["anomaly"]
@@ -250,11 +299,14 @@ class MechCouncil(Council):
         t0 = time.time()
         try:
             self.test_claim(c, changed)
+            if c["status"] == "coherent":
+                self.run_gates(c)
         except Exception as e:                                                # noqa: BLE001 - the claim stays in the tree, unmeasured
             rec = {**base, "status": "error", "error": f"{type(e).__name__}: {str(e)[:300]}", "claim": c["id"], "name": c["name"], "cost": cost}
             self.event(rec); t.save(); return rec
         t.save()
         rec = {**base, "status": c["status"], "claim": c["id"], "name": c["name"], "origin": c["origin"], "source": c.get("source"), "coherence": c["coherence"],
+               "replication": c.get("replication"), "confirmation": ({"state": c["confirmation"]["state"]} if c.get("confirmation") else None),
                "predictions": {i: {k: v for k, v in (p.get("result") or {}).items()} for i, p in c["predictions"].items()}, "measured": changed,
                "repaired": len(calls) > 1, "errors": errors, "cost": cost, "seconds": round(time.time() - t0, 1)}
         self.event(rec)

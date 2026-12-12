@@ -9,7 +9,7 @@ from test_council import Fake, make, SPEC
 from test_tune import idea_cfg, idea, SP  # noqa: F401
 
 PARSE = lambda e, bar: LP.E.parse(e, 6)
-EASY = {"base_p": 0.9999, "share": 0.0, "weak_t": -1e9, "weak_share": 0.0, "near_t": -1e9, "none_t": 1e9, "min_trades": 5, "min_clusters": 2, "universe": {"min_adv_usd": 0, "min_history_days": 5}, "book": {"n": 2, "min": 6}}
+EASY = {"edge_cost": 0.0, "base_p": 0.9999, "share": 0.0, "weak_t": -1e9, "weak_share": 0.0, "near_t": -1e9, "none_t": 1e9, "min_trades": 5, "min_clusters": 2, "universe": {"min_adv_usd": 0, "min_history_days": 5}, "book": {"n": 2, "min": 6}}
 
 
 def claim(name="forced sellers rebound", main="-mom(bars=$L)", extra=None, **kw):
@@ -146,7 +146,7 @@ def test_council_claim_then_the_tested_book_one_shot_and_the_tree_persists(idea_
     assert "MOVE: new claim" in seen[0] and len(seen) == 1                    # one model call: the claim. The first strategy is the pipeline's
     p1, p2, p3 = (cl["predictions"][k] for k in ("p1", "p2", "p3"))
     assert p1["result"]["tested"] == 4 and p1["result"]["unit"] == "%/yr" and p2["result"]["unit"] == "bps/trade" and p3["result"]["state"] == "holds"
-    assert p1["attempts"] == 1 and cl["measured"] == 1 and cl["coherence"]["ok"]
+    assert p1["attempts"] == 1 and cl["measured"] == 1 and cl["coherence"]["ok"], (cl["coherence"], p1["result"], p2["result"])
     (r,) = pl.rows                                                            # the book the main prediction was tested as, in the same round
     assert r["status"] == "ok" and r["claim"] == "C1" and r["move"] == "tested_book" and r["member"] == "pipeline" and r["idea"] == cl["name"] and r["cost"] == 0
     assert r["strategy"]["signal"]["expr"] in ("-mom(bars=3)", "-mom(bars=6)") and r["strategy"]["portfolio"]["hold_bars"] in (2, 4)
@@ -254,3 +254,97 @@ def test_a_campaign_whose_model_calls_all_fail_stops(idea_cfg, tmp_path, monkeyp
     pl = LP.Pilot(c, None, log=lambda m: None); co = MC.MechCouncil(pl, dict(SPEC, members=SPEC["members"][:2]), "brief", None)
     r = co.run(max_rounds=50)
     assert r["rounds"] == 2 and "every model call failed" in r["stop"] and "402" in r["stop"] and not co.tree.claims
+
+
+def test_edge_against_cost_the_gate_on_other_data_and_the_foci(tmp_path):
+    S = M.spec_of({}); p = claim()["predictions"][0]
+    r = lambda t, net, cost: {"t": t, "net": net, "gross": net + cost, "cost": cost, "n": 100}
+    thin = M.judge(p, [r(3.0, 10, 20), r(2.5, 8, 20)], 2.0, S)                 # t is there, but costs take two thirds of the effect
+    assert thin["state"] == "weak" and thin["edge_cost"] == 1.45 and "times its trading costs" in thin["why"]
+    assert M.judge(p, [r(3.0, 30, 10), r(2.5, 28, 10)], 2.0, S)["state"] == "holds"
+    assert M.judge(dict(p, kind="side"), [r(3.0, 10, 20), r(2.5, 8, 20)], 2.0, S)["state"] == "holds"      # only the main prediction carries the rule
+    g = M.gate(p, [r(1.4, 9, 3), r(1.2, 6, 3), r(-0.2, -1, 3)], 1.0, 0.5)
+    assert g["state"] == "holds" and g["med_t"] == 1.2 and g["share"] == 0.67
+    assert M.gate(p, [r(0.6, 9, 3), r(0.4, 6, 3)], 1.0, 0.5)["state"] == "fails"
+    assert M.gate(dict(p, expect="low"), [r(-2.0, -30, 3), r(-1.5, -25, 3)], 1.0, 0.5)["state"] == "holds"   # the predicted direction
+    na = M.gate(p, [{"error": "ValueError: no table hl_oiflow"}, {"error": "x"}, r(3, 9, 1)], 1.0, 0.5)
+    assert na["state"] == "na" and "hl_oiflow" in na["why"]
+    txt = M.gates_text(S, {"label": "Binance, 2020 to 2025", "inputs": "prices, volume, funding"}, {"label": "Hyperliquid, six later months"})
+    assert "EDGE AGAINST COST" in txt and "Binance, 2020 to 2025" in txt and "prices, volume, funding" in txt and "told only whether it passed" in txt
+    assert "REPLICATION" not in M.gates_text(S, None, None)
+    t = M.Tree(str(tmp_path / "tree")); roles = ["explorer", "refiner", "contrarian"]
+    seen = set()
+    for n in range(1, 6):
+        for m in M.schedule(t, roles, S, n, [], {}).values():
+            assert m["kind"] == "claim"; seen.add(m.get("focus"))
+    assert seen == {"slow", "event", "carry", "both_venues", None}             # every area comes round, and one turn in five is free
+    assert all("focus" not in m for m in M.schedule(t, roles, M.spec_of({"tree": {"foci": False}}), 1, [], {}).values())
+    a = t.add(claim("A"), {}); b = t.add(claim("B"), {})
+    for c, ec in ((a, 2.2), (b, 5.5)):
+        c["predictions"] = {q["id"]: M.clean_prediction(q) for q in claim()["predictions"]}
+        c.update(status="coherent", coherence={"score": 3.0, "ok": True}); c["predictions"]["p1"]["result"] = {"state": "holds", "med_t": 2.5, "edge_cost": ec}
+    assert M.schedule(t, ["refiner"], S, 1, [], {})["refiner"]["claim"] == b["id"]      # the effect that is larger against its costs goes first
+    a.update(status="unconfirmed", replication={"state": "holds", "med_t": 1.8, "med_net": 12.0, "share": 0.75, "on": "Binance"}, confirmation={"state": "fails", "med_t": -0.7, "med_net": -9.0})
+    b.update(status="unreplicated", replication={"state": "fails", "med_t": 0.2, "med_net": 1.0, "share": 0.5, "on": "Binance"})
+    txt = M.tree_text(t, a["id"])
+    assert "failed its confirmation on later data" in txt and "confirmation on later data: FAILED" in txt and "-0.7" not in txt and "-9.0" not in txt
+    assert "replication on Binance: HOLDS - median t +1.80" in txt and "absent on the other exchange" in txt
+    assert all(m["kind"] == "claim" for m in M.schedule(t, roles, S, 2, [], {}).values())   # closed claims are not worked on
+
+
+def gated(c, tmp_path, **tree):
+    c = copy.deepcopy(c); c["dev"]["to"] = "2026-04-05 00:00"
+    rep = {"4h": {"data": "g", "from": "2026-03-12 00:00", "to": "2026-04-05 00:00", "label": "the other exchange (test)"}}
+    conf = {"4h": {"data": "g", "from": "2026-04-05 00:00", "to": "2026-04-15 00:00", "label": "ten later days"}}
+    return mech_cfg(c, tmp_path, **{**dict(replicate=rep, confirm=conf, rep_t=-1e9, rep_share=0.0, confirm_t=-1e9, confirm_t_alone=-1e9, confirm_share=0.0), **tree})
+
+
+def gated_run(c, monkeypatch, seen):
+    monkeypatch.setattr(CO, "Client", make({"gpt": model(seen), "haiku": lambda s, u: "x", "lead": lambda s, u: "x"}))
+    pl = LP.Pilot(c, None, log=lambda m: None); co = MC.MechCouncil(pl, dict(SPEC, members=SPEC["members"][:1]), "brief", None)
+    co.run(max_rounds=1)
+    return pl, co
+
+
+def test_a_coherent_claim_is_replicated_and_confirmed_before_it_is_implemented(idea_cfg, tmp_path, monkeypatch):
+    seen = []; pl, co = gated_run(gated(idea_cfg, tmp_path), monkeypatch, seen)
+    assert "AFTER A CLAIM IS COHERENT" in co.system_claim and "ten later days" in co.system_claim and "the other exchange (test)" in co.system_claim
+    assert "WHERE TO LOOK this round" in seen[0]
+    (cl,) = co.tree.claims.values()
+    assert cl["replication"]["state"] == "holds" and cl["replication"]["on"] == "the other exchange (test)" and cl["replication"]["tested"] == 4
+    assert cl["confirmation"]["state"] == "holds" and cl["confirmation"]["med_t"] is not None
+    assert cl["replication"]["med_t"] == cl["predictions"]["p1"]["result"]["med_t"]       # the same data and window here: the same measurement
+    assert cl["confirmation"]["med_t"] != cl["predictions"]["p1"]["result"]["med_t"]      # the later window is other data
+    assert len(pl.rows) == 1 and pl.rows[0]["move"] == "tested_book"          # both passed: the tested book ran
+    ev = [json.loads(x) for x in open(os.path.join(pl.out, "claims.jsonl"))]
+    assert ev[0]["confirmation"] == {"state": "holds"} and ev[0]["replication"]["med_t"] is not None    # the record a prompt could quote has no confirmation numbers
+
+
+def test_a_claim_that_fails_confirmation_or_replication_is_closed(idea_cfg, tmp_path, monkeypatch):
+    seen = []; pl, co = gated_run(gated(idea_cfg, tmp_path, confirm_t=1e9), monkeypatch, seen)
+    (cl,) = co.tree.claims.values()
+    assert cl["status"] == "unconfirmed" and cl["confirmation"]["state"] == "fails" and not pl.rows and not cl["impls"]
+    assert "CLOSED (coherent on development, failed its confirmation" in M.claim_text(cl)
+    c2 = gated(idea_cfg, tmp_path / "b", rep_t=1e9); c2["out"] += "b"
+    pl2, co2 = gated_run(c2, monkeypatch, [])
+    (c,) = co2.tree.claims.values()
+    assert c["status"] == "unreplicated" and "confirmation" not in c and not pl2.rows      # absent on the other exchange: the later data is not spent on it
+    c3 = gated(idea_cfg, tmp_path / "c", confirm_t_alone=1e9); c3["out"] += "c"         # replicated: the lower bar applies, and the claim goes on
+    pl3, co3 = gated_run(c3, monkeypatch, [])
+    assert next(iter(co3.tree.claims.values()))["confirmation"]["state"] == "holds" and len(pl3.rows) == 1
+
+
+def test_the_checks_windows_may_not_show_a_judging_period(idea_cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(CO, "Client", make({"gpt": model([]), "haiku": lambda s, u: "x", "lead": lambda s, u: "x"}))
+    def build(**kw):
+        c = gated(idea_cfg, tmp_path)
+        for k, v in kw.items():
+            c["tree"][k]["4h"].update(v)
+        return MC.MechCouncil(LP.Pilot(c, None, log=lambda m: None), dict(SPEC, members=SPEC["members"][:1]), "brief", None)
+    build()
+    with pytest.raises(ValueError, match="reaches into"):
+        build(confirm={"to": "2026-04-20 00:00"})
+    with pytest.raises(ValueError, match="starts before"):
+        build(confirm={"from": "2026-04-01 00:00"})
+    with pytest.raises(ValueError, match="end by its development window"):
+        build(replicate={"to": "2026-04-10 00:00"})
