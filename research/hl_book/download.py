@@ -11,7 +11,7 @@ soon as they are read. Per (coin, hour):
   imb     mean (dep_b - dep_a) / (dep_b + dep_a)
   top_b, top_a    median dollars at the best bid / ask
   n       snapshots read
-Usage: download.py OUT_DIR [FROM YYYYMMDD] [TO YYYYMMDD] [--workers 5] [--usd-max 30] [--estimate]"""
+Usage: download.py OUT_DIR [FROM YYYYMMDD] [TO YYYYMMDD] [--workers 5] [--usd-max 30] [--every 60] [--estimate]"""
 from __future__ import annotations
 import concurrent.futures as cf, glob, json, os, shutil, subprocess, sys, time
 import numpy as np, pandas as pd, lz4.frame
@@ -24,10 +24,10 @@ except ImportError:                                                           # 
     loads = json.loads
 
 
-def reduce_file(path: str):
+def reduce_file(path: str, every: int = EVERY):
     raw = lz4.frame.decompress(open(path, "rb").read()); lines = raw.split(b"\n")
     rows = []
-    for line in lines[::EVERY]:
+    for line in lines[::every]:
         if not line:
             continue
         try:
@@ -53,7 +53,7 @@ def reduce_file(path: str):
 COLS = ["spr", "dep_b", "dep_a", "span_b", "span_a", "den", "imb", "top_b", "top_a", "n"]
 
 
-def one_hour(day: str, hour: int, tmp: str):
+def one_hour(day: str, hour: int, tmp: str, every: int = EVERY):
     d = os.path.join(tmp, f"{day}_{hour}"); os.makedirs(d, exist_ok=True)
     r = subprocess.run(["aws", "s3", "cp", "--recursive", "--quiet", f"{ROOT}/{day}/{hour}/l2Book/", d, "--request-payer", "requester"], capture_output=True, text=True, timeout=1800)
     out, size = [], 0
@@ -62,7 +62,7 @@ def one_hour(day: str, hour: int, tmp: str):
         if coin.startswith("@") or ":" in coin or "/" in coin:               # spot pairs and builder-deployed markets
             continue
         try:
-            v = reduce_file(f)
+            v = reduce_file(f, every)
         except Exception:                                                     # noqa: BLE001 - a truncated file
             v = None
         if v:
@@ -74,6 +74,7 @@ def one_hour(day: str, hour: int, tmp: str):
 def main(argv):
     a = [x for x in argv if not x.startswith("--")]; opt = {argv[i][2:]: argv[i + 1] for i in range(len(argv) - 1) if argv[i].startswith("--") and not argv[i + 1].startswith("--")}
     out = a[0]; lo = a[1] if len(a) > 1 else "20230415"; hi = a[2] if len(a) > 2 else "29991231"
+    every = int(opt.get("every", EVERY))                                      # from mid-June 2026 the archive keeps a tenth of the snapshots: read more of them
     workers = int(opt.get("workers", 5)); usd_max = float(opt.get("usd-max", 30)); os.makedirs(os.path.join(out, "days"), exist_ok=True)
     tmp = os.path.join(out, "tmp"); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     ls = subprocess.run(["aws", "s3", "ls", ROOT + "/", "--request-payer", "requester"], capture_output=True, text=True, timeout=600).stdout
@@ -88,7 +89,7 @@ def main(argv):
         for i, day in enumerate(reversed(days)):                              # newest first: the months that judge strategies come first
             if use["bytes"] / 1e9 * USD_GB >= usd_max:
                 print(f"stopped at the cap: ${use['bytes'] / 1e9 * USD_GB:.2f}", flush=True); break
-            res = list(ex.map(one_hour, [day] * len(HOURS), HOURS, [tmp] * len(HOURS)))
+            res = list(ex.map(one_hour, [day] * len(HOURS), HOURS, [tmp] * len(HOURS), [every] * len(HOURS)))
             rows = [r for o, _, _ in res for r in o]; size = sum(s for _, s, _ in res)
             df = pd.DataFrame(rows, columns=["coin", "hour"] + COLS); df.insert(0, "day", day)
             df.to_parquet(os.path.join(out, "days", day + ".parquet.tmp")); os.replace(os.path.join(out, "days", day + ".parquet.tmp"), os.path.join(out, "days", day + ".parquet"))
