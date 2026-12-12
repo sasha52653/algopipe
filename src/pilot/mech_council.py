@@ -243,7 +243,8 @@ class MechCouncil(Council):
                         r = self.query(q)
             except Exception as e:                                            # noqa: BLE001
                 r = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
-            c = q["kind"] in OB.COUNTED and not (isinstance(r, dict) and r.get("error"))
+            c = (q["kind"] in OB.COUNTED and isinstance(r, dict) and not r.get("error")
+                 and any(isinstance(v, dict) and not v.get("error") for v in r.values()))        # a query that returned no result is not a look
             counted += int(c); out.append(OB.text(q, r))
             with open(self.p_obs, "a") as f:
                 f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "campaign": P.campaign, "round": self.round, **who, "query": q, "counted": c,

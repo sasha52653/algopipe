@@ -164,7 +164,9 @@ def sort(x, close, uni, rows, hold, cost: float, bpy: float, funding=None) -> di
         f = forward(close, funding, h); ok = m & np.isfinite(f); good = ok.sum(1) >= 10
         if good.sum() < 20:
             out[h] = {"error": "fewer than 10 coins with a value on most bars"}; continue
-        fm = np.where(ok, f, np.nan); ex = fm - np.nanmean(np.where(good[:, None], fm, np.nan), 1, keepdims=True)
+        fm = np.where(ok, f, np.nan)
+        with np.errstate(invalid="ignore"):
+            ex = fm - (np.nansum(np.where(ok, f, 0.0), 1) / np.maximum(ok.sum(1), 1))[:, None]
         b = []
         for i in range(5):
             sel = ok & good[:, None] & (rk > i / 5) & (rk <= (i + 1) / 5 + (1e-12 if i == 4 else 0))
