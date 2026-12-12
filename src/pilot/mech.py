@@ -72,7 +72,9 @@ def gates_text(spec: dict, rep: dict | None, conf: dict | None) -> str:
         L.append(f"CONFIRMATION. A coherent claim's main prediction is then measured ONCE, unchanged, on {conf.get('label', 'a later period')}: "
                  "a period nobody has developed on. You are told only whether it passed. A claim that fails is CLOSED for good: no second "
                  "measurement, no implementation. Most patterns found on development fail here, so do not offer a main prediction that only "
-                 "just holds, or holds for a few of its variants; prefer an effect that is large and holds across its whole grid.")
+                 "just holds, or holds for a few of its variants; prefer an effect that is large and holds across its whole grid. A claim that "
+                 "passes has the book its main prediction was tested as (the same formula, grid and holding periods, tuned walk-forward) sent "
+                 "straight to its one final shot, so the main prediction IS the strategy: state it as you would trade it.")
     return "AFTER A CLAIM IS COHERENT\n" + "\n".join(L)
 
 
@@ -416,15 +418,17 @@ def tested_book(c: dict, venue: str, universe: dict, min_variants: int = 4, max_
     bk = {**DEFAULT["book"], **(book or {})}
     gated = "where(" in m["expr"]; n = int(bk["n_gated"] if gated else bk["n"])
     grid = {k: list(v) for k, v in (m.get("grid") or {}).items()}
-    while "H" in grid or "N" in grid or "K" in grid:                          # the prediction's own parameter names win
-        return None
-    grid["H"] = list(m["hold"])
+    def free(k):                                                              # the prediction's own parameter names win: H, else HH, ...
+        while k in grid:
+            k += k[0]
+        return k
+    H = free("H"); grid[H] = list(m["hold"])
     size = lambda: math.prod(len(v) for v in grid.values())
-    pf = {"type": "top_bottom", "n_long": n, "n_short": n, "gross": 1.0, "weight": "equal", "hold_bars": "$H", "min_names": int(bk["min_gated"] if gated else bk["min"])}
+    pf = {"type": "top_bottom", "n_long": n, "n_short": n, "gross": 1.0, "weight": "equal", "hold_bars": "$" + H, "min_names": int(bk["min_gated"] if gated else bk["min"])}
     if size() < min_variants:
-        grid["K"] = [0, n]; pf["keep"] = "$K"
+        K = free("K"); grid[K] = [0, n]; pf["keep"] = "$" + K
     if size() < min_variants:
-        grid["N"] = [n, n + 4]; pf["n_long"] = pf["n_short"] = "$N"
+        N = free("N"); grid[N] = [n, n + 4]; pf["n_long"] = pf["n_short"] = "$" + N
     if not min_variants <= size() <= max_variants:
         return None
     return {"idea": c["name"], "hypothesis": f"{c['mechanism']['forced']} {c['mechanism']['counterparty']} {c['mechanism']['persists']}"[:1500],
@@ -432,6 +436,11 @@ def tested_book(c: dict, venue: str, universe: dict, min_variants: int = 4, max_
             "strategy": {"schema": "strategy/1", "name": f"{c['name'][:60]} (tested book)", "bar": m["bar"],
                          "universe": {"venue": venue, "kind": "perp", **universe}, "signal": {"type": "expression", "expr": expr}, "portfolio": pf},
             "grid": grid}
+
+
+def confirmed(c: dict) -> bool:
+    """The claim passed its confirmation on later data (after replication, where that was possible)."""
+    return (c.get("confirmation") or {}).get("state") == "holds"
 
 
 def last_impl(c: dict) -> dict | None:

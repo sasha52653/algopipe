@@ -348,3 +348,20 @@ def test_the_checks_windows_may_not_show_a_judging_period(idea_cfg, tmp_path, mo
         build(confirm={"from": "2026-04-01 00:00"})
     with pytest.raises(ValueError, match="end by its development window"):
         build(replicate={"to": "2026-04-10 00:00"})
+
+
+def test_a_confirmed_claims_tested_book_goes_to_the_final_shot_without_the_development_gate(idea_cfg, tmp_path, monkeypatch):
+    hard = copy.deepcopy(idea_cfg); hard["gate"] = "tstat >= 99"              # no strategy passes this development gate
+    pl, co = gated_run(gated(hard, tmp_path), monkeypatch, [])
+    (cl,) = co.tree.claims.values(); (r,) = pl.rows
+    tt = r["tune"]["tuned"]["tstat"]
+    assert r["move"] == "tested_book" and M.confirmed(cl)
+    assert bool(r.get("validation")) == (tt > 0)                              # held three times: its plain book has its shot, unless it loses money as tuned
+    assert (cl["status"] == "shot") == (tt > 0)
+    plain = mech_cfg(hard, tmp_path / "p"); plain["out"] += "p"               # without the checks the gate decides, as before
+    pl2, co2 = gated_run(plain, monkeypatch, [])
+    assert not pl2.rows[0].get("validation") and next(iter(co2.tree.claims.values()))["status"] == "coherent"
+    # the tested book keeps the prediction's own parameter names
+    c = copy.deepcopy(cl); c["predictions"]["p1"].update(expr="-mom(bars=$N) * $H", grid={"N": [3, 6], "H": [1, 2]}, hold=[2, 4])
+    tb = M.tested_book(c, "hyperliquid", {})
+    assert tb["grid"] == {"N": [3, 6], "H": [1, 2], "HH": [2, 4]} and tb["strategy"]["portfolio"]["hold_bars"] == "$HH"

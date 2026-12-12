@@ -317,7 +317,7 @@ class MechCouncil(Council):
     def tested_book(self, cid: str) -> dict | None:
         """The book a newly coherent claim was tested as, run through the idea pipeline without a model call."""
         P = self.P; c = self.tree.claims[cid]
-        if c["impls"] or len(P.rows) >= P.n_max:
+        if any(i.get("move") == "tested_book" for i in c["impls"]) or len(P.rows) >= P.n_max or (c["impls"] and not M.confirmed(c)):
             return None
         main = next(p for p in c["predictions"].values() if p["kind"] == "main")
         P.use(main["bar"]); tu = TU.spec_of(P.cfg) if hasattr(TU, "spec_of") else {}
@@ -345,6 +345,12 @@ class MechCouncil(Council):
         if r.get("eligible") and tt is not None and tt < need:
             r["eligible"] = False
             r["stage"] = f"development only (passed the gate, but this is implementation {k} of the claim: the bar is now t >= {need:.2f}, it reached {tt:.2f})"
+        st = str(r.get("stage") or "")
+        if (mv["move"] == "tested_book" and M.confirmed(c) and r.get("status") == "ok" and not r.get("eligible") and (tt or 0) > 0
+                and not any(x in st for x in ("already validated", "same idea", "validation shot"))):
+            # the claim held on development, on the other exchange and on later data, and this book is its main prediction with
+            # nothing chosen: the tuned strategy's own development gate would only repeat those checks on less data
+            r["eligible"] = True; r["stage"] = f"sent to the final shot as tested: its claim passed development, replication and confirmation (tuned t {tt:.2f} on development; was: {st[:120]})"
         hz = r.get("horizon") or {}; hp = (hz.get("ic") or {}).get(hz.get("hold")) or (hz.get("ic") or {}).get(str(hz.get("hold")))
         if hp is None and hz.get("ic"):                                       # the profile's horizon nearest the hold
             k = min(hz["ic"], key=lambda h: abs(int(h) - int(hz.get("hold") or 1))); hp = hz["ic"][k]
@@ -377,6 +383,11 @@ class MechCouncil(Council):
         dead = bool(answers) and all(a["call"].get("error") for a in answers)       # every model call failed (no credit, no network)
         self.dead_rounds = self.dead_rounds + 1 if dead else 0
         rows, claims = [], []
+        for c in list(self.tree.claims.values()):                             # a confirmed claim whose tested book has not run yet (an earlier round, a restart)
+            if c["status"] == "coherent" and M.confirmed(c) and not rows:
+                tb = self.tested_book(c["id"])
+                if tb is not None:
+                    rows.append(tb)
         for a in answers:                                                     # one at a time: they share the panels
             mv = a["move"]
             self.note_need(a["call"].get("text"), {"member": a["role"], "move": mv["kind"], "claim": mv.get("claim")})
