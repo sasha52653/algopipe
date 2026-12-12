@@ -5,7 +5,7 @@ one node; claims are tested at the level of the signal, coherent claims are impl
 Before the first round the council reads the venue's own documentation into a mechanics brief (pilot.brief), the
 literature digest (pilot.scout) and, when the machine screen has been run (pilot.enumerate), its unexplained survivors."""
 from __future__ import annotations
-import json, os, threading, time
+import json, os, re, threading, time
 import numpy as np
 from bt import execution as EX
 from bt.strategy import expr as E
@@ -374,6 +374,11 @@ class MechCouncil(Council):
             if old is None:
                 ans["_parent"] = mv.get("parent"); ans["_looks"] = int(a.get("looks") or 0)
             err = M.check_claim(ans, self.P.bars, self.ms, self.parse)
+            needs = (self.P.cfg.get("tree") or {}).get("main_needs")             # a campaign about new tables: the main prediction must use one
+            if err is None and old is None and needs:
+                m = next(p for p in ans["predictions"] if p["kind"] == "main")
+                if not re.search(r"ext\(\s*name\s*=\s*['\"](" + "|".join(map(re.escape, needs)) + r")['\"]", m["expr"]):
+                    err = ("the main prediction must use at least one of this campaign's new tables: " + ", ".join(f"ext(name='{x}', ...)" for x in needs))
             if err is None and old is None and not t.find(ans["claim"]):
                 m = next(p for p in ans["predictions"] if p["kind"] == "main")
                 dup = self.closed.get((m["bar"], m["test"], OB.norm_formula(m["expr"])))

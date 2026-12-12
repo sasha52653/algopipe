@@ -134,6 +134,10 @@ def test_a_formula_closed_by_later_data_is_not_accepted_again_and_claims_grow_fr
     pl, co = obs_run(c, monkeypatch, renamed)
     ev = [json.loads(x) for x in open(os.path.join(c["out"], "claims.jsonl"))]
     assert ev[0]["status"] == "invalid" and "already closed by a check on later data" in ev[0]["errors"][0] and not co.tree.claims
+    c4 = mech_cfg(idea_cfg, tmp_path / "n", main_needs=["spot", "cb"], foci=False); c4["out"] += "n"           # a campaign about new tables
+    pl4, co4 = obs_run(c4, monkeypatch, lambda s_, u: json.dumps(claim("no new table")))
+    e4 = [json.loads(x) for x in open(os.path.join(c4["out"], "claims.jsonl"))]
+    assert e4[0]["status"] == "invalid" and "must use at least one of this campaign's new tables: ext(name='spot', ...)" in e4[0]["errors"][0]
     # the scheduler: a claim that came close is a parent for a new one (twice at most); one closed by later data never is
     t = M.Tree(str(tmp_path / "t2")); S = M.spec_of({"tree": {"foci": False}})
     a = t.add(claim("near miss"), {}); b = t.add(claim("failed later"), {})

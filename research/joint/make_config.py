@@ -4,7 +4,7 @@ What changes: every claim's main prediction is replicated on Binance's long hist
 Hyperliquid months before anything is implemented; the final shot is on the months after that. The campaign therefore
 uses only inputs that exist in all of those periods (no exchange-state or minute tables: their archive is patchy from
 mid-September 2026). A new tree: the old one's claims were built on tables this campaign does not hold.
-Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2] [observe=1] [merged=1] [usd=30] [proposals=40]
+Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2] [observe=1] [merged=1] [spot=1] [usd=30] [proposals=40]
 observe=1: the members work in sessions with the data (pilot.observe), and main formulas closed in the earlier trees are not accepted again."""
 import copy, json, sys
 
@@ -31,6 +31,28 @@ OBSERVE = """
 
 YOU CAN NOW WORK WITH THE DATA (see WORKING WITH THE DATA in your instructions). The first campaign on this tree proposed 207 claims from the brief alone; 185 were refuted at the first measurement, mostly because the forcing in the story was never checked: it did not happen often enough, or not in the coins the story named, or the price had already moved. Use your free queries to check the story BEFORE you state it: count the events, describe the input, relate it to what else should move. The search works like a proof search: many candidate claims, each developed against the data and then verified by checks that do not bend - but unlike a proof checker, the verification here is statistical, so a pattern you found by looking at returns many times is worth less than one your mechanism predicted, and the bar rises with every counted query. RESEARCH NOTES at the top of the tree are facts earlier turns established; build on them, and leave notes for the next turn. A literature task starts with your own arXiv search."""
 
+
+SPOT_FOCI = [
+    {"name": "spot_led", "text": "SPOT-LED versus LEVERAGE-LED moves: a rise bought with cash in the spot market and a rise built with perp leverage look the same in price, "
+                                  "but different people hold them afterwards; say which lasts and why, using the share of trading that is spot and who is the taker in each market"},
+    {"name": "korea", "text": "KOREAN RETAIL (Upbit): a coin's own price premium in Korea and the share of its trading done there measure retail attention that arrives late and leaves "
+                              "suddenly; say what the rest of the market does when it arrives and when it leaves"},
+    {"name": "basis", "text": "THE BASIS between the perp and spot: who pays to be leveraged long or short this coin beyond funding, and what happens to the price when that crowd must unwind"},
+    {"name": "coinbase", "text": "US DEMAND (Coinbase): the market-wide Coinbase BTC premium as a state of the market (timing tests on the largest coins, or a condition for a ranking), "
+                                  "and a coin's own Coinbase premium or share of trading"},
+    {"name": "free", "text": ""},
+]
+
+SPOT = """
+
+NEW DATA IN THIS CAMPAIGN: THE SPOT MARKETS. Until now the council saw only perpetual futures. Three campaigns on those inputs (469 claims) found one thing strong enough to hold on development - slow trend in several forms - and it lost money in the later months. What the perp data cannot show is WHO is buying: cash in the spot market, leverage on the perp, Korean retail, US accounts. These tables are per coin, from 2020, known at each 4h close, and identical on both exchanges' panels, so a claim on them replicates on Binance unchanged. EVERY NEW CLAIM'S MAIN PREDICTION MUST USE AT LEAST ONE OF THEM.
+- Dollars traded per bar, additive (sum(x, N) over N bars; a daily bar already holds its day): ext(name='spotflow', field=F) with F = sp_qv (Binance spot), sp_tb (of which taker buys), pf_qv (the Binance perp), pf_tb (of which taker buys), kr_qv (Upbit, Korea).
+  share of trading that is spot:  sum(ext(name='spotflow', field='sp_qv'), 18) / (sum(ext(name='spotflow', field='sp_qv'), 18) + sum(ext(name='spotflow', field='pf_qv'), 18))
+  spot taker imbalance in [-1, 1]:  (2 * sum(ext(name='spotflow', field='sp_tb'), 18) - sum(ext(name='spotflow', field='sp_qv'), 18)) / sum(ext(name='spotflow', field='sp_qv'), 18)   (the same with pf_tb, pf_qv for the perp)
+  Korea's share:  sum(ext(name='spotflow', field='kr_qv'), 18) / (sum(ext(name='spotflow', field='kr_qv'), 18) + sum(ext(name='spotflow', field='sp_qv'), 18))
+- ext(name='spot', field='basis'): Binance perp price / Binance spot price - 1 for the coin (a few bps; above 0 = the perp is bid over spot). ext(name='spot', field='kr_prem'): the coin's price on Upbit over its Binance spot price, relative to BTC's (the coin's OWN Korean premium, net of the won's general premium; missing for coins Upbit does not list - about 230 are listed).
+- Daily, known at the day's close: ext(name='cb', field='cb_prem') the coin's own Coinbase premium relative to BTC's; ext(name='cb', field='cb_btc') Coinbase BTC-USD over Binance BTCUSDT - 1, ONE number for the whole market (US demand; use it as a condition or in a timing test, it cannot rank coins); ext(name='cbflow', field='cb_qv') dollars traded on Coinbase that day.
+A coin without a spot market, an Upbit listing or a Coinbase listing has no value there and drops out of a ranking on it, so check with a free "describe" how many coins a formula covers before you build on it. Only markets listed today are in the Upbit and Coinbase tables."""
 
 MERGED = """
 
@@ -95,6 +117,27 @@ def main(base, out, *rest):
             b = b.replace(a, z)
         c["brief"] = b + MERGED
     c["screen"]["extra"] = []
+    if kv.get("spot"):
+        # the spot-market tables (research/spot/build.py): keyed by asset, so both exchanges' panels read the same series
+        for k, d in c["data"].items():
+            d["tables"] = d["tables"] + ["ext:spot", "ext:spotflow", "ext:cb", "ext:cbflow"]; d["snapshot"] = snap
+        c["tree"]["main_needs"] = ["spot", "spotflow", "cb", "cbflow"]
+        F = lambda f: f"ext(name='spotflow', field='{f}')"
+        share = f"sum({F('sp_qv')}, {{L}}) / (sum({F('sp_qv')}, {{L}}) + sum({F('pf_qv')}, {{L}}))"
+        c["screen"]["extra"] = [share, f"delta({share}, {{L}})", f"(2 * sum({F('sp_tb')}, {{L}}) - sum({F('sp_qv')}, {{L}})) / sum({F('sp_qv')}, {{L}})",
+                                f"(2 * sum({F('sp_tb')}, {{L}}) - sum({F('sp_qv')}, {{L}})) / sum({F('sp_qv')}, {{L}}) - (2 * sum({F('pf_tb')}, {{L}}) - sum({F('pf_qv')}, {{L}})) / sum({F('pf_qv')}, {{L}})",
+                                "ext(name='spot', field='basis')", "mean(ext(name='spot', field='basis'), {L})", "ext(name='spot', field='kr_prem')", "delta(ext(name='spot', field='kr_prem'), {L})",
+                                f"sum({F('kr_qv')}, {{L}}) / (sum({F('kr_qv')}, {{L}}) + sum({F('sp_qv')}, {{L}}))", f"log(sum({F('kr_qv')}, {{L}}) / delay(sum({F('kr_qv')}, {{L}}), {{L}}))",
+                                "ext(name='cb', field='cb_prem')", "delta(ext(name='cb', field='cb_prem'), {L})",
+                                f"sum(ext(name='cbflow', field='cb_qv'), {{L}}) / (sum(ext(name='cbflow', field='cb_qv'), {{L}}) + sum({F('sp_qv')}, {{L}}))"]
+        c["tree"]["foci"] = SPOT_FOCI
+        c["tree"]["rep_inputs"] = "every spot table below (they are keyed by coin, so Binance's panel reads the same series), prices, volume, funding"
+        for b in c["tree"]["replicate"]:
+            c["tree"]["replicate"][b]["inputs"] = c["tree"]["rep_inputs"]
+        c["brief"] = c["brief"] + SPOT
+        c["scout"]["data"] += (" NEW in this campaign, per coin since 2020: dollars traded and taker buys on Binance SPOT next to the Binance perp, the perp-spot basis, the coin's price premium and "
+                               "dollars traded on Upbit (Korea's retail exchange) and on Coinbase, and the market-wide Coinbase BTC premium. Papers on spot-led versus leverage-led moves, "
+                               "regional premiums and retail attention are wanted.")
     c["scout"] = {"data": "Hyperliquid perps on 4h and daily bars from 2024: prices, volume, hourly funding, liquidations by side and opening/closing taker flow (from May 2025); "
                           "Binance perps from 2020 on the same bars: prices, volume, taker buy/sell volume, funding, open interest, long/short ratios of all accounts and of top traders. "
                           "Ideas that should hold on both exchanges are wanted. Not held: order books, individual accounts, options, on-chain flows, news and social data."}
