@@ -5,12 +5,12 @@ one node; claims are tested at the level of the signal, coherent claims are impl
 Before the first round the council reads the venue's own documentation into a mechanics brief (pilot.brief), the
 literature digest (pilot.scout) and, when the machine screen has been run (pilot.enumerate), its unexplained survivors."""
 from __future__ import annotations
-import json, os, time
+import json, os, threading, time
 import numpy as np
 from bt import execution as EX
 from bt.strategy import expr as E
 from bt.util import to_ns, BAR_NS
-from . import proposers as PR, mech as M, tune as TU, scout as SCOUT, brief as BR, enumerate as EN
+from . import proposers as PR, mech as M, tune as TU, scout as SCOUT, brief as BR, enumerate as EN, observe as OB
 from .council import Council, _obj, advance_round
 from .desk import DATA_ANSWER
 from . import council as CO
@@ -39,6 +39,18 @@ class MechCouncil(Council):
         self.check_gates(tfs)
         r0, c0 = next(iter(self.g_rep.values()), None), next(iter(self.g_conf.values()), None)
         self.system_claim += "\n\n" + M.gates_text(self.ms, r0, c0) + "\n\n" + M.NEED
+        self.obs = OB.spec_of(tr)                                             # the members' sessions with the data (tree.observe), or None
+        if self.obs:
+            other = f" ({r0['label']})" if r0 and r0.get("label") else ""
+            self.system_claim += "\n\n" + OB.PROMPT.format(steps=self.obs["steps"], queries=self.obs["queries"], claims=self.obs["claims"], notes=self.obs["notes"], other=other)
+        self.data_lock = threading.RLock()                                    # the panels and their feature caches are shared: one reader at a time
+        self.p_obs = os.path.join(self.tree.dir, "observations.jsonl")
+        self.closed = {}                                                      # main formulas closed by later data, in this tree and in earlier ones (tree.closed_from)
+        for path in [cfg["tree"]["path"]] + list(tr.get("closed_from") or []):
+            try:
+                self.closed.update((self.tree if path == cfg["tree"]["path"] else M.Tree.__new__(M.Tree)._read(path)).closed_formulas())
+            except Exception as e:                                            # noqa: BLE001 - an unreadable earlier tree does not stop the campaign
+                pilot.log(f"closed formulas of {path}: {type(e).__name__}: {str(e)[:120]}")
         self.system = self.system + "\n\n" + M.IMPLEMENT + "\n\n" + M.NEED
         self.p_needs = os.path.join(self.tree.dir, "engine_requests.jsonl")
         self.briefer = mk(spec["briefer"]) if spec.get("briefer") else self.scout
@@ -136,7 +148,7 @@ class MechCouncil(Council):
         for p in sorted(ps.values(), key=lambda p: bool(p.get("vs"))):        # a comparison is judged after its target
             if "raw" not in p:
                 continue
-            need = M.z_needed(p.get("attempts", 1), self.ms["base_p"]) + extra
+            need = M.z_needed(p.get("attempts", 1) + (int(c.get("looks", 0)) if p["kind"] == "main" else 0), self.ms["base_p"]) + extra   # counted queries are tries too
             p["result"] = M.judge(p, p["raw"], need, self.ms, (ps.get(p.get("vs")) or {}).get("result"))
         c["measured"] = int(c.get("measured", 0)) + 1
         co = c["coherence"] = M.coherence(c, self.ms)
@@ -182,6 +194,17 @@ class MechCouncil(Council):
                    "literature": "built on a paper in IDEAS FROM THE LITERATURE whose data is held (\"origin\": \"literature\", \"source\": \"arXiv:<id>\")",
                    "knowledge": "from your knowledge of how leveraged perpetual-futures markets work (\"origin\": \"knowledge\"); prefer a mechanism specific enough "
                                 "that most traders would not have tested it"}[mv["origin"]]
+            if mv.get("parent"):
+                pc = t.claims[mv["parent"]]
+                return (f"MOVE: new claim, grown from the tree. Claim {pc['id']} \"{pc['name']}\" (shown in full in THE TREE) came close on development but did not "
+                        "hold. Propose a NEW claim that its results point to: what the parent's measurements suggest is really going on (a narrower state in which "
+                        "the forcing is real, the mechanism's other consequence, the opposite side of the same trade, or what its failed placebo reveals). It is "
+                        "a different claim with its own mechanism and name, not the parent measured again"
+                        + (": use your steps to check with free queries what distinguishes the cases where the parent's effect showed." if self.obs else "."))
+            if mv["origin"] == "literature" and self.obs:
+                src = ("built on a paper (\"origin\": \"literature\", \"source\": \"arXiv:<id>\"): FIRST search arXiv with one or two \"papers\" queries of your own choosing "
+                       "(what the tree has not tried, or what would explain what it found), then build the claim on a paper you found or on one in IDEAS FROM THE LITERATURE; "
+                       "the data it needs must be held")
             fo = next((f["text"] for f in M.foci_of(self.ms) if f["name"] == mv.get("focus")), "")
             return (f"MOVE: new claim. Propose a NEW claim {src}. " + (f"WHERE TO LOOK this round: {fo}. " if fo else "") + f"It must not repeat a claim in THE TREE (any status, also refuted ones) under another name; "
                     "the predictions must be testable with the data held.")
@@ -201,6 +224,78 @@ class MechCouncil(Council):
         return (f"MOVE: implement claim {c['id']} \"{c['name']}\" (coherent; shown in full in THE TREE) as an idea with a grid; \"idea\": \"{c['name']}\". "
                 f"The change to make: {M.MOVES[mv['move']]}." + low)
 
+    def run_queries(self, qs: list, who: dict) -> tuple[list[str], int, str]:
+        """A step's queries on development data: (each result as text, how many were counted, a note)."""
+        P = self.P; qs = [q for q in qs if q is not None]; note = ""
+        if len(qs) > int(self.obs["queries"]):
+            note = f"only the first {self.obs['queries']} queries of a step are run"; qs = qs[:int(self.obs["queries"])]
+        out, counted = [], 0
+        for q in qs:
+            err = OB.check(q, P.bars, self.parse)
+            if err:
+                out.append(f"[query] {json.dumps(q)[:300]}\n  NOT RUN: {err}"); continue
+            t0 = time.time()
+            try:
+                if q["kind"] == "papers":
+                    r = OB.papers(q["query"], int(self.obs["papers"])); time.sleep(3.1)       # arXiv asks for a pause between calls
+                else:
+                    with self.data_lock:
+                        r = self.query(q)
+            except Exception as e:                                            # noqa: BLE001
+                r = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+            c = q["kind"] in OB.COUNTED and not (isinstance(r, dict) and r.get("error"))
+            counted += int(c); out.append(OB.text(q, r))
+            with open(self.p_obs, "a") as f:
+                f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "campaign": P.campaign, "round": self.round, **who, "query": q, "counted": c,
+                                    "result": r if q["kind"] != "papers" else [x["id"] for x in r] if isinstance(r, list) else r, "seconds": round(time.time() - t0, 1)}, default=float) + "\n")
+        return out, counted, note
+
+    def query(self, q: dict):
+        """One data query on the timeframe's development window (or the other exchange's, venue binance)."""
+        P = self.P; bar = q["bar"]; P.use(bar)
+        on = None
+        if q.get("venue") == "binance":
+            on = self.g_rep.get(bar)
+            if not on:
+                return {"error": "this campaign holds no other exchange's data on this timeframe"}
+        cx = P.sess.context(on["data"] if on else P.dk, {"universe": dict(self.ms["universe"])}); mv = cx.panel; w = on or dev_window(P.tcfg)
+        rows = (mv.times >= to_ns(w["from"])) & (mv.times < to_ns(w["to"])); bpd = int(86400 * 10**9 // BAR_NS[bar])
+        keep = set(cx.cache)
+        try:
+            ev = lambda e: np.broadcast_to(np.asarray(E.evaluate(E.parse(e, cx.bpd), cx), float), mv["close"].shape)
+            x = ev(q["expr"]); k = q["kind"]
+            if k == "describe":
+                return OB.describe(x, cx.universe, rows, mv.times, bpd)
+            if k == "count":
+                return OB.count(x, cx.universe, rows, mv.times, bpd)
+            if k == "relate":
+                return OB.relate(x, ev(q["expr2"]), cx.universe, rows)
+            fee, slip = EX.cost_rates(P.ex, list(mv.instruments)); cost = float(np.median(fee + slip)) if len(fee) else 0.0
+            fund = mv["funding"] if "funding" in mv.fields else None
+            if k == "sort":
+                return OB.sort(x, mv["close"], cx.universe, rows, q["hold"], cost, 365 * 86400 * 10**9 / BAR_NS[bar], fund)
+            return OB.event(x, mv["close"], cx.universe, rows, q["hold"], cost, bpd, fund)
+        finally:
+            for kk in [kk for kk in cx.cache if kk not in keep]:
+                del cx.cache[kk]
+
+    def session(self, role: str, purpose: str, system: str, user: str, who: dict) -> dict:
+        """A member's turn as a session with the data: steps of queries and their results, then the final answer.
+        Returns the final call with the session's cost, its steps and the number of counted queries ("looks")."""
+        client = self.members[role]["client"]; S = int(self.obs["steps"]); steps, cost, looks, calls = [], 0.0, 0, 0
+        for i in range(1, S + 1):
+            last = i == S
+            tail = (f"STEP {i} OF {S}. " + ("This is your LAST step: give your final answer now (no more queries)." if last else
+                                         "Answer with {\"observe\": [...]} to ask the data, or with your final answer."))
+            c = self.chat(client, role, purpose, system, "\n\n".join(x for x in (user, OB.session_text(steps), tail) if x))
+            cost += float(c.get("cost") or 0.0); calls += 1
+            o = _obj(c.get("text") or "") if not c.get("error") else {}
+            if last or c.get("error") or not isinstance(o.get("observe"), list) or not o["observe"]:
+                return dict(c, cost=cost, steps=len(steps), looks=looks, calls=calls)
+            res, n, note = self.run_queries(o["observe"], {"member": role, **who})
+            looks += n; steps.append({"results": res, "note": note})
+        return dict(c, cost=cost, steps=len(steps), looks=looks, calls=calls)
+
     def ask_move(self, role: str, mv: dict, hist: list[dict]) -> dict:
         P = self.P; impl = mv["kind"] == "implement"
         parts = [f"RESEARCH BRIEF\n{self.brief}", self.knowledge if impl else "", BR.text(self.mechanics), SCOUT.text(self.literature),
@@ -210,7 +305,26 @@ class MechCouncil(Council):
         task = self.task_text(mv)
         parts.append(task + (f"\nThis is the council's idea number {len(hist) + 1} or later." if impl else ""))
         system = self.system if impl else self.system_claim
-        return {"role": role, "task": task, "move": mv, "call": self.chat(self.members[role]["client"], role, mv["kind"], system, "\n\n".join(x for x in parts if x))}
+        user = "\n\n".join(x for x in parts if x)
+        if self.obs and not impl:
+            call = self.session(role, mv["kind"], system, user, {"move": mv["kind"], "claim": mv.get("claim")})
+        else:
+            call = self.chat(self.members[role]["client"], role, mv["kind"], system, user)
+        return {"role": role, "task": task, "move": mv, "call": call}
+
+    def split(self, a: dict) -> list[dict]:
+        """A session's answer as one answer per claim: {"claims": [...]} becomes several (the cost stays on the first);
+        the session's counted queries and notes go with each."""
+        mv = a["move"]; call = a["call"]; a = dict(a, looks=int(call.get("looks") or 0))
+        if mv["kind"] == "implement" or call.get("error"):
+            return [a]
+        o = _obj(call.get("text") or "")
+        a["notes"] = o.get("notes") if isinstance(o.get("notes"), list) else None
+        cl = o.get("claims")
+        if mv["kind"] != "claim" or not isinstance(cl, list) or not cl:
+            return [a]
+        cl = [x for x in cl if isinstance(x, dict)][:int((self.obs or OB.DEFAULT)["claims"])]
+        return [dict(a, call=dict(call, text=json.dumps(x), cost=call.get("cost") if i == 0 else 0.0), notes=a["notes"] if i == 0 else None) for i, x in enumerate(cl)] or [a]
 
     def note_need(self, text: str, who: dict) -> None:
         """An answer's "engine_needed": a capability the member says the tools lack, filed for a person to read."""
@@ -253,7 +367,15 @@ class MechCouncil(Council):
                     return ans, "no predictions given: give the predictions you measure again (same \"id\") with their new formulas"
             elif mv["kind"] == "explain":
                 ans["origin"] = "data"; ans["source"] = mv["anomaly"]["formula"]
+            if old is None:
+                ans["_parent"] = mv.get("parent"); ans["_looks"] = int(a.get("looks") or 0)
             err = M.check_claim(ans, self.P.bars, self.ms, self.parse)
+            if err is None and old is None and not t.find(ans["claim"]):
+                m = next(p for p in ans["predictions"] if p["kind"] == "main")
+                dup = self.closed.get((m["bar"], m["test"], OB.norm_formula(m["expr"])))
+                if dup:
+                    err = (f"the main formula is the one of \"{dup['name']}\", which was already closed by a check on later data ({dup['status']}); "
+                           "another lookback or threshold is the same claim: propose a different one")
             if err is None and old is None and t.find(ans["claim"]):
                 x = t.find(ans["claim"]); err = f"a claim named \"{x['name']}\" is already in the tree ({x['id']}, {x['status']}): propose a different claim"
             if err is None and old is not None:
@@ -294,6 +416,8 @@ class MechCouncil(Council):
                 c["predictions"][p["id"]] = M.clean_prediction(p); changed.append(p["id"])
         else:
             c = old; changed = []
+            if a.get("looks"):
+                c["looks"] = int(c.get("looks", 0)) + int(a["looks"])
             for p in ans["predictions"]:
                 if p["id"] in ans["_new"]:
                     q = M.clean_prediction(p); q["attempts"] = int(c["predictions"].get(p["id"], {}).get("attempts", 0))
@@ -385,6 +509,8 @@ class MechCouncil(Council):
         dead = bool(answers) and all(a["call"].get("error") for a in answers)       # every model call failed (no credit, no network)
         self.dead_rounds = self.dead_rounds + 1 if dead else 0
         rows, claims = [], []
+        self.data_lock.acquire()                                              # a slow member's session may still be querying the panels
+        answers = [b for a in answers for b in self.split(a)]
         for c in list(self.tree.claims.values()):                             # a confirmed claim whose tested book has not run yet (an earlier round, a restart)
             if c["status"] == "coherent" and M.confirmed(c) and not rows:
                 tb = self.tested_book(c["id"])
@@ -393,6 +519,8 @@ class MechCouncil(Council):
         for a in answers:                                                     # one at a time: they share the panels
             mv = a["move"]
             self.note_need(a["call"].get("text"), {"member": a["role"], "move": mv["kind"], "claim": mv.get("claim")})
+            if a.get("notes"):
+                self.tree.note(a["notes"][:int((self.obs or OB.DEFAULT)["notes"])], {"member": a["role"], "round": self.round, "campaign": P.campaign})
             if mv["kind"] == "implement":
                 c = self.tree.claims[mv["claim"]]
                 if c["status"] != "coherent":                                 # a slow member's answer to a claim since closed
@@ -413,7 +541,9 @@ class MechCouncil(Council):
             im["stage"] = r.get("stage") or r.get("error")
             if r.get("validation"):
                 c["status"] = "shot"; c["shot"] = {"campaign": P.campaign, "n": r["n"], "result": r["validation"]}
+        self.closed.update(self.tree.closed_formulas())
         self.tree.save()
+        self.data_lock.release()
         if self.desk and self.steward_due():
             notes += self.steward_round()
         st = {}

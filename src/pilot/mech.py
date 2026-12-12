@@ -380,10 +380,17 @@ class Tree:
         self.p = os.path.join(self.dir, "claims.json")
         d = json.load(open(self.p)) if os.path.exists(self.p) else {}
         self.claims: dict = d.get("claims", {}); self.asked: dict = d.get("anomalies_asked", {})
+        self.notes: list = d.get("notes", [])                                 # facts members established from the data, newest last
+
+    def _read(self, path: str):
+        """An earlier tree, read only (its claims; nothing is written)."""
+        self.dir = os.path.expanduser(path); self.p = os.path.join(self.dir, "claims.json")
+        d = json.load(open(self.p)); self.claims = d.get("claims", {}); self.asked = {}; self.notes = []
+        return self
 
     def save(self):
         with open(self.p + ".tmp", "w") as f:
-            json.dump({"claims": self.claims, "anomalies_asked": self.asked, "saved": time.strftime("%Y-%m-%d %H:%M")}, f, indent=1, default=float)
+            json.dump({"claims": self.claims, "anomalies_asked": self.asked, "notes": self.notes[-400:], "saved": time.strftime("%Y-%m-%d %H:%M")}, f, indent=1, default=float)
         os.replace(self.p + ".tmp", self.p)
 
     def find(self, name) -> dict | None:
@@ -394,9 +401,32 @@ class Tree:
         cid = f"C{len(self.claims) + 1}"
         c = {"id": cid, "name": ans["claim"].strip()[:80], "key": TU.idea_key(ans["claim"]), "origin": ans["origin"], "source": str(ans.get("source") or "")[:120] or None,
              "mechanism": {k: str(ans["mechanism"][k]).strip()[:500] for k in ("forced", "counterparty", "persists")},
-             "predictions": {}, "status": "open", "impls": [], "created": where, "measured": 0}
+             "predictions": {}, "status": "open", "impls": [], "created": where, "measured": 0,
+             **({"parent": ans["_parent"]} if ans.get("_parent") else {}), **({"looks": int(ans["_looks"])} if ans.get("_looks") else {})}
         self.claims[cid] = c
         return c
+
+    def note(self, texts, who: dict) -> int:
+        """Keep a member's notes (one line each, no duplicates)."""
+        have = {n["text"].lower() for n in self.notes}; k = 0
+        for x in texts if isinstance(texts, list) else []:
+            x = re.sub(r"\s+", " ", str(x)).strip()[:300]
+            if len(x) >= 12 and x.lower() not in have:
+                self.notes.append({"text": x, **who}); have.add(x.lower()); k += 1
+        return k
+
+    def children(self, cid: str) -> int:
+        return sum(c.get("parent") == cid for c in self.claims.values())
+
+    def closed_formulas(self) -> dict:
+        """{(bar, test, blanked main formula): claim} of every claim that was closed by a check on later data or another exchange."""
+        from .observe import norm_formula
+        out = {}
+        for c in self.claims.values():
+            if c["status"] in ("shot", "unconfirmed", "unreplicated"):
+                m = next(p for p in c["predictions"].values() if p["kind"] == "main")
+                out[(m["bar"], m["test"], norm_formula(m["expr"]))] = c
+        return out
 
     def explained(self, formula: str) -> bool:
         return any(formula in (p.get("expr") or "") or formula == c.get("source") for c in self.claims.values() for p in c["predictions"].values())
@@ -498,7 +528,8 @@ def claim_text(c: dict, full: bool = True) -> str:
     st = {"open": "OPEN", "coherent": "COHERENT", "refuted": "REFUTED", "shot": "CLOSED (had its validation shot)", "abandoned": "ABANDONED",
           "unreplicated": "CLOSED (coherent on development, absent on the other exchange)", "unconfirmed": "CLOSED (coherent on development, failed its confirmation on later data)"}.get(c["status"], c["status"])
     L = [f"{c['id']} \"{c['name']}\" [{st}; origin {c['origin']}" + (f" {c['source']}" if c.get("source") else "") + (f"; coherence {co.get('score')}" if co else "")
-         + (f"; {co['why']}" if co.get("why") and c["status"] == "open" else "") + "]"]
+         + (f"; {co['why']}" if co.get("why") and c["status"] == "open" else "") + (f"; derived from {c['parent']}" if c.get("parent") else "")
+         + (f"; found after {c['looks']} counted quer{'y' if c['looks'] == 1 else 'ies'}" if c.get("looks") else "") + "]"]
     m = c["mechanism"]
     if full:
         L.append(f"  forced: {m['forced'][:300]}\n  other side: {m['counterparty'][:300]}\n  persists: {m['persists'][:300]}")
@@ -527,9 +558,10 @@ def tree_text(tree: Tree, focus: str | None = None, chars: int = 14000) -> str:
     cs = sorted(tree.claims.values(), key=lambda c: (c["id"] != focus, order.get(c["status"], 9), -((c.get("coherence") or {}).get("score") or 0)))
     head = ("THE TREE (every claim so far, across campaigns; development results only). A claim is CLOSED once an implementation had its "
             "validation shot; REFUTED and other CLOSED claims are listed so they are not proposed again.")
+    notes = ("RESEARCH NOTES (facts members established from the data with free queries; newest last)\n" + "\n".join(f"- {n['text']}" for n in tree.notes[-40:]) + "\n\n") if tree.notes else ""
     if not cs:
-        return head + "\n(no claims yet)"
-    L, used = [head], len(head)
+        return notes + head + "\n(no claims yet)"
+    L, used = [notes + head], len(head)
     for c in cs:
         t = claim_text(c, full=(c["id"] == focus or (c["status"] in ("coherent", "open") and used < chars * 0.6)))
         if used + len(t) > chars:
@@ -555,6 +587,8 @@ def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies:
     anom = [a for a in anomalies if not tree.explained(a["formula"]) and tree.asked.get(a["formula"], 0) < int(spec["anomaly_asks"])]
     origins = [o for o in ("venue", "knowledge", "literature") if have.get(o, True)]
     foci = foci_of(spec)
+    # nodes worth building on: claims that came close on development (never ones closed by later data: that would mine it)
+    parents = sorted([c for c in cs if c["status"] in ("open", "refuted") and near(c) >= float(spec["weak_t"]) and tree.children(c["id"]) < 2], key=lambda c: -near(c)) if spec.get("derive", True) else []
     out, taken = {}, set()
 
     def take(queue):
@@ -569,6 +603,8 @@ def schedule(tree: Tree, roles: list[str], spec: dict, round_no: int, anomalies:
         return claim(i)
 
     def claim(i):
+        if parents and (round_no + i) % 3 == 0:                               # one new claim in three grows from a node of the tree
+            return {"kind": "claim", "origin": "knowledge", "parent": parents.pop(0)["id"]}
         mv = {"kind": "claim", "origin": origins[(round_no + i) % len(origins)]}
         f = foci[(round_no + 2 * i) % len(foci)] if foci else None
         return {**mv, "focus": f["name"]} if f and f.get("text") else mv
