@@ -17,7 +17,7 @@ A bar's values are known at its close. Units: a coin whose perp trades in thousa
 price by the nearest power of ten; a coin whose prices still disagree by more than 30% (another token with the same
 ticker) is dropped from that source.
 Usage: build.py STORE SPOT_DIR [check]"""
-import glob, json, os, sys
+import glob, json, os, re, sys
 import numpy as np, pandas as pd
 from bt.data.store import Store
 
@@ -62,8 +62,10 @@ def main(root, spot_dir, check=None):
     a_of = {i.split(":")[2]: a for a, i in zip(sym["asset"], sym["instrument"]) if i.startswith("binance:perp:")}
     pf = bars(st.root, "bars").rename(columns={"close": "pf_c", "quote_volume": "pf_qv", "tb": "pf_tb"})
     sp = bars(st.root, "spot").rename(columns={"close": "sp_c", "quote_volume": "sp_qv", "tb": "sp_tb"})
-    m = pf.merge(sp, on=["time", "sym"], how="outer"); m["asset"] = m["sym"].map(a_of); m = m[m["asset"].notna()]
-    m = m.sort_values(["asset", "time"]).drop_duplicates(["asset", "time"], keep="last")
+    a_sp = {re.sub(r"^10+", "", k): a for k, a in a_of.items()}               # the spot pair of 1000PEPEUSDT is PEPEUSDT
+    pf["asset"] = pf["sym"].map(a_of); sp["asset"] = sp["sym"].map(lambda x: a_sp.get(x, a_of.get(x)))
+    one = lambda d: d[d["asset"].notna()].drop(columns="sym").drop_duplicates(["time", "asset"], keep="last")
+    m = one(pf).merge(one(sp), on=["time", "asset"], how="outer").sort_values(["asset", "time"])
     ks = {a: unit(g["pf_c"] / g["sp_c"]) for a, g in m.groupby("asset")}
     m["k"] = m["asset"].map(ks).astype(float)                                 # spot price in the perp's units = sp_c * k
     m["sp_u"] = m["sp_c"] * m["k"]; m["basis"] = m["pf_c"] / m["sp_u"] - 1
