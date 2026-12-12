@@ -4,7 +4,7 @@ What changes: every claim's main prediction is replicated on Binance's long hist
 Hyperliquid months before anything is implemented; the final shot is on the months after that. The campaign therefore
 uses only inputs that exist in all of those periods (no exchange-state or minute tables: their archive is patchy from
 mid-September 2026). A new tree: the old one's claims were built on tables this campaign does not hold.
-Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2] [observe=1] [usd=30] [proposals=40]
+Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2] [observe=1] [merged=1] [usd=30] [proposals=40]
 observe=1: the members work in sessions with the data (pilot.observe), and main formulas closed in the earlier trees are not accepted again."""
 import copy, json, sys
 
@@ -30,6 +30,11 @@ SIZE THE BOOK TO HYPERLIQUID: a top_bottom book trades nothing while fewer than 
 OBSERVE = """
 
 YOU CAN NOW WORK WITH THE DATA (see WORKING WITH THE DATA in your instructions). The first campaign on this tree proposed 207 claims from the brief alone; 185 were refuted at the first measurement, mostly because the forcing in the story was never checked: it did not happen often enough, or not in the coins the story named, or the price had already moved. Use your free queries to check the story BEFORE you state it: count the events, describe the input, relate it to what else should move. The search works like a proof search: many candidate claims, each developed against the data and then verified by checks that do not bend - but unlike a proof checker, the verification here is statistical, so a pattern you found by looking at returns many times is worth less than one your mechanism predicted, and the bar rises with every counted query. RESEARCH NOTES at the top of the tree are facts earlier turns established; build on them, and leave notes for the next turn. A literature task starts with your own arXiv search."""
+
+
+MERGED = """
+
+WHAT THE LAST TWO CAMPAIGNS SHOWED (318 claims on this tree). Thirteen claims were coherent on development. Six were absent on Binance, four failed confirmation, and three trend-type books (sustained taker buying, range leaders in a rising market, momentum net of funding) passed both and then lost money together in the two months after. Trend-following in its usual forms is therefore well explored here; a new claim should not be another way of ranking coins by how much they have risen. Members who checked their story with free queries before stating it, and members who built on the RESEARCH NOTES, produced claims that held more often; claims that copied a near miss with a small change did not. Costs of your turn: steps are limited, so ask the few questions that would change your mind."""
 
 
 def main(base, out, *rest):
@@ -66,6 +71,29 @@ def main(base, out, *rest):
         c["tree"]["observe"] = {"steps": 4, "queries": 4, "claims": 2}
         c["tree"]["closed_from"] = ["~/algopipe-runs/tree/hl", "~/algopipe-runs/tree/hl-acct"]
         c["brief"] = BRIEF + OBSERVE
+    if kv.get("merged"):
+        # one hidden window, 21 March to 24 November 2026: a claim's confirmation, then its book judged there as a strategy.
+        # Two months on their own could not tell a false signal from a bad stretch (three trend books lost there together).
+        win = (CONF[0], VAL[1]); PASS2 = PASS.replace("tstat >= 0.5", "tstat >= 1").replace("<= 0.4", "<= 0.35")
+        for k in ("hl_c", "hl1d_c", "hl_v", "hl1d_v"):
+            c["data"][k]["from"] = "2025-09-01 00:00"; c["data"][k]["to"] = VAL[1]
+        c["pass"] = PASS2
+        for bar, pre in (("4h", "hl"), ("1d", "hl1d")):
+            t = c["timeframes"][bar]; t["pass"] = PASS2
+            t["validation"] = {"gate": "all(validation, net > 0 and tstat >= 1)", "windows": [{"name": f"hyperliquid_2026_mar_nov_{bar}", "data": pre + "_v", "from": win[0], "to": win[1]}]}
+            c["tree"]["confirm"][bar].update({"from": win[0], "to": win[1], "final": True, "label": "Hyperliquid from 21 March to 24 November 2026"})
+        c["tree"]["derive"] = False
+        if c["tree"].get("observe"):
+            c["tree"]["observe"]["steps_by"] = {"explorer": 2}
+        b = c["brief"]
+        for a, z in (("ONCE on Hyperliquid from 21 March to 20 September 2026, six months nobody develops on.", "ONCE on Hyperliquid from 21 March to 24 November 2026, eight months nobody develops on."),
+                     ("run ONCE on Hyperliquid from 21 September to 24 November 2026, which you never see: it must be profitable there, also with costs doubled and with trades one bar late, with no coin making more than 40% of the profit.",
+                      "judged ONCE as a strategy on the same eight hidden months: it must be profitable there with t of at least 1, also with costs doubled and with trades one bar late, with no coin making more than 35% of the profit."),
+                     ("FINAL SHOT:", "THE STRATEGY:"),
+                     ("The first campaign on this tree proposed 207 claims from the brief alone; 185 were refuted at the first measurement,", "The first campaign on this tree proposed 217 claims from the brief alone; 193 were refuted at the first measurement,")):
+            assert b.count(a) == 1, a[:50]
+            b = b.replace(a, z)
+        c["brief"] = b + MERGED
     c["screen"]["extra"] = []
     c["scout"] = {"data": "Hyperliquid perps on 4h and daily bars from 2024: prices, volume, hourly funding, liquidations by side and opening/closing taker flow (from May 2025); "
                           "Binance perps from 2020 on the same bars: prices, volume, taker buy/sell volume, funding, open interest, long/short ratios of all accounts and of top traders. "

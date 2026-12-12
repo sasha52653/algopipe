@@ -350,6 +350,10 @@ def test_the_checks_windows_may_not_show_a_judging_period(idea_cfg, tmp_path, mo
         build(confirm={"from": "2026-04-01 00:00"})
     with pytest.raises(ValueError, match="end by its development window"):
         build(replicate={"to": "2026-04-10 00:00"})
+    with pytest.raises(ValueError, match="must be the 4h window v1 exactly"):
+        build(confirm={"final": True})
+    co = build(confirm={"final": True, "from": "2026-04-15 00:00", "to": "2026-05-05 00:00"})       # one hidden window: confirmation, then the book as a strategy
+    assert "judged once as a strategy on the same hidden months" in co.system_claim
 
 
 def test_a_confirmed_claims_tested_book_goes_to_the_final_shot_without_the_development_gate(idea_cfg, tmp_path, monkeypatch):

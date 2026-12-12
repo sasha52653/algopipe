@@ -18,7 +18,7 @@ import numpy as np, pandas as pd
 FREE = ("describe", "count", "relate", "papers"); COUNTED = ("sort", "event")
 DEFAULT = {"steps": 4, "queries": 4, "claims": 2, "papers": 6, "notes": 3}
 
-PROMPT = """WORKING WITH THE DATA. Your turn has up to {steps} steps. Before you commit you may put questions to the development data, read the
+PROMPT = """WORKING WITH THE DATA. Your turn has a few steps (at most {steps}; each step says how many you have). Before you commit you may put questions to the development data, read the
 answers and ask again: answer a step with {{"observe": [<up to {queries} queries>]}} to ask, or with your final answer to finish. Work the
 way a researcher does: check that the forcing you have in mind really happens (how often, how large, in which coins, how it
 clusters), look for what the mechanism implies besides a price move, and only then state the claim. A formula is written in the

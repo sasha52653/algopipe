@@ -71,7 +71,10 @@ class MechCouncil(Council):
                 if to_ns(g["from"]) < to_ns(sub["dev"]["to"]) or any(to_ns(a["to"]) > to_ns(g["from"]) for a in sub["dev"].get("also") or []):
                     raise ValueError(f"tree.confirm[{bar}] starts before the {b} development data ends")
                 for w in sub["validation"]["windows"] + sub["holdout"]["windows"]:
-                    if to_ns(g["to"]) > to_ns(w["from"]):
+                    if g.get("final"):                                        # one hidden window for both: the claim's confirmation, then its book judged as a strategy
+                        if b == bar and (to_ns(g["from"]), to_ns(g["to"])) != (to_ns(w["from"]), to_ns(w["to"])):
+                            raise ValueError(f"tree.confirm[{bar}] is final: it must be the {b} window {w['name']} exactly")
+                    elif to_ns(g["to"]) > to_ns(w["from"]):
                         raise ValueError(f"tree.confirm[{bar}] reaches into the {b} window {w['name']}")
 
     # ---------------------------------------------------------------- no orchestrator model
@@ -283,7 +286,7 @@ class MechCouncil(Council):
     def session(self, role: str, purpose: str, system: str, user: str, who: dict) -> dict:
         """A member's turn as a session with the data: steps of queries and their results, then the final answer.
         Returns the final call with the session's cost, its steps and the number of counted queries ("looks")."""
-        client = self.members[role]["client"]; S = int(self.obs["steps"]); steps, cost, looks, calls = [], 0.0, 0, 0
+        client = self.members[role]["client"]; S = int((self.obs.get("steps_by") or {}).get(role, self.obs["steps"])); steps, cost, looks, calls = [], 0.0, 0, 0
         for i in range(1, S + 1):
             last = i == S
             tail = (f"STEP {i} OF {S}. " + ("This is your LAST step: give your final answer now (no more queries)." if last else

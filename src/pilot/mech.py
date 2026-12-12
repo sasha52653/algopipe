@@ -73,8 +73,9 @@ def gates_text(spec: dict, rep: dict | None, conf: dict | None) -> str:
                  "a period nobody has developed on. You are told only whether it passed. A claim that fails is CLOSED for good: no second "
                  "measurement, no implementation. Most patterns found on development fail here, so do not offer a main prediction that only "
                  "just holds, or holds for a few of its variants; prefer an effect that is large and holds across its whole grid. A claim that "
-                 "passes has the book its main prediction was tested as (the same formula, grid and holding periods, tuned walk-forward) sent "
-                 "straight to its one final shot, so the main prediction IS the strategy: state it as you would trade it.")
+                 "passes has the book its main prediction was tested as (the same formula, grid and holding periods, tuned walk-forward) "
+                 + ("judged once as a strategy on the same hidden months" if conf.get("final") else "sent straight to its one final shot")
+                 + ", so the main prediction IS the strategy: state it as you would trade it.")
     return "AFTER A CLAIM IS COHERENT\n" + "\n".join(L)
 
 

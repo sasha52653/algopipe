@@ -92,7 +92,7 @@ def obs_run(c, monkeypatch, fn, rounds=1):
 def test_a_session_asks_the_data_then_claims_and_counted_queries_raise_the_bar(idea_cfg, tmp_path, monkeypatch):
     seen = []; c = mech_cfg(idea_cfg, tmp_path, observe={"steps": 3}, foci=False)
     pl, co = obs_run(c, monkeypatch, session_model(seen))
-    assert "WORKING WITH THE DATA" in co.system_claim and "up to 3 steps" in co.system_claim
+    assert "WORKING WITH THE DATA" in co.system_claim and "at most 3;" in co.system_claim
     assert "STEP 1 OF 3" in seen[0] and "YOUR TURN SO FAR" in seen[1] and "STEP 2 OF 3" in seen[1] and len(seen) == 2
     assert "[describe 4h] mom(bars=6)" in seen[1] and "quantiles 5/25/50/75/95%" in seen[1] and "episodes" in seen[1] and "(COUNTED)" in seen[1]
     assert "NOT RUN" in seen[1]                                               # the malformed query is answered with its error, the others run
@@ -115,9 +115,9 @@ def test_the_last_step_must_answer_and_a_session_may_give_two_claims(idea_cfg, t
     seen = []
     def always_asks(system, user):
         seen.append(user); return json.dumps({"observe": [{"kind": "describe", "bar": "4h", "expr": "vsurge()"}]})
-    c = mech_cfg(idea_cfg, tmp_path, observe={"steps": 2}, foci=False)
+    c = mech_cfg(idea_cfg, tmp_path, observe={"steps": 4, "steps_by": {"explorer": 2}}, foci=False)       # a member can be given fewer steps
     pl, co = obs_run(c, monkeypatch, always_asks)
-    assert "LAST step" in seen[1] and len(seen) == 2 and not co.tree.claims     # it never committed: no claim, and no third call
+    assert "LAST step" in seen[1] and "STEP 2 OF 2" in seen[1] and len(seen) == 2 and not co.tree.claims     # it never committed: no claim, and no third call
     two = {"claims": [claim("first claim"), claim("second claim", main="mom(bars=$L)"), claim("third claim")], "notes": ["Volume surges are rare: under 2% of coin-bars."]}
     c2 = mech_cfg(idea_cfg, tmp_path / "b", observe={"steps": 2}, foci=False); c2["out"] += "b"
     pl2, co2 = obs_run(c2, monkeypatch, session_model([], final=two, queries=[{"kind": "describe", "bar": "4h", "expr": "vsurge()"}]))
