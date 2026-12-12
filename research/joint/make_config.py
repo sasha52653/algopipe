@@ -4,7 +4,8 @@ What changes: every claim's main prediction is replicated on Binance's long hist
 Hyperliquid months before anything is implemented; the final shot is on the months after that. The campaign therefore
 uses only inputs that exist in all of those periods (no exchange-state or minute tables: their archive is patchy from
 mid-September 2026). A new tree: the old one's claims were built on tables this campaign does not hold.
-Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2]"""
+Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2] [observe=1] [usd=30] [proposals=40]
+observe=1: the members work in sessions with the data (pilot.observe), and main formulas closed in the earlier trees are not accepted again."""
 import copy, json, sys
 
 DEV = ("2024-01-01 00:00", "2026-03-21 00:00"); CONF = ("2026-03-21 00:00", "2026-09-21 00:00"); VAL = ("2026-09-21 00:00", "2026-11-25 00:00")
@@ -19,11 +20,16 @@ WHERE THE MONEY CAN BE. Trading costs about 10 bps a side (4.5 bps taker fee plu
 
 THE DATA (4h and daily bars). Hyperliquid: prices and volumes, hourly funding, and from every fill since May 2025 liquidations by side (liq) and taker flow that opens and closes positions (open_flow, close_flow) - short history, Hyperliquid only. For the same coin on Binance (the 'bn' join): its price and funding (px_gap, fund_gap: the gaps between the exchanges), its taker flow, open interest and the long/short ratios of all accounts and of top traders. NOT HELD in this campaign: Hyperliquid's own open interest, premium, order-book spread and the minute tables (oi_chg, oi_turn, prem, spread, hl_minute, hl_oiflow, hl_prem, hl_book); a formula that uses them is rejected. They were searched at length in earlier campaigns and their archive is incomplete in the later months.
 
-HOW THE CAMPAIGN WORKS. The search is a TREE rooted in claims (THE TREE below). Each round a scheduler gives you ONE MOVE on one node; do that move and nothing else. NEW CLAIM: the mechanism and 3 to 6 predictions - the effect itself, side predictions that must also be true if the story is right, and a placebo that must show nothing. MEASURE AGAIN: a claim that came close can be measured another way; each new measurement raises the bar, and after three without coherence it is refuted. IMPLEMENT: a claim that passed all three checks becomes a strategy: an idea with a small grid (see IDEAS AND GRIDS), tuned walk-forward on development (re-picked every 61 days on the trailing 240 days). It passes development when at least 60% of the grid's combinations are profitable, the TUNED result has net > 0 with t of at least 2 (each further implementation of the same claim raises that: 2.0, 2.28, 2.43 ...), it is profitable in at least 70% of the half-years it covers, no half-year earns more than half of the profit, and the same strategy is profitable on Binance over the same dates. ONE FINAL SHOT PER CLAIM: the first implementation that passes development is run once on Hyperliquid from 21 September to 24 November 2026, which you never see: it must be profitable there, also with costs doubled and with trades one bar late, with no coin making more than 40% of the profit. You learn only passed or not passed, and the claim is closed either way. A strategy that passes goes to paper trading on live data.
+HOW THE CAMPAIGN WORKS. The search is a TREE rooted in claims (THE TREE below). Each round a scheduler gives you ONE MOVE on one node; do that move and nothing else. NEW CLAIM: the mechanism and 3 to 6 predictions - the effect itself, side predictions that must also be true if the story is right, and a placebo that must show nothing. MEASURE AGAIN: a claim that came close can be measured another way; each new measurement raises the bar, and after three without coherence it is refuted. FINAL SHOT: a claim that passes all three checks has the book of its main prediction (the same formula, grid and holding periods; long the top and short the bottom of the ranking, tuned walk-forward on development) run ONCE on Hyperliquid from 21 September to 24 November 2026, which you never see: it must be profitable there, also with costs doubled and with trades one bar late, with no coin making more than 40% of the profit. So the main prediction IS the strategy: state it as you would trade it. You learn only passed or not passed, and the claim is closed either way. A strategy that passes goes to paper trading on live data.
 
 WHAT EARLIER WORK FOUND on Hyperliquid development data (raw material, not claims): (i) slow momentum over two to three weeks is the sturdiest effect (about +40% a year before the checks above, t a little over 2, weak in 2026); (ii) coins whose longs were just flushed rebound over half a day to two days, but trading costs take most of it; (iii) buying high-funding coins pays its gain away in funding; (iv) what ranked coins on Binance in earlier campaigns (taker accumulation, illiquidity, the crowd's long/short ratio) did not carry over to Hyperliquid when developed on Binance alone - this campaign asks the opposite question: what holds on BOTH. CLOSED on Hyperliquid (had their shot, did not pass; do not propose them or close relatives): oracle-discount recovery on majors, slow residual drift, young-listing hype decay, slow price location with or without funding, Binance taker flow leading Hyperliquid, composites of screen formulas, the minute-level rebound after a sharp fall, sliced forced short covering, risk-on range tops, skilled or losing account cohorts (following or fading them), and the long-exit rebound with a no-trade band.
 
 SIZE THE BOOK TO HYPERLIQUID: a top_bottom book trades nothing while fewer than min_names coins pass the universe filters, and n_long + n_short should be about two fifths of the names. Names passing a 7-day average volume filter: at $1M a day about 53 in 2024, 75 in 2025, 62 in 2026; at $5M about 18, 34, 25. Timing ideas on the largest coins are welcome: a universe with top_n_by_adv of 3 to 5 is BTC, ETH, SOL and their peers, with a book that is long or short them on a condition. A top_bottom book can carry a no-trade band ("keep": K): a held name stays while it ranks within the top or bottom n + K, which cuts turnover several times over. Every implementation is a formula idea with a grid (no learned models). An idea whose tuned daily returns correlate 0.7 or more with one already judged is the same idea and is not judged again. The council has {n_max} implementations in all; claims and their tests do not count against that."""
+
+
+OBSERVE = """
+
+YOU CAN NOW WORK WITH THE DATA (see WORKING WITH THE DATA in your instructions). The first campaign on this tree proposed 207 claims from the brief alone; 185 were refuted at the first measurement, mostly because the forcing in the story was never checked: it did not happen often enough, or not in the coins the story named, or the price had already moved. Use your free queries to check the story BEFORE you state it: count the events, describe the input, relate it to what else should move. The search works like a proof search: many candidate claims, each developed against the data and then verified by checks that do not bend - but unlike a proof checker, the verification here is statistical, so a pattern you found by looking at returns many times is worth less than one your mechanism predicted, and the bar rises with every counted query. RESEARCH NOTES at the top of the tree are facts earlier turns established; build on them, and leave notes for the next turn. A literature task starts with your own arXiv search."""
 
 
 def main(base, out, *rest):
@@ -56,6 +62,10 @@ def main(base, out, *rest):
     c["tree"] = {"path": "~/algopipe-runs/tree/joint", "universe": {"min_adv_usd": 2e6}, "edge_cost": 2.0,
                  "replicate": {"4h": {"data": "bn_dev", "from": REP_FROM["4h"], "to": DEV[1], **lab("4h")}, "1d": {"data": "bn1d_dev", "from": REP_FROM["1d"], "to": DEV[1], **lab("1d")}},
                  "confirm": {b: {"data": k, "from": CONF[0], "to": CONF[1], "label": "Hyperliquid from 21 March to 20 September 2026"} for b, k in (("4h", "hl_c"), ("1d", "hl1d_c"))}}
+    if kv.get("observe"):
+        c["tree"]["observe"] = {"steps": 4, "queries": 4, "claims": 2}
+        c["tree"]["closed_from"] = ["~/algopipe-runs/tree/hl", "~/algopipe-runs/tree/hl-acct"]
+        c["brief"] = BRIEF + OBSERVE
     c["screen"]["extra"] = []
     c["scout"] = {"data": "Hyperliquid perps on 4h and daily bars from 2024: prices, volume, hourly funding, liquidations by side and opening/closing taker flow (from May 2025); "
                           "Binance perps from 2020 on the same bars: prices, volume, taker buy/sell volume, funding, open interest, long/short ratios of all accounts and of top traders. "
@@ -64,7 +74,9 @@ def main(base, out, *rest):
     for k in ("steward", "data_engineer", "data_desk"):
         co.pop(k, None)
     c.pop("kb", None)                                            # earlier campaigns' strategies were developed on months this one confirms on
-    c["brief"] = BRIEF
+    c.setdefault("brief", BRIEF)
+    if not kv.get("observe"):
+        c["brief"] = BRIEF
     json.dump(c, open(out, "w"), indent=2)
     print(name, "| brief", len(BRIEF), "chars | data", list(c["data"]))
 
