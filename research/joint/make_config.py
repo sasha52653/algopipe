@@ -1,0 +1,73 @@
+"""The joint Hyperliquid + Binance campaign's config, from the first mechanism campaign's.
+
+What changes: every claim's main prediction is replicated on Binance's long history and confirmed once on six later
+Hyperliquid months before anything is implemented; the final shot is on the months after that. The campaign therefore
+uses only inputs that exist in all of those periods (no exchange-state or minute tables: their archive is patchy from
+mid-September 2026). A new tree: the old one's claims were built on tables this campaign does not hold.
+Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2]"""
+import copy, json, sys
+
+DEV = ("2024-01-01 00:00", "2026-03-21 00:00"); CONF = ("2026-03-21 00:00", "2026-09-21 00:00"); VAL = ("2026-09-21 00:00", "2026-11-25 00:00")
+REP_FROM = {"4h": "2021-06-01 00:00", "1d": "2021-01-01 00:00"}
+COMMON = "prices, volume, taker buy volume (tbi), funding, and anything built from them"
+
+BRIEF = """Find strategies that earn money trading HYPERLIQUID perpetual futures, each built on an explicit economic CLAIM: who is forced or biased into trading, who takes the other side, and why the price has not adjusted yet. This campaign differs from every earlier one in how a claim is checked, because the record is plain: about 260 mechanism claims were tested on Hyperliquid, 22 were coherent on development, and not one strategy built on them survived later data. Patterns found on one exchange's short history do not last. So a claim now has to show itself THREE times before a strategy is built on it.
+
+THE THREE CHECKS OF A CLAIM. (1) DEVELOPMENT: Hyperliquid, January 2024 to 20 March 2026. Your predictions are measured there over their whole small grid and the MEDIAN variant is judged: the main prediction needs a median t of at least 2 AND an effect before costs of at least twice its trading costs; the placebos must show nothing and at least half of the side predictions must hold. Then the claim is COHERENT. (2) REPLICATION: the main prediction, unchanged, on BINANCE perpetuals from 2021 to March 2026: another exchange, and three years before Hyperliquid had enough coins. A mechanism about leverage, funding, liquidation or crowd behaviour should be visible there too; if it is absent (median t below 1) the claim is closed. The formula must therefore use inputs both exchanges have: prices, volume, taker buy volume (tbi), funding, and anything built from them. A formula Binance cannot compute (the 'bn' join, Hyperliquid's liquidation and opening/closing flow) is not replicated, and the claim must then clear a higher bar in the next check. (3) CONFIRMATION: the main prediction, unchanged, ONCE on Hyperliquid from 21 March to 20 September 2026, six months nobody develops on. You learn only passed or failed; a failed claim is closed for good. Only a claim that passes all three may be implemented.
+
+WHERE THE MONEY CAN BE. Trading costs about 10 bps a side (4.5 bps taker fee plus 5.9 bps slippage; about 21 bps a round trip) plus funding on every position. A study of every fill on Hyperliquid showed where short-horizon profit goes: takers lose about 3 bps within a minute of each trade to the resting orders they hit, the accounts that lose do not keep losing in a way that can be followed, and resting the orders instead of crossing the spread gives the saving back through fills that come when the price is moving against the order. So nothing at the scale of a few bps per trade is collectable here. A claim is worth making only where ONE trade can earn several times its cost: positions held for days to weeks, rare and large dislocations, funding and carry, and effects that exist on every perpetual-futures exchange. Each new-claim task names one of these areas.
+
+THE DATA (4h and daily bars). Hyperliquid: prices and volumes, hourly funding, and from every fill since May 2025 liquidations by side (liq) and taker flow that opens and closes positions (open_flow, close_flow) - short history, Hyperliquid only. For the same coin on Binance (the 'bn' join): its price and funding (px_gap, fund_gap: the gaps between the exchanges), its taker flow, open interest and the long/short ratios of all accounts and of top traders. NOT HELD in this campaign: Hyperliquid's own open interest, premium, order-book spread and the minute tables (oi_chg, oi_turn, prem, spread, hl_minute, hl_oiflow, hl_prem, hl_book); a formula that uses them is rejected. They were searched at length in earlier campaigns and their archive is incomplete in the later months.
+
+HOW THE CAMPAIGN WORKS. The search is a TREE rooted in claims (THE TREE below). Each round a scheduler gives you ONE MOVE on one node; do that move and nothing else. NEW CLAIM: the mechanism and 3 to 6 predictions - the effect itself, side predictions that must also be true if the story is right, and a placebo that must show nothing. MEASURE AGAIN: a claim that came close can be measured another way; each new measurement raises the bar, and after three without coherence it is refuted. IMPLEMENT: a claim that passed all three checks becomes a strategy: an idea with a small grid (see IDEAS AND GRIDS), tuned walk-forward on development (re-picked every 61 days on the trailing 240 days). It passes development when at least 60% of the grid's combinations are profitable, the TUNED result has net > 0 with t of at least 2 (each further implementation of the same claim raises that: 2.0, 2.28, 2.43 ...), it is profitable in at least 70% of the half-years it covers, no half-year earns more than half of the profit, and the same strategy is profitable on Binance over the same dates. ONE FINAL SHOT PER CLAIM: the first implementation that passes development is run once on Hyperliquid from 21 September to 24 November 2026, which you never see: it must be profitable there, also with costs doubled and with trades one bar late, with no coin making more than 40% of the profit. You learn only passed or not passed, and the claim is closed either way. A strategy that passes goes to paper trading on live data.
+
+WHAT EARLIER WORK FOUND on Hyperliquid development data (raw material, not claims): (i) slow momentum over two to three weeks is the sturdiest effect (about +40% a year before the checks above, t a little over 2, weak in 2026); (ii) coins whose longs were just flushed rebound over half a day to two days, but trading costs take most of it; (iii) buying high-funding coins pays its gain away in funding; (iv) what ranked coins on Binance in earlier campaigns (taker accumulation, illiquidity, the crowd's long/short ratio) did not carry over to Hyperliquid when developed on Binance alone - this campaign asks the opposite question: what holds on BOTH. CLOSED on Hyperliquid (had their shot, did not pass; do not propose them or close relatives): oracle-discount recovery on majors, slow residual drift, young-listing hype decay, slow price location with or without funding, Binance taker flow leading Hyperliquid, composites of screen formulas, the minute-level rebound after a sharp fall, sliced forced short covering, risk-on range tops, skilled or losing account cohorts (following or fading them), and the long-exit rebound with a no-trade band.
+
+SIZE THE BOOK TO HYPERLIQUID: a top_bottom book trades nothing while fewer than min_names coins pass the universe filters, and n_long + n_short should be about two fifths of the names. Names passing a 7-day average volume filter: at $1M a day about 53 in 2024, 75 in 2025, 62 in 2026; at $5M about 18, 34, 25. Timing ideas on the largest coins are welcome: a universe with top_n_by_adv of 3 to 5 is BTC, ETH, SOL and their peers, with a book that is long or short them on a condition. A top_bottom book can carry a no-trade band ("keep": K): a held name stays while it ranks within the top or bottom n + K, which cuts turnover several times over. Every implementation is a formula idea with a grid (no learned models). An idea whose tuned daily returns correlate 0.7 or more with one already judged is the same idea and is not judged again. The council has {n_max} implementations in all; claims and their tests do not count against that."""
+
+
+def main(base, out, *rest):
+    kv = dict(x.split("=", 1) for x in rest)
+    name = kv.get("name", "council-joint-1"); snap = kv.get("snapshot", "research-20261211-hlcoh2")
+    c = json.load(open(base)); d0 = c["data"]
+    c["name"] = c["campaign"] = name; c["out"] = "~/algopipe-runs/pilots/" + name
+    c["budget"] = {"proposals": int(kv.get("proposals", 40)), "usd": float(kv.get("usd", 30))}
+    hl = lambda bar, frm, to, extra: {"schema": "data/1", "snapshot": snap, "venue": "hyperliquid", "bar": bar, "tables": ["bars", "funding", "hl_flow"], "from": frm, "to": to,
+                                      "factor": "hl:perp:BTC", "flow_from": "bn", "funding_time_round": "none", "extra": copy.deepcopy(extra)}
+    x4, x1 = d0["hl_dev"]["extra"], d0["hl1d_dev"]["extra"]
+    bn = lambda k: dict(copy.deepcopy(d0[k]), to=DEV[1])
+    c["data"] = {"hl_dev": dict(hl("4h", "2023-06-01 00:00", DEV[1], x4), sources=d0["hl_dev"].get("sources")), "hl1d_dev": hl("1d", "2023-06-01 00:00", DEV[1], x1),
+                 "hl_c": hl("4h", "2025-09-01 00:00", CONF[1], x4), "hl1d_c": hl("1d", "2025-09-01 00:00", CONF[1], x1),
+                 "hl_v": hl("4h", "2026-03-01 00:00", VAL[1], x4), "hl1d_v": hl("1d", "2026-03-01 00:00", VAL[1], x1),
+                 "bn_dev": bn("bn_dev"), "bn1d_dev": bn("bn1d_dev")}
+    if c["data"]["hl_dev"]["sources"] is None:
+        del c["data"]["hl_dev"]["sources"]
+    PASS = ("all(confirm, net > 0 and tstat >= 0.5 and top_instrument_share <= 0.4 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) "
+            "and all(robust(cost_multiplier=2), net > 0)")
+    c["pass"] = PASS; tf = {}
+    for bar, pre, also in (("4h", "hl", "bn_dev"), ("1d", "hl1d", "bn1d_dev")):
+        t = copy.deepcopy(c["timeframes"][bar])
+        t["dev"] = {"data": pre + "_dev", "from": DEV[0], "to": DEV[1], "also": [{"name": f"binance {bar}, same period", "data": also, "from": DEV[0], "to": DEV[1], "gate": "net > 0"}]}
+        t["validation"] = {"gate": "all(validation, net > 0 and tstat >= 0.5)", "windows": [{"name": f"hyperliquid_2026_sep_nov_{bar}", "data": pre + "_v", "from": VAL[0], "to": VAL[1]}]}
+        t["holdout"] = {"windows": []}; t["pass"] = PASS; t["tradable_check"] = False
+        tf[bar] = t
+    c["timeframes"] = tf
+    lab = lambda bar: {"label": f"Binance perpetuals, {REP_FROM[bar][:4]} to March 2026", "inputs": COMMON}
+    c["tree"] = {"path": "~/algopipe-runs/tree/joint", "universe": {"min_adv_usd": 2e6}, "edge_cost": 2.0,
+                 "replicate": {"4h": {"data": "bn_dev", "from": REP_FROM["4h"], "to": DEV[1], **lab("4h")}, "1d": {"data": "bn1d_dev", "from": REP_FROM["1d"], "to": DEV[1], **lab("1d")}},
+                 "confirm": {b: {"data": k, "from": CONF[0], "to": CONF[1], "label": "Hyperliquid from 21 March to 20 September 2026"} for b, k in (("4h", "hl_c"), ("1d", "hl1d_c"))}}
+    c["screen"]["extra"] = []
+    c["scout"] = {"data": "Hyperliquid perps on 4h and daily bars from 2024: prices, volume, hourly funding, liquidations by side and opening/closing taker flow (from May 2025); "
+                          "Binance perps from 2020 on the same bars: prices, volume, taker buy/sell volume, funding, open interest, long/short ratios of all accounts and of top traders. "
+                          "Ideas that should hold on both exchanges are wanted. Not held: order books, individual accounts, options, on-chain flows, news and social data."}
+    co = c["council"]
+    for k in ("steward", "data_engineer", "data_desk"):
+        co.pop(k, None)
+    c.pop("kb", None)                                            # earlier campaigns' strategies were developed on months this one confirms on
+    c["brief"] = BRIEF
+    json.dump(c, open(out, "w"), indent=2)
+    print(name, "| brief", len(BRIEF), "chars | data", list(c["data"]))
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
