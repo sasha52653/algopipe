@@ -178,7 +178,7 @@ class MechCouncil(Council):
             if rp and "replication" not in c:
                 g = M.gate(main, self.measure([main], rp)[main["id"]], float(self.ms["rep_t"]), float(self.ms["rep_share"]))
                 c["replication"] = {**g, "on": rp.get("label") or rp["data"]}
-                if g["state"] == "fails":
+                if g["state"] == "fails" or (g["state"] == "na" and self.ms.get("rep_required")):      # rep_required: the other exchange is where it trades
                     c["status"] = "unreplicated"
             if cf and c["status"] == "coherent" and "confirmation" not in c:
                 alone = not rp or c["replication"]["state"] != "holds"
