@@ -10,6 +10,7 @@ import numpy as np
 from bt import execution as EX
 from bt.strategy import expr as E
 from bt.util import to_ns, BAR_NS
+from .loop import judge_windows as LP_judge_windows
 from . import proposers as PR, mech as M, tune as TU, scout as SCOUT, brief as BR, enumerate as EN, observe as OB
 from .council import Council, _obj, advance_round
 from .desk import DATA_ANSWER
@@ -463,7 +464,8 @@ class MechCouncil(Council):
             return None
         main = next(p for p in c["predictions"].values() if p["kind"] == "main")
         P.use(main["bar"]); tu = TU.spec_of(P.cfg) if hasattr(TU, "spec_of") else {}
-        ans = M.tested_book(c, P.datas[P.dk]["venue"], dict(self.ms["universe"]), int((tu or {}).get("min_variants", 4)), int((tu or {}).get("max_variants", 16)), self.ms["book"])
+        jw = LP_judge_windows(P.tcfg)                                          # the book names the exchange it is judged and traded on
+        ans = M.tested_book(c, P.datas[(jw[0] if jw else {"data": P.dk})["data"]]["venue"], dict(self.ms["universe"]), int((tu or {}).get("min_variants", 4)), int((tu or {}).get("max_variants", 16)), self.ms["book"])
         if ans is None:
             return None
         rep, self.repairer = self.repairer, None                              # the pipeline's book is not sent to a model for repair
