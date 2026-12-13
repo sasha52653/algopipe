@@ -18,7 +18,7 @@ from features import setup
 DEV = ("2024-10-01 04:00", "2026-01-01 00:00"); Y26 = ("2026-01-01 00:00", "2026-11-25 00:00")
 STOP = {"rule": "stop", "side": "short", "sigma": 2.5, "horizon_bars": 18, "check": "close"}
 VOL = {"rule": "vol_target", "annual_vol": 0.30, "lookback_days": 30, "max_scale": 1.5}
-KILL = {"rule": "kill_switch", "drawdown_pct": 15, "resume_after_bars": 42}
+KILL = {"rule": "kill_switch", "drawdown_pct": 0.15, "resume_after_bars": 42}
 RISK = {"none": [], "stop": [STOP], "vol": [VOL], "stop+vol": [STOP, VOL]}
 
 
