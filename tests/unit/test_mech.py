@@ -142,7 +142,7 @@ def test_council_claim_then_the_tested_book_one_shot_and_the_tree_persists(idea_
     spec = dict(SPEC, members=SPEC["members"][:1])
     pl = LP.Pilot(c, None, log=lambda m: None); co = MC.MechCouncil(pl, spec, "brief", None)
     assert "CLAIMS AND PREDICTIONS" in co.system_claim and "IDEAS AND GRIDS" not in co.system_claim and "IMPLEMENT a coherent claim" in co.system
-    assert "IF THE TOOLS OR THE DATA CANNOT EXPRESS IT" in co.system and "IF THE TOOLS CANNOT EXPRESS IT" in co.system_claim
+    assert "IF THE TOOLS OR THE DATA CANNOT EXPRESS IT" in co.system and "IF THE TOOLS OR THE DATA CANNOT EXPRESS IT" in co.system_claim
     co.run(max_rounds=1)
     t = co.tree; (cl,) = t.claims.values()
     assert "MOVE: new claim" in seen[0] and len(seen) == 1                    # one model call: the claim. The first strategy is the pipeline's
