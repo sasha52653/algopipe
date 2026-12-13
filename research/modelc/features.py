@@ -36,6 +36,7 @@ def main(cfg_path, out):
     t = c["timeframes"]["4h"]; c["timeframes"] = {"4h": t}
     t["dev"] = {"data": "hl_dev", "from": t["dev"]["from"], "to": END}
     t["validation"] = {"gate": t["validation"]["gate"], "windows": [{"name": "unused_tail", "data": "hl_v", "from": END, "to": "2026-12-01 00:00"}]}
+    t["tradable_check"] = False                                             # the tail window is a placeholder, not a test period
     t["ml"]["compute"] = {"vps_workers": 1}; t["ml"]["train_note"] = "Binance and Hyperliquid data up to each refit"
     P = Pilot(c, None, log=lambda m: print(m, flush=True))
     base = json.load(open("specs/strategies/ref_modelC_top5_council.json"))
