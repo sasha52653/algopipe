@@ -25,9 +25,10 @@ COLS = [["sp_share_3d", share(18)], ["sp_share_14d", share(84)], ["sp_imb_3d", i
         ["fund_rel_7d", "funding_ann(bars=42) - xs_median(funding_ann(bars=42))"]]
 
 
-def main(cfg_path, out):
+def setup(cfg_path, campaign="modelc-spot-features"):
+    """The walk-forward harness of the model on Hyperliquid, October 2024 to 24 November 2026, and the baseline strategy."""
     c = load_config(cfg_path)
-    c["name"] = c["campaign"] = "modelc-spot-features"; c["out"] = "~/algopipe-runs/pilots/modelc-spot-features"
+    c["name"] = c["campaign"] = campaign; c["out"] = "~/algopipe-runs/pilots/" + campaign
     for k in ("kb", "paper_enroll", "memory", "reference"):
         c.pop(k, None)
     c["data"] = {k: v for k, v in c["data"].items() if k in ("hl_dev", "bn_dev", "hl_v")}
@@ -40,7 +41,11 @@ def main(cfg_path, out):
     t["tradable_check"] = False                                             # the tail window is a placeholder, not a test period
     t["ml"]["compute"] = {"vps_workers": 1}; t["ml"]["train_note"] = "Binance and Hyperliquid data up to each refit"
     P = Pilot(c, None, log=lambda m: print(m, flush=True))
-    base = json.load(open("specs/strategies/ref_modelC_top5_council.json"))
+    return P, json.load(open("specs/strategies/ref_modelC_top5_council.json"))
+
+
+def main(cfg_path, out):
+    P, base = setup(cfg_path)
     plus = copy.deepcopy(base); plus["name"] = "Model C top-5 plus spot inputs"
     plus["signal"]["model_spec"]["features"] = {"set": "portable64", "columns": [[n, "expr", {"expr": e}] for n, e in COLS]}
     res = {}
