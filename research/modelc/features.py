@@ -32,7 +32,8 @@ def main(cfg_path, out):
         c.pop(k, None)
     c["data"] = {k: v for k, v in c["data"].items() if k in ("hl_dev", "bn_dev", "hl_v")}
     for k, d in c["data"].items():
-        d["snapshot"] = SNAP; d["tables"] = ["bars", "funding", "ext:spot", "ext:spotflow", "ext:cb", "ext:cbflow"]; d["to"] = "2026-12-01 00:00"
+        d["snapshot"] = SNAP; d["tables"] = ["bars", "funding", "ext:spot", "ext:spotflow", "ext:cb", "ext:cbflow"]; d["to"] = "2026-12-01 00:00"; d["precision"] = "float32"
+    c["data"]["bn_dev"]["from"] = "2022-01-01 00:00"                           # memory: the spot tables on 600 Binance coins since 2020 do not fit in 15 GB
     t = c["timeframes"]["4h"]; c["timeframes"] = {"4h": t}
     t["dev"] = {"data": "hl_dev", "from": t["dev"]["from"], "to": END}
     t["validation"] = {"gate": t["validation"]["gate"], "windows": [{"name": "unused_tail", "data": "hl_v", "from": END, "to": "2026-12-01 00:00"}]}
