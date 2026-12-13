@@ -268,7 +268,7 @@ class MechCouncil(Council):
             note = f"only the first {self.obs['queries']} queries of a step are run"; qs = qs[:int(self.obs["queries"])]
         out, counted = [], 0
         for q in qs:
-            err = OB.check(q, P.bars, self.parse)
+            err = OB.check(q, P.bars, self.parse, self.ms)
             if err:
                 out.append(f"[query] {json.dumps(q)[:300]}\n  NOT RUN: {err}"); continue
             t0 = time.time()
@@ -294,25 +294,32 @@ class MechCouncil(Council):
         on = None
         if q.get("venue") not in (None, P.datas[P.dk]["venue"]):               # the other exchange's development data
             on = self.g_rep.get(bar)
-            if not on:
-                return {"error": "this campaign holds no other exchange's data on this timeframe"}
+            if not on or (P.cfg.get("tree") or {}).get("replicate_private"):   # replicate_private: the replication data is a test, not material
+                return {"error": "this campaign holds no other exchange's data you can query on this timeframe"}
         cx = P.sess.context(on["data"] if on else P.dk, {"universe": dict(self.ms["universe"])}); mv = cx.panel; w = on or dev_window(P.tcfg)
         rows = (mv.times >= to_ns(w["from"])) & (mv.times < to_ns(w["to"])); bpd = int(86400 * 10**9 // BAR_NS[bar])
         keep = set(cx.cache)
         try:
             ev = lambda e: np.broadcast_to(np.asarray(E.evaluate(E.parse(e, cx.bpd), cx), float), mv["close"].shape)
-            x = ev(q["expr"]); k = q["kind"]
+            x = ev(q["expr"]); k = q["kind"]; uni = cx.universe
+            if q.get("coins"):
+                cm = M.coin_columns(mv.instruments, q["coins"])
+                if not cm.any():
+                    return {"error": "none of the named coins is in this data"}
+                uni = uni & cm[None, :]
             if k == "describe":
-                return OB.describe(x, cx.universe, rows, mv.times, bpd)
+                return OB.describe(x, uni, rows, mv.times, bpd)
             if k == "count":
-                return OB.count(x, cx.universe, rows, mv.times, bpd)
+                return OB.count(x, uni, rows, mv.times, bpd)
             if k == "relate":
-                return OB.relate(x, ev(q["expr2"]), cx.universe, rows)
+                return OB.relate(x, ev(q["expr2"]), uni, rows)
             fee, slip = EX.cost_rates(P.ex, list(mv.instruments)); cost = float(np.median(fee + slip)) if len(fee) else 0.0
             fund = mv["funding"] if "funding" in mv.fields else None
             if k == "sort":
-                return OB.sort(x, mv["close"], cx.universe, rows, q["hold"], cost, 365 * 86400 * 10**9 / BAR_NS[bar], fund)
-            return OB.event(x, mv["close"], cx.universe, rows, q["hold"], cost, bpd, fund)
+                return OB.sort(x, mv["close"], uni, rows, q["hold"], cost, 365 * 86400 * 10**9 / BAR_NS[bar], fund)
+            if k == "trade":
+                return OB.trade(x, mv["open"], mv["high"], mv["low"], mv["close"], uni, rows, q["exit"], cost, 86400 * 10**9 / BAR_NS[bar], fund)
+            return OB.event(x, mv["close"], uni, rows, q["hold"], cost, bpd, fund)
         finally:
             for kk in [kk for kk in cx.cache if kk not in keep]:
                 del cx.cache[kk]
@@ -414,6 +421,9 @@ class MechCouncil(Council):
             if old is None:
                 ans["_parent"] = mv.get("parent"); ans["_looks"] = int(a.get("looks") or 0)
             err = M.check_claim(ans, self.P.bars, self.ms, self.parse)
+            mt = (self.P.cfg.get("tree") or {}).get("main_test")               # a campaign about one kind of test: the main prediction must be of it
+            if err is None and old is None and mt and next(p for p in ans["predictions"] if p["kind"] == "main")["test"] not in mt:
+                err = "in this campaign the main prediction's \"test\" must be " + " or ".join(f"\"{x}\"" for x in mt)
             needs = (self.P.cfg.get("tree") or {}).get("main_needs")             # a campaign about new tables: the main prediction must use one
             if err is None and old is None and needs:
                 m = next(p for p in ans["predictions"] if p["kind"] == "main")

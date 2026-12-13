@@ -15,7 +15,7 @@ from __future__ import annotations
 import math, re
 import numpy as np, pandas as pd
 
-FREE = ("describe", "count", "relate", "papers"); COUNTED = ("sort", "event")
+FREE = ("describe", "count", "relate", "papers"); COUNTED = ("sort", "event", "trade")
 DEFAULT = {"steps": 4, "queries": 4, "claims": 2, "papers": 6, "notes": 3}
 
 PROMPT = """WORKING WITH THE DATA. Your turn has a few steps (at most {steps}; each step says how many you have). Before you commit you may put questions to the development data, read the
@@ -36,6 +36,10 @@ COUNTED queries look at later returns, so each one is a test of a pattern you ch
   fifth of the coins ranked by the formula (relative to the average coin), and the top-minus-bottom book before and after costs.
 - {{"kind": "event", "bar": "<timeframe>", "expr": "<formula whose sign is a position>", "hold": [<1 to 3>]}}: the mean later return of
   those positions per trade, raw and relative to the average coin, before and after costs.
+- {{"kind": "trade", "bar": "<timeframe>", "expr": "<formula whose sign is the entry signal>", "exit": {{"stop": s, "target": g, "trail": r,
+  "limit": <bars>, "unit": "pct"|"vol"}}}}: the trade rule of a "trade" test (entered at the next bar's open, one position per coin):
+  trades, net and gross per trade, t, the share of winners, bars held and how the trades ended.
+Any data query may carry "coins": [<names>] to look at the named coins only (the list a prediction may name from).
 Every counted query of your turn raises the t your claim's main prediction must then reach: 2.0 with none, 2.28 after one, 2.43
 after two, 2.54 after three. Free queries cost nothing, so learn what you can from them first and spend a counted query only on
 the one pattern your mechanism predicts. Add "venue": "{venue}" to any data query to ask it of the other exchange's
@@ -51,7 +55,7 @@ def spec_of(tree_cfg: dict) -> dict | None:
     return None if not o else {**DEFAULT, **(o if isinstance(o, dict) else {})}
 
 
-def check(q, bars, parse) -> str | None:
+def check(q, bars, parse, spec: dict | None = None) -> str | None:
     """A query's shape; parse(expr, bar) raises on a bad formula."""
     if not isinstance(q, dict) or q.get("kind") not in FREE + COUNTED:
         return f"a query is an object with \"kind\": one of {', '.join(FREE + COUNTED)}"
@@ -70,6 +74,14 @@ def check(q, bars, parse) -> str | None:
             parse(e, q["bar"])
         except Exception as err:                                              # noqa: BLE001
             return f"{key}: {str(err)[:240]}"
+    if q.get("coins") is not None:
+        maj = [str(m).upper() for m in (spec or {}).get("majors") or []]
+        if not isinstance(q["coins"], list) or not q["coins"] or any(str(c).upper() not in maj for c in q["coins"]):
+            return "\"coins\" is a list of names from " + ", ".join(maj)
+    if k == "trade":
+        from . import mech as M
+        from bt.util import BAR_NS
+        return M.check_exit(q.get("exit"), {}, 86400e9 / BAR_NS[q["bar"]], spec or M.DEFAULT)
     if k in COUNTED:
         h = q.get("hold")
         if not isinstance(h, list) or not 1 <= len(h) <= 3 or any(not isinstance(x, int) or isinstance(x, bool) or x < 1 for x in h):
@@ -192,6 +204,13 @@ def event(x, close, uni, rows, hold, cost: float, bpd: int, funding=None) -> dic
     return out
 
 
+def trade(x, open_, high, low, close, uni, rows, ex: dict, cost: float, bpd: float, funding=None) -> dict:
+    from .mech import trade_profile, daily_vol
+    r = trade_profile(x, open_, high, low, close, uni, rows, ex, cost, funding, bars_per_day=bpd, vol=daily_vol(close, bpd) if ex.get("unit") == "vol" else None,
+                      min_trades=15, min_clusters=8)
+    return {int(ex["limit"]): r or {"error": "the limit is longer than the data"}}
+
+
 def papers(query: str, n: int, opener=None) -> list[dict]:
     from . import scout as SC
     return [{"id": p["id"], "published": p["published"], "title": p["title"][:200], "abstract": p["abstract"][:900]} for p in SC.search(query.strip(), SC.DEFAULT["categories"], n, opener)]
@@ -206,7 +225,7 @@ def _num(v) -> str:
 
 def text(q: dict, r) -> str:
     """One query's result for the member's next step."""
-    k = q["kind"]; head = f"[{k}" + (f" {q.get('bar')}" if q.get("bar") else "") + (f" {q['venue']}" if q.get("venue") else "") + "] " + (q.get("expr") or q.get("query") or "")
+    k = q["kind"]; head = f"[{k}" + (f" {q.get('bar')}" if q.get("bar") else "") + (f" {q['venue']}" if q.get("venue") else "") + (f" {','.join(map(str, q['coins']))}" if q.get("coins") else "") + "] " + (q.get("expr") or q.get("query") or "")
     if k == "relate":
         head += f"  ~  {q.get('expr2')}"
     if isinstance(r, dict) and r.get("error"):
@@ -235,6 +254,11 @@ def text(q: dict, r) -> str:
     for h, v in r.items():
         if v.get("error"):
             L.append(f"  hold {h}: {v['error']}")
+        elif k == "trade":
+            e = v["ended"]
+            L.append(f"  exit {q.get('exit')}: {v['n']} trades in {v['coins']} coins: {v['gross']:+.1f} bps per trade before costs, {v['net']:+.1f} after costs, t {v['t']:+.2f} "
+                     f"({v['t_gross']:+.2f} before costs; {v['clusters']} separate periods); {v['win']:.0%} win after costs, held {v['bars_held']} bars on average; "
+                     f"ended by stop {e['stop']:.0%}, trailing stop {e['trail']:.0%}, target {e['target']:.0%}, time limit {e['time']:.0%}")
         elif k == "sort":
             L.append(f"  hold {h}: later return of each fifth, lowest to highest, vs the average coin (bps per hold): {' / '.join('-' if b is None else f'{b:+.1f}' for b in v['fifths_bps'])}"
                      + (f"; top minus bottom book: {v['gross']:+.1f}%/yr before costs, costs {v['cost']:.1f}, net {v['net']:+.1f}, t {v['t_before_costs']:+.2f} before costs, after costs {v['t_long_top_after_costs']:+.2f} long the top and {v['t_long_bottom_after_costs']:+.2f} long the bottom, {v['replaced']:.0%} of names replaced per hold" if "t_before_costs" in v else ""))

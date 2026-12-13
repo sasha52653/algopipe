@@ -152,3 +152,17 @@ def test_a_formula_closed_by_later_data_is_not_accepted_again_and_claims_grow_fr
     assert t.children(a["id"]) == 2 and all("parent" not in m for n in range(1, 7) for m in M.schedule(t, ["explorer"], S, n, [], {}).values())
     co.tree = t; txt = co.task_text({"kind": "claim", "origin": "knowledge", "parent": a["id"]})
     assert "grown from the tree" in txt and "near miss" in txt and "derived from" in M.claim_text(t.find("child one"))
+
+
+def test_trade_query_and_named_coins():
+    from pilot import mech as M
+    parse = lambda e, b: None; S = dict(M.DEFAULT)
+    q = {"kind": "trade", "bar": "1h", "expr": "where(mom(bars=24) > 0, 1, 0/0)", "exit": {"stop": 0.02, "target": 0.04, "limit": 24}, "coins": ["BTC"]}
+    assert OB.check(q, ["1h"], parse, S) is None and "trade" in OB.COUNTED
+    assert "limit" in OB.check({**q, "exit": {"stop": 0.02}}, ["1h"], parse, S) and "names from" in OB.check({**q, "coins": ["NOPE"]}, ["1h"], parse, S)
+    T = 900; rng = np.random.default_rng(0); c = 100 * np.cumprod(1 + rng.normal(0, 0.004, (T, 3)), 0)
+    o = np.vstack([c[:1], c[:-1]]); h = np.maximum(o, c) * 1.002; l = np.minimum(o, c) * 0.998
+    x = np.where(np.arange(T)[:, None] % 12 == 0, 1.0, np.nan) * np.ones((1, 3))
+    r = OB.trade(x, o, h, l, c, np.ones((T, 3), bool), np.ones(T, bool), q["exit"], 0.0005, 24.0)
+    v = r[24]; assert v["n"] > 30 and abs(sum(v["ended"].values()) - 1) < 0.03
+    t = OB.text(q, r); assert "(COUNTED)" in t and "BTC" in t and "ended by stop" in t
