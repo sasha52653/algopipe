@@ -42,7 +42,8 @@ class MechCouncil(Council):
         self.obs = OB.spec_of(tr)                                             # the members' sessions with the data (tree.observe), or None
         if self.obs:
             other = f" ({r0['label']})" if r0 and r0.get("label") else ""
-            self.system_claim += "\n\n" + OB.PROMPT.format(steps=self.obs["steps"], queries=self.obs["queries"], claims=self.obs["claims"], notes=self.obs["notes"], other=other)
+            self.obs.setdefault("other", "binance")
+            self.system_claim += "\n\n" + OB.PROMPT.format(steps=self.obs["steps"], queries=self.obs["queries"], claims=self.obs["claims"], notes=self.obs["notes"], other=other, venue=self.obs["other"])
         self.data_lock = threading.RLock()                                    # the panels and their feature caches are shared: one reader at a time
         self.p_obs = os.path.join(self.tree.dir, "observations.jsonl")
         self.closed = {}                                                      # main formulas closed by later data, in this tree and in earlier ones (tree.closed_from)
@@ -151,7 +152,8 @@ class MechCouncil(Council):
         for p in sorted(ps.values(), key=lambda p: bool(p.get("vs"))):        # a comparison is judged after its target
             if "raw" not in p:
                 continue
-            need = M.z_needed(p.get("attempts", 1) + (int(c.get("looks", 0)) if p["kind"] == "main" else 0), self.ms["base_p"]) + extra   # counted queries are tries too
+            tries = p.get("attempts", 1) + (int(c.get("looks", 0)) if p["kind"] == "main" else 0)        # counted queries are tries too
+            need = (M.main_bar(self.ms, len(self.tree.claims), tries) if p["kind"] == "main" else M.z_needed(tries, self.ms["base_p"])) + extra
             p["result"] = M.judge(p, p["raw"], need, self.ms, (ps.get(p.get("vs")) or {}).get("result"))
         c["measured"] = int(c.get("measured", 0)) + 1
         co = c["coherence"] = M.coherence(c, self.ms)
@@ -258,7 +260,7 @@ class MechCouncil(Council):
         """One data query on the timeframe's development window (or the other exchange's, venue binance)."""
         P = self.P; bar = q["bar"]; P.use(bar)
         on = None
-        if q.get("venue") == "binance":
+        if q.get("venue") not in (None, P.datas[P.dk]["venue"]):               # the other exchange's development data
             on = self.g_rep.get(bar)
             if not on:
                 return {"error": "this campaign holds no other exchange's data on this timeframe"}
@@ -307,6 +309,11 @@ class MechCouncil(Council):
         if impl:
             parts += [TU.ideas_text(P.rows), f"THE COUNCIL'S STRATEGIES IN THIS CAMPAIGN (development period only)\n{PR.history_table(hist, limit=30)}"]
         task = self.task_text(mv)
+        if self.ms.get("trial_bar") and not impl:
+            n = len(self.tree.claims) + (mv["kind"] != "remeasure")
+            task += (f"\nTHE BAR NOW: this tree has measured {len(self.tree.claims)} claims, and the best of that many worthless ideas would reach t {M.luck_bar(n):.2f} by luck. "
+                     f"A main prediction must reach a median t of at least {M.main_bar(self.ms, n):.2f} (more after counted queries or re-measurement). "
+                     "Do not offer an effect you expect to be modest: it cannot pass.")
         parts.append(task + (f"\nThis is the council's idea number {len(hist) + 1} or later." if impl else ""))
         system = self.system if impl else self.system_claim
         user = "\n\n".join(x for x in parts if x)

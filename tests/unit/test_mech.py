@@ -371,3 +371,10 @@ def test_a_confirmed_claims_tested_book_goes_to_the_final_shot_without_the_devel
     c = copy.deepcopy(cl); c["predictions"]["p1"].update(expr="-mom(bars=$N) * $H", grid={"N": [3, 6], "H": [1, 2]}, hold=[2, 4])
     tb = M.tested_book(c, "hyperliquid", {})
     assert tb["grid"] == {"N": [3, 6], "H": [1, 2], "HH": [2, 4]} and tb["strategy"]["portfolio"]["hold_bars"] == "$HH"
+
+
+def test_the_tree_wide_trial_bar():
+    assert round(M.luck_bar(100), 2) == 2.33 and round(M.luck_bar(1000), 2) == 3.09 and M.luck_bar(1) == 0.0
+    S = M.spec_of({}); T = M.spec_of({"tree": {"trial_bar": True}})
+    assert M.main_bar(S, 700) == M.z_needed(1) and round(M.main_bar(T, 700), 2) == 2.98 and M.main_bar(T, 5) == M.z_needed(1)
+    assert M.main_bar(T, 50, 4) == M.z_needed(4)                               # its own tries count when they ask for more than the tree does

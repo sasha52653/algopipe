@@ -38,7 +38,7 @@ COUNTED queries look at later returns, so each one is a test of a pattern you ch
   those positions per trade, raw and relative to the average coin, before and after costs.
 Every counted query of your turn raises the t your claim's main prediction must then reach: 2.0 with none, 2.28 after one, 2.43
 after two, 2.54 after three. Free queries cost nothing, so learn what you can from them first and spend a counted query only on
-the one pattern your mechanism predicts. Add "venue": "binance" to any data query to ask it of the other exchange's
+the one pattern your mechanism predicts. Add "venue": "{venue}" to any data query to ask it of the other exchange's
 development data{other}. Every query reads development data only; the later checks of a claim cannot be queried.
 FINAL ANSWER: the claim object described above - or {{"claims": [<up to {claims} claim objects>]}} when your work supports more than one
 DISTINCT claim (each complete, each with its own mechanism and placebo). You may add "notes": [<up to {notes} one-line facts>]: what
@@ -206,7 +206,7 @@ def _num(v) -> str:
 
 def text(q: dict, r) -> str:
     """One query's result for the member's next step."""
-    k = q["kind"]; head = f"[{k}" + (f" {q.get('bar')}" if q.get("bar") else "") + (" binance" if q.get("venue") == "binance" else "") + "] " + (q.get("expr") or q.get("query") or "")
+    k = q["kind"]; head = f"[{k}" + (f" {q.get('bar')}" if q.get("bar") else "") + (f" {q['venue']}" if q.get("venue") else "") + "] " + (q.get("expr") or q.get("query") or "")
     if k == "relate":
         head += f"  ~  {q.get('expr2')}"
     if isinstance(r, dict) and r.get("error"):

@@ -189,6 +189,18 @@ def spec_of(cfg: dict) -> dict:
     return {**DEFAULT, **t, "universe": {**DEFAULT["universe"], **(t.get("universe") or {})}, "book": {**DEFAULT["book"], **(t.get("book") or {})}}
 
 
+def luck_bar(trials: int) -> float:
+    """The t the best of `trials` worthless ideas reaches by luck alone (about 2.3 at 100, 2.7 at 300, 3.1 at 1,000):
+    with tree.trial_bar, a main prediction must beat it, counting every claim the tree has measured."""
+    return float(NormalDist().inv_cdf(1.0 - 1.0 / (max(1, int(trials)) + 1.0)))
+
+
+def main_bar(spec: dict, trials: int, tries: int = 1) -> float:
+    """The t a main prediction needs: its own tries (z_needed), and with tree.trial_bar the tree's luck bar if higher."""
+    z = z_needed(tries, spec["base_p"])
+    return max(z, luck_bar(trials)) if spec.get("trial_bar") else z
+
+
 def z_needed(attempts: int, base_p: float = DEFAULT["base_p"]) -> float:
     """The t a result must reach when it is the best of `attempts` tries (Bonferroni on a one-sided p): 2.0, 2.28, 2.43, 2.54..."""
     return float(NormalDist().inv_cdf(1.0 - base_p / max(1, int(attempts))))
