@@ -1,0 +1,331 @@
+{
+  "schema": "pilot/2",
+  "name": "council-trade-1",
+  "campaign": "council-trade-1",
+  "store": "~/algopipe-research/btstore",
+  "runs": "~/algopipe-runs",
+  "out": "~/algopipe-runs/pilots/council-trade-1",
+  "bt_fingerprint": "27d5d3957ffe0271",
+  "model": {
+    "id": "anthropic/claude-sonnet-5.5",
+    "key_file": "~/.config/algopipe/openrouter.key",
+    "max_tokens": 32000,
+    "reasoning": {
+      "enabled": true,
+      "effort": "medium"
+    },
+    "timeout": 900
+  },
+  "budget": {
+    "proposals": 40,
+    "usd": 30.0
+  },
+  "execution": "../specs/exec/hl_measured.json",
+  "data": {
+    "hl1h_dev": {
+      "schema": "data/1",
+      "snapshot": "research-20261213-1h",
+      "venue": "hyperliquid",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2023-05-01 00:00",
+      "to": "2026-03-21 00:00",
+      "factor": "hl:perp:BTC",
+      "funding_time_round": "none",
+      "precision": "float32",
+      "sources": [
+        "hyperliquid_s3",
+        "hyperliquid_api"
+      ]
+    },
+    "hl1h_c": {
+      "schema": "data/1",
+      "snapshot": "research-20261213-1h",
+      "venue": "hyperliquid",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2025-09-01 00:00",
+      "to": "2026-11-25 00:00",
+      "factor": "hl:perp:BTC",
+      "funding_time_round": "none",
+      "precision": "float32",
+      "sources": [
+        "hyperliquid_s3",
+        "hyperliquid_api"
+      ]
+    },
+    "hl1h_v": {
+      "schema": "data/1",
+      "snapshot": "research-20261213-1h",
+      "venue": "hyperliquid",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2025-09-01 00:00",
+      "to": "2026-11-25 00:00",
+      "factor": "hl:perp:BTC",
+      "funding_time_round": "none",
+      "precision": "float32",
+      "sources": [
+        "hyperliquid_s3",
+        "hyperliquid_api"
+      ]
+    },
+    "bn1h_rep": {
+      "schema": "data/1",
+      "snapshot": "research-20261213-1h",
+      "venue": "binance",
+      "bar": "1h",
+      "tables": [
+        "bars",
+        "funding"
+      ],
+      "from": "2020-06-01 00:00",
+      "to": "2023-05-01 00:00",
+      "factor": "binance:perp:BTCUSDT",
+      "precision": "float32",
+      "funding_time_round": "1m"
+    }
+  },
+  "gate": "net > 0 and tstat >= 2",
+  "robustness": [
+    {
+      "delay_bars": 1
+    },
+    {
+      "cost_multiplier": 2
+    }
+  ],
+  "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+  "same_idea_corr": 0.7,
+  "timeframes": {
+    "1h": {
+      "dev": {
+        "data": "hl1h_dev",
+        "from": "2023-07-01 00:00",
+        "to": "2026-03-21 00:00"
+      },
+      "validation": {
+        "gate": "all(validation, net > 0 and tstat >= 1)",
+        "windows": [
+          {
+            "name": "hyperliquid_2026_mar_nov_1h",
+            "data": "hl1h_v",
+            "from": "2026-03-21 00:00",
+            "to": "2026-11-25 00:00"
+          }
+        ]
+      },
+      "holdout": {
+        "windows": []
+      },
+      "gate": "net > 0 and tstat >= 2",
+      "folds": {
+        "period": "half",
+        "min_share": 0.7,
+        "min_days": 60,
+        "min_folds": 4,
+        "max_year_share": 0.5
+      },
+      "pass": "all(confirm, net > 0 and tstat >= 1 and top_instrument_share <= 0.35 and top_tenth_share < 1) and all(robust(delay_bars=1), net > 0) and all(robust(cost_multiplier=2), net > 0)",
+      "tradable_check": false
+    }
+  },
+  "council": {
+    "orchestrator": {
+      "id": "anthropic/claude-opus-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "members": [
+      {
+        "role": "explorer",
+        "id": "openai/gpt-6.2-sol",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "refiner",
+        "id": "anthropic/claude-sonnet-5.5",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900
+      },
+      {
+        "role": "contrarian",
+        "id": "qwen/qwen4-max",
+        "max_tokens": 32000,
+        "reasoning": {
+          "enabled": true,
+          "effort": "medium"
+        },
+        "timeout": 900,
+        "blocking": false
+      }
+    ],
+    "repairer": {
+      "id": "anthropic/claude-haiku-5.5",
+      "max_tokens": 16000,
+      "timeout": 300
+    },
+    "lead_rows": 24,
+    "lead_digest_chars": 5000,
+    "scout": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    },
+    "briefer": {
+      "role": "refiner",
+      "id": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 16000,
+      "reasoning": {
+        "enabled": true,
+        "effort": "medium"
+      },
+      "timeout": 900
+    }
+  },
+  "brief": "Find TRADE RULES WITH MANAGED EXITS that earn money on HYPERLIQUID perpetual futures, each built on an explicit economic CLAIM: who is forced or biased into trading, who takes the other side, and why the price has not adjusted yet. This campaign opens ground no earlier one could test. So far 708 claims were measured on this exchange, every one as a FIXED holding period on 4-hour or daily bars (rank the coins and hold, or take a position and hold): a few dozen were coherent on development and no strategy built on them earned enough in the hidden months. None of those tests had a stop, a target or a trailing exit, and none looked at one coin by itself: a rule whose edge is in HOW THE TRADE IS LEFT, or that is true of Bitcoin and not of the average coin, could not pass them. That is this campaign's subject.\n\nTHE TEST. Your main prediction must be a \"trade\" test on 1-hour bars (see CLAIMS AND PREDICTIONS): the formula's sign at a bar's close is the signal, the trade is entered at the NEXT bar's open, and it leaves by a stop, a trailing stop, a target or a time limit - whichever comes first, checked against every hour's high and low; an hour that reaches both the target and a loss exit is booked as the loss. One position per coin at a time. A rule may name its coins (\"coins\", from BTC, ETH, SOL, XRP, DOGE, BNB, ADA, AVAX, LINK, LTC) or run on every coin that trades at least $2M a day. Naming coins is a choice and raises the t the rule must reach, so name them when the mechanism is about them, not to pick the ones that worked. Side predictions and placebos may be trade, timing or cross tests.\n\nTHE THREE CHECKS OF A CLAIM. (1) DEVELOPMENT: Hyperliquid, July 2023 to 20 March 2026, 1-hour bars. Your predictions are measured over their whole small grid (formula parameters AND exit distances may be in the grid) and the MEDIAN variant is judged, so a rule that needs one exact stop distance fails: the main prediction needs a median t that rises with the number of claims the tree has tested (the bar is stated in your task) AND a gain per trade before costs of at least twice its costs; the placebos must show nothing and half of the side predictions must hold. (2) REPLICATION: the main prediction, unchanged, on BINANCE perpetuals from September 2020 to April 2023 - the same coins in the years BEFORE this exchange's history, a bull market, a crash and a bear market you have not seen. You cannot query that data. If the rule is absent there (median t below 1) or cannot be measured there, the claim is closed: use only inputs both exchanges have (prices, volume, funding and anything built from them) and coins that traded then (all of the named list did; most small coins did not). (3) CONFIRMATION: the main prediction, unchanged, ONCE on Hyperliquid from 21 March to 24 November 2026, eight months nobody develops on. You learn only passed or failed; a failed claim is closed for good, and so is a rule that made too few trades there to be measured: a rule needs at least about four trades a month in total to be confirmable.\n\nWHERE THE MONEY CAN BE. A round trip costs about 21 bps (4.5 bps taker fee plus 5.9 bps slippage a side) plus funding while the position is held, and the gain per trade before costs must be at least twice that: about 45 bps. So think in moves of one to several percent held for hours to days, not in scalps. Know what exits can and cannot do: on a price with no drift a stop or a target changes the SHAPE of the results (many small losses and a few large gains, or the reverse) and not their mean - an exit earns nothing by itself. The edge must come from the entry, and the exit must fit the mechanism: if the claim is that a move continues, a target cuts it short and a trailing stop lets it run; if the claim is that an overshoot returns, a target at the return and a time limit fit, and a tight stop is hit by the noise of the overshoot itself. A good placebo shows this: the SAME exit on entries the story says are empty (the signal a day earlier, the signal without the forcing, an entry every N hours) must show nothing.\n\nTHE DATA (1-hour bars). Hyperliquid perpetuals from mid 2023: open, high, low, close, volume, and funding (paid every hour; funding_ann). Lookbacks are in BARS: 24 = a day, 168 = a week. hour() and dow() give the clock. Not held on this timeframe: taker flow, liquidations, open interest, order books, spot markets. An input that does not exist gives an error.\n\nHOW THE CAMPAIGN WORKS. The search is a TREE rooted in claims (THE TREE below; it starts empty). Each round a scheduler gives you ONE MOVE on one node; do that move and nothing else. NEW CLAIM: the mechanism and 3 to 6 predictions - the trade rule itself, side predictions that must also be true if the story is right, and a placebo that must show nothing. MEASURE AGAIN: a claim that came close can be measured another way; each new measurement raises the bar, and after three without coherence it is refuted. THE STRATEGY: a claim that passes all three checks is written as a strategy by a member (a basket that trades when the signal holds, with \"stop\", \"take_profit\" and \"trailing_stop\" risk rules checked intrabar) and judged ONCE on the same eight hidden months: it must be profitable there with t of at least 1, also with costs doubled and with trades one bar late, with no coin making more than 35% of the profit. So state the rule as you would trade it. The council has {n_max} implementations in all; claims and their tests do not count against that.\n\nYOU CAN WORK WITH THE DATA (see WORKING WITH THE DATA in your instructions). Check the story before you state it: count how often the entry condition holds and in which coins and hours, describe the inputs, and use a counted \"trade\" query only for the one rule your mechanism predicts - every counted query raises the bar. Any query may carry \"coins\" to look at the named coins alone. RESEARCH NOTES at the top of the tree are facts earlier turns established; build on them and leave notes for the next turn. A literature task starts with your own arXiv search (intraday momentum and reversal in crypto, breakouts, stop-loss and trailing-stop rules, time-of-day effects, lead-lag between large coins are all relevant).",
+  "judge_on_strategy_venue": true,
+  "memory": "lean",
+  "book": {
+    "max_corr": 0.5,
+    "min_t": 1.0,
+    "max_member_share": 0.5,
+    "min_members": 3
+  },
+  "screen": {
+    "q": 0.1,
+    "top": 25,
+    "universe": {
+      "min_adv_usd": 2000000.0
+    },
+    "extra": []
+  },
+  "probation": true,
+  "tune": {
+    "min_variants": 4,
+    "max_variants": 16,
+    "every_days": 61,
+    "min_history_days": 150,
+    "lookback_days": 240,
+    "min_obs": 60,
+    "breadth": 0.6
+  },
+  "scout": {
+    "data": "Hyperliquid perpetuals on 1-hour bars from mid 2023 (open, high, low, close, volume, hourly funding) and Binance perpetuals on the same bars from 2020. Wanted: intraday and multi-day trading RULES with exits (breakouts, trend following with trailing stops, mean reversion with targets, stop-loss rules, time-of-day and day-of-week effects, lead-lag between large coins). Not held: order books, taker flow, open interest, spot markets, news."
+  },
+  "tree": {
+    "path": "~/algopipe-runs/tree/trade",
+    "universe": {
+      "min_adv_usd": 2000000.0
+    },
+    "edge_cost": 2.0,
+    "trial_bar": true,
+    "rep_required": true,
+    "replicate_private": true,
+    "main_test": [
+      "trade"
+    ],
+    "majors": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "XRP",
+      "DOGE",
+      "BNB",
+      "ADA",
+      "AVAX",
+      "LINK",
+      "LTC"
+    ],
+    "derive": false,
+    "closed_from": [],
+    "foci": [
+      {
+        "name": "trend_trail",
+        "text": "TREND ENTRY, TRAILING EXIT: a move that tends to continue (a breakout from a range, a new high on rising volume, a trend that resumes after a pause); say who is forced to chase or to cover, enter on the signal and let a trailing stop decide the exit"
+      },
+      {
+        "name": "overshoot_target",
+        "text": "OVERSHOOT AND RETURN: a fast move that goes too far (a liquidation flush, a spike on thin hours) and comes back part of the way; say who was forced, enter against the move with a TARGET for the return and a stop for the case that it was news"
+      },
+      {
+        "name": "squeeze",
+        "text": "VOLATILITY STATE: a quiet range that ends in a large move, or a large move that ends in a range; say why the state changes and what trade with which exit earns from the change"
+      },
+      {
+        "name": "funding_state",
+        "text": "FUNDING AND CROWDING AS A CONDITION: the same price signal means something else when funding says one side is crowded and paying; use funding (funding_ann) to choose WHEN a breakout or a reversal is traded, or which side"
+      },
+      {
+        "name": "clock",
+        "text": "THE CLOCK: hours and weekdays when the same signal behaves differently (the US open, the Asian morning, weekends, funding hours); say who trades then"
+      },
+      {
+        "name": "majors_lead",
+        "text": "ONE COIN'S MOVE AS ANOTHER'S SIGNAL: a move in BTC or ETH that the other named coins follow late, or fail to follow; an entry in the follower with an exit that fits how long the catching-up takes"
+      },
+      {
+        "name": "free",
+        "text": ""
+      }
+    ],
+    "replicate": {
+      "1h": {
+        "data": "bn1h_rep",
+        "from": "2020-09-01 00:00",
+        "to": "2023-05-01 00:00",
+        "label": "Binance perpetuals from September 2020 to April 2023 (before this exchange's history)",
+        "inputs": "prices, volume, funding, and anything built from them"
+      }
+    },
+    "confirm": {
+      "1h": {
+        "data": "hl1h_c",
+        "from": "2026-03-21 00:00",
+        "to": "2026-11-25 00:00",
+        "final": true,
+        "label": "Hyperliquid from 21 March to 24 November 2026"
+      }
+    },
+    "observe": {
+      "steps": 4,
+      "queries": 4,
+      "claims": 2,
+      "steps_by": {
+        "explorer": 2
+      }
+    }
+  },
+  "mechanics": {},
+  "anomalies": {
+    "top": 40,
+    "top_singles": 24
+  }
+}
