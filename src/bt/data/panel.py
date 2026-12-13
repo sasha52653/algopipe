@@ -1,7 +1,8 @@
 """Panels: wide (time x instrument) arrays built from one snapshot and one data spec.
 
-Fill policy (same as the research code): within an instrument's live range [first bar, last bar] the close is carried
-forward over missing bars, high/low default to the close, volumes default to 0; outside the live range everything is NaN.
+Fill policy: from an instrument's first bar, the close is carried forward over missing bars for at most a day after the
+last bar reported so far (high/low default to the close, volumes to 0); after that, and before the first bar, everything
+is NaN until the venue reports again. The fill uses past bars only: a panel cut at any bar equals the longer panel there.
 Funding per bar = sum of rates settled in (T - bar, T]; NaN before an instrument's first and after its last payment.
 Settlement times are rounded first (funding_time_round, default 1m): venues stamp a payment due at 08:00 a few
 milliseconds later, which would otherwise push it into the next bar. 'none' reproduces the research convention.
@@ -101,13 +102,17 @@ def _wide(df: pd.DataFrame, col: str, times: np.ndarray, insts: list, idx=None) 
     return out
 
 
-def _fill_bars(raw: dict) -> dict:
+def _fill_bars(raw: dict, max_stale: int = 1) -> dict:
+    """Fill decided from the past only: a close is carried forward for at most max_stale bars after the last bar the
+    venue reported SO FAR, then the instrument is not live until it reports again. Whether a gap ends is not known at
+    the gap, so the fill never looks at later bars: the panel of a longer history equals this one on the shared bars.
+    seen = 1 where the venue reported the bar (a new position needs it; a held one is valued at the carried close)."""
     close = raw["close"]; has = np.isfinite(close)
     T = close.shape[0]; idx = np.arange(T)[:, None]
-    first = np.where(has.any(0), has.argmax(0), T); last = np.where(has.any(0), T - 1 - has[::-1].argmax(0), -1)
-    live = (idx >= first[None, :]) & (idx <= last[None, :])
+    lastseen = np.maximum.accumulate(np.where(has, idx, -1), 0)
+    live = (lastseen >= 0) & (idx - lastseen <= int(max_stale))
     c = pd.DataFrame(close).ffill().to_numpy(copy=True); c[~live] = np.nan
-    out = {"close": c, "live": live.astype(np.float64)}
+    out = {"close": c, "live": live.astype(np.float64), "seen": has.astype(np.float64)}
     for k in ("open", "high", "low"):
         v = np.where(np.isfinite(raw[k]), raw[k], c); v[~live] = np.nan; out[k] = v
     for k in FLOW:
@@ -467,7 +472,7 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
     del df, ix
     if f32:
         raw = {k: v.astype(np.float32).astype(np.float64) for k, v in raw.items()}
-    fields = _fill_bars(raw)
+    fields = _fill_bars(raw, max(1, DAY_NS // bar_ns))
     rnd = spec.get("funding_time_round", "1m")
     if "premium" in spec.get("tables", []):
         raise ValueError("the premium table is not read into panels in this version; remove it from tables")
@@ -515,7 +520,7 @@ def build(store: Store, spec: dict, verify: bool = True) -> Panel:
                         a[:, i] = eraw[k][:, col[pm[m]]]
                 fields[f"{alias}.{k}"] = a
             if ex.get("trade"):
-                filled = _fill_bars(eraw)                            # once for all partners
+                filled = _fill_bars(eraw, max(1, DAY_NS // bar_ns))                            # once for all partners
                 extra_cols.update({p: {k: v[:, col[p]].copy() for k, v in filled.items()} for p in partners})
                 del filled
         if "positioning" in etables:

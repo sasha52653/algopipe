@@ -172,7 +172,7 @@ def sort(x, close, uni, rows, hold, cost: float, bpy: float, funding=None) -> di
             sel = ok & good[:, None] & (rk > i / 5) & (rk <= (i + 1) / 5 + (1e-12 if i == 4 else 0))
             b.append(round(float(np.nanmean(np.where(sel, ex, np.nan))) * 1e4, 1) if sel.any() else None)
         p = prof.get(h)
-        out[h] = {"fifths_bps": b, "bars": int(good.sum()), **({"t": p[1], "gross": p[2], "cost": p[3], "net": p[4], "replaced": p[5]} if p and p[1] is not None else {})}
+        out[h] = {"fifths_bps": b, "bars": int(good.sum()), **({"t_before_costs": p[1], "t_long_top_after_costs": p[6], "t_long_bottom_after_costs": p[7], "gross": p[2], "cost": p[3], "net": p[4], "replaced": p[5]} if p and p[1] is not None else {})}
     return out
 
 
@@ -237,10 +237,10 @@ def text(q: dict, r) -> str:
             L.append(f"  hold {h}: {v['error']}")
         elif k == "sort":
             L.append(f"  hold {h}: later return of each fifth, lowest to highest, vs the average coin (bps per hold): {' / '.join('-' if b is None else f'{b:+.1f}' for b in v['fifths_bps'])}"
-                     + (f"; top minus bottom book: {v['gross']:+.1f}%/yr before costs, costs {v['cost']:.1f}, net {v['net']:+.1f}, t {v['t']:+.2f}, {v['replaced']:.0%} of names replaced per hold" if "t" in v else ""))
+                     + (f"; top minus bottom book: {v['gross']:+.1f}%/yr before costs, costs {v['cost']:.1f}, net {v['net']:+.1f}, t {v['t_before_costs']:+.2f} before costs, after costs {v['t_long_top_after_costs']:+.2f} long the top and {v['t_long_bottom_after_costs']:+.2f} long the bottom, {v['replaced']:.0%} of names replaced per hold" if "t_before_costs" in v else ""))
         else:
             L.append(f"  hold {h}: {v['n']} trades in {v['coins']} coins ({v['long_share']:.0%} long): {v['gross']:+.1f} bps per trade before costs ({v['gross_vs_average_coin']:+.1f} vs the average coin), "
-                     f"{v['net']:+.1f} after costs, t {v['t']:+.2f} ({v['clusters']} separate periods)")
+                     f"{v['net']:+.1f} after costs, t {v['t']:+.2f} (the opposite positions: {v['net_low']:+.1f} after costs, t {v['t_low']:+.2f}; {v['clusters']} separate periods)")
     return "\n".join(L)
 
 

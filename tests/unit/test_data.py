@@ -82,8 +82,24 @@ def test_panel_fill_policy_and_grid(tmp_path):
     assert a[5] == a[4] and a[6] == a[4] and p["volume"][5, 0] == 0 and p["high"][5, 0] == a[4]              # carried over the gap
     assert np.isnan(p["volume_raw"][5, 0])
     b = p["close"][:, 1]
-    assert np.isnan(b[:4]).all() and np.isfinite(b[4:14]).all() and np.isnan(b[14:]).all()                     # NaN outside the live range
+    assert np.isnan(b[:4]).all() and np.isfinite(b[4:14]).all()
+    assert (b[14:20] == b[13]).all() and (p["seen"][14:, 1] == 0).all()                                        # carried a day (6 bars) after its last bar
     assert p.truncated(7).shape == (8, 2)
+
+
+def test_panel_fill_uses_past_bars_only(tmp_path):
+    """A panel cut at any bar equals the longer panel on the shared bars: a gap that ends later and one that never ends
+    look the same at the gap, and a close is carried for a day at most."""
+    a = bars("hl:perp:AAA", 40, skip=(5, 6) + tuple(range(12, 22)))                                           # a short gap, then one of 10 bars
+    st = make_store(tmp_path, [a, bars("hl:perp:BBB", 12)])
+    full = P.build(st, spec(40))
+    c = full["close"][:, 0]
+    assert np.isfinite(c[12:18]).all() and np.isnan(c[18:22]).all() and np.isfinite(c[22])                    # stale after 6 bars, live again when it reports
+    assert (full["seen"][12:22, 0] == 0).all() and full["live"][18, 0] == 0
+    for k in (6, 13, 19, 25):
+        cut = P.build(st, {**spec(40), "to": str(pd.Timestamp(int(full.times[k]), tz="UTC"))})
+        for f in ("close", "high", "volume", "live", "seen"):
+            assert np.array_equal(cut[f], full[f][:k + 1], equal_nan=True), (k, f)
 
 
 def test_long_grids_keep_every_bar(tmp_path):

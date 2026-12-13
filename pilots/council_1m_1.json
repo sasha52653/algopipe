@@ -6,7 +6,7 @@
  "runs": "~/algopipe-runs",
  "out": "~/algopipe-runs/pilots/council-1m-1",
  "memory": "lean",
- "bt_fingerprint": "22d8cdc4a9a03f10",
+ "bt_fingerprint": "66ccdc5aa4247244",
  "model": {
   "id": "anthropic/claude-sonnet-5.5",
   "key_file": "~/.config/algopipe/openrouter.key",

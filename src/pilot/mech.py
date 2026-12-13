@@ -94,12 +94,13 @@ def gate(p: dict, res: list[dict], t_need: float, share_need: float) -> dict:
 
 
 def signed(p: dict, done: list[dict]):
-    """(t, net, effect / cost) of each measured variant in the predicted direction. A cross test's net is the long-top
-    book's; the low side earns the mirror image before costs, and pays the same costs."""
-    sgn = -1.0 if p["expect"] == "low" else 1.0
+    """(t, net, effect / cost) of each measured variant in the predicted direction, each AFTER that direction's own costs.
+    The low side earns the mirror image before costs and pays the same costs, so its t is measured as such (t_low), not
+    the high side's t with the sign turned (records measured before t_low existed fall back on that)."""
+    lo = p["expect"] == "low"; sgn = -1.0 if lo else 1.0
     cost = lambda r: (r.get("cost", 0.0) if p["test"] == "cross" else r.get("gross", r["net"]) - r["net"])
-    st = sgn * np.array([r["t"] for r in done], float)
-    sn = np.array([r["net"] if sgn > 0 else -r.get("gross", r["net"]) - cost(r) for r in done], float)
+    st = np.array([(r["t_low"] if r.get("t_low") is not None else -r["t"]) if lo else r["t"] for r in done], float)
+    sn = np.array([r["net"] if not lo else r.get("net_low", -r.get("gross", r["net"]) - cost(r)) for r in done], float)
     g = float(np.median([sgn * r.get("gross", r["net"]) for r in done])); c = float(np.median([abs(cost(r)) for r in done]))
     return st, sn, (round(g / c, 2) if c > 1e-9 else None)
 
@@ -216,9 +217,11 @@ def z_needed(attempts: int, base_p: float = DEFAULT["base_p"]) -> float:
 
 # ------------------------------------------------------------------------------------------------ the tests
 def forward(close: np.ndarray, funding, h: int) -> np.ndarray:
-    """The h-bar simple return of a long from each bar's close, net of the funding it pays over the hold."""
+    """The h-bar simple return of a long from each bar's close, net of the funding it pays over the hold. A coin that
+    stops trading during the hold leaves at its last price (as the strategy engine closes it): the trade is kept."""
     px = np.where(close > 0, close, np.nan); f = np.full_like(px, np.nan, dtype=float)
-    f[:-h] = px[h:] / px[:-h] - 1
+    last = pd.DataFrame(px).ffill().to_numpy().reshape(px.shape)
+    f[:-h] = last[h:] / px[:-h] - 1
     if funding is not None:
         cf = np.cumsum(np.nan_to_num(np.asarray(funding, float)), 0); f[:-h] -= cf[h:] - cf[:-h]
     return f
@@ -227,8 +230,10 @@ def forward(close: np.ndarray, funding, h: int) -> np.ndarray:
 def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, h: int, cost: float, funding=None,
                    bars_per_day: float = 24.0, min_trades: int = 50, min_clusters: int = 20, hedge=None) -> dict | None:
     """The sign of x as a position in each coin, held h bars: mean net return per trade (bps) after a round trip's costs and
-    funding, with a t clustered by blocks of max(h, one day) bars (trades in a block share their market move). None when
-    there are too few trades."""
+    funding, with a t clustered by blocks of max(h, one day) bars (trades in a block share their market move). Also the t
+    of the same trades before costs (t_gross: what a placebo is judged on, since a trade with no effect loses its costs)
+    and of the OPPOSITE positions after their own costs (t_low, net_low: turning a trade round does not hand its costs
+    back). None when the hold is longer than the data."""
     if h >= len(close) - 1:
         return None
     f = forward(close, funding, h); legs = 1.0
@@ -240,14 +245,17 @@ def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.n
     ti, ci = np.nonzero(ok)
     if len(ti) < min_trades:
         return {"n": int(len(ti)), "error": f"only {len(ti)} trades (needs {min_trades})"}
-    g0 = pos[ti, ci] * f[ti, ci]; v = g0 - 2.0 * cost * (legs[ti, ci] if hedge is not None else 1.0)
+    g0 = pos[ti, ci] * f[ti, ci]; paid = 2.0 * cost * (legs[ti, ci] if hedge is not None else 1.0)
     cl = ti // int(max(h, round(bars_per_day)))
-    m = float(v.mean()); g = pd.Series(v - m).groupby(cl).sum()
-    if g.size < min_clusters:
-        return {"n": int(len(v)), "error": f"the trades fall in only {g.size} separate periods (needs {min_clusters})"}
-    se = math.sqrt(float((g ** 2).sum())) / len(v)
-    return {"n": int(len(v)), "clusters": int(g.size), "net": round(m * 1e4, 1), "gross": round(float(g0.mean()) * 1e4, 1),
-            "t": round(m / se, 2) if se > 0 else 0.0, "coins": int(len(np.unique(ci)))}
+    if len(np.unique(cl)) < min_clusters:
+        return {"n": int(len(g0)), "error": f"the trades fall in only {len(np.unique(cl))} separate periods (needs {min_clusters})"}
+
+    def tc(v):
+        m = float(v.mean()); g = pd.Series(v - m).groupby(cl).sum(); se = math.sqrt(float((g ** 2).sum())) / len(v)
+        return m, (round(m / se, 2) if se > 0 else 0.0)
+    (m, t), (_, tg), (ml, tl) = tc(g0 - paid), tc(g0), tc(-g0 - paid)
+    return {"n": int(len(g0)), "clusters": int(len(np.unique(cl))), "net": round(m * 1e4, 1), "gross": round(float(g0.mean()) * 1e4, 1),
+            "t": t, "t_gross": tg, "t_low": tl, "net_low": round(ml * 1e4, 1), "coins": int(len(np.unique(ci)))}
 
 
 def check_prediction(p, bars, spec: dict, parse) -> str | None:
@@ -345,7 +353,8 @@ def judge(p: dict, res: list[dict], need: float, spec: dict, other: dict | None 
         why = next((r["error"] for r in res if r.get("error")), "too few observations")
         return {**out, "state": "untestable", "why": f"{len(res) - len(done)} of {len(res)} variants could not be measured: {why}"}
     sgn = -1.0 if p["expect"] == "low" else 1.0
-    ts = np.array([r["t"] for r in done], float); nets = np.array([r["net"] for r in done], float)
+    ts = np.array([r.get("t_gross", r["t"]) if p["expect"] == "none" else r["t"] for r in done], float)   # a placebo: is there an effect at all, before costs
+    nets = np.array([r.get("gross", r["net"]) if p["expect"] == "none" else r["net"] for r in done], float)
     out.update(med_t=round(float(np.median(ts)), 2), med_net=round(float(np.median(nets)), 1), n=int(np.median([r.get("n") or 0 for r in done])))
     if p["expect"] == "none":
         out["state"] = "holds" if abs(out["med_t"]) < float(spec["none_t"]) else "fails"

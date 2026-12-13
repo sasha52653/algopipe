@@ -78,7 +78,8 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
         if np.isfinite(np.where(cx.universe & rows[:, None], x, np.nan)).mean() < 0.02:
             skipped[f] = "almost no values"; continue
         prof = ic_profile(x, close, cx.universe, rows, horizons=HORIZONS[bar], cost=cost, bars_per_year=bpy, funding=funding)
-        for h, (ic, t, gross, cst, net, churn) in prof.items():
+        for h, (ic, t0, gross, cst, net, churn, tn, tl) in prof.items():
+            t = tn if gross > 0 else (None if tl is None else -tl)            # the t of the profitable side's book after its costs, signed by side
             if t is None:
                 continue
             res.append({"formula": f, "h": int(h), "ic": ic, "t": t, "gross": gross, "cost": cst, "net_abs": round(abs(gross) - cst, 1), "churn": churn,

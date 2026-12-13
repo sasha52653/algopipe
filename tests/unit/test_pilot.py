@@ -265,6 +265,14 @@ def test_horizon_profile_picks_the_horizon_a_signal_pays_at_after_costs():
     assert best == 6 and p[1][3] > p[6][3] > p[72][3]                       # faster trading costs more
     line = horizon_text({"hold": 72, "ic": {str(k): v for k, v in p.items()}, "best": best, "cost_bps": 10.0})
     assert "best 6 bars" in line and "held 72 bars" in line
+    for h in (1, 6):                                                        # the t after costs is below the t before them, and the other side pays costs too
+        t, tn, tl = p[h][1], p[h][6], p[h][7]
+        assert t > tn and tl < -tn and tl < -t
+    free = ic_profile(f6 + rng.normal(0, 0.05, (T, N)), c, np.ones((T, N), bool), np.ones(T, bool), horizons=(6,), cost=0.0)[6]
+    assert free[1] == free[6] == -free[7]                                   # without costs the three agree
+    g = c.copy(); g[1500:, :5] = np.nan                                     # five coins stop trading: bars that held them still count, closed at the last price
+    a = ic_profile(f6, g, np.isfinite(g), np.ones(T, bool), horizons=(6,), cost=0.001)[6]
+    assert np.isfinite(a[2]) and a[1] is not None
     assert horizon_text({"hold": 3, "ic": {"1": [0.01, 1.0]}}) == ""        # older rows: rank IC only
 
 

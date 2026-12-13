@@ -52,7 +52,7 @@ def test_find_and_apply_relistings_in_panels(relisted):
     c = p["close"]; j_old, j_new = p.instruments.index("binance:perp:OLDUSDT@20240101"), p.instruments.index("binance:perp:OLDUSDT")
     r = c[1:] / c[:-1] - 1
     assert np.nanmax(np.abs(r[:, [j_old, j_new]])) < 1e-12              # no false return where trading resumed
-    assert np.isnan(c[p.times > a[-1], j_old]).all() and np.isnan(c[p.times < b[0], j_new]).all()
+    assert np.isnan(c[p.times > a[-1] + 86400 * 10**9, j_old]).all() and np.isnan(c[p.times < b[0], j_new]).all()   # the old id's close is carried a day, then gone
     assert p.meta["first_time"][j_new] == b[0]                          # listing age counts from the relisting
     f = p["funding"]
     assert np.nansum(f[:, j_old]) > 0 and np.nansum(f[:, j_new]) > 0 and np.isnan(f[p.times < b[0], j_new]).all()

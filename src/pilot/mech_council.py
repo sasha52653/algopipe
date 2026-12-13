@@ -132,7 +132,7 @@ class MechCouncil(Council):
                     for h in p["hold"]:
                         if p["test"] == "cross":
                             r = ic_profile(x, mv["close"], cx.universe, rows, horizons=(h,), cost=cost, bars_per_year=bpy, funding=fund).get(h)
-                            res.append({"combo": combo, "hold": h, "t": r[1], "gross": r[2], "cost": r[3], "net": r[4]} if r and r[1] is not None else
+                            res.append({"combo": combo, "hold": h, "t": r[6], "t_gross": r[1], "t_low": r[7], "gross": r[2], "cost": r[3], "net": r[4]} if r and r[6] is not None else
                                        {"combo": combo, "hold": h, "error": "fewer than 10 coins with a value on most bars"})
                         else:
                             hg = None
@@ -187,13 +187,27 @@ class MechCouncil(Council):
                 alone = not rp or c["replication"]["state"] != "holds"
                 g = M.gate(main, self.measure([main], cf)[main["id"]], float(self.ms["confirm_t_alone" if alone else "confirm_t"]), float(self.ms["confirm_share"]))
                 c["confirmation"] = g
-                if g["state"] == "fails":
+                if g["state"] != "holds":                                     # fails, or could not be measured there: closed either way
                     c["status"] = "unconfirmed"
+        except Exception as e:                                                # a check that could not run is not a check passed
+            c["status"] = "open"; c["gate_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+            raise
         finally:
             P.use(bar); P.keep_panels(set())                                  # the other panels are not needed until the next coherent claim
         P.log(f"  claim {c['id']} checks: replication {(c.get('replication') or {}).get('state', '-')}"
               + (f" (t {c['replication'].get('med_t')})" if (c.get("replication") or {}).get("med_t") is not None else "")
               + f", confirmation {(c.get('confirmation') or {}).get('state', '-')} -> {c['status']}")
+
+    def cleared(self, c: dict) -> bool:
+        """Every check this tree requires of the claim has an explicit pass on record (an unmeasured check is not one;
+        a main prediction the other exchange cannot compute counts only where replication is not required)."""
+        if c["status"] != "coherent":
+            return False
+        bar = next(p for p in c["predictions"].values() if p["kind"] == "main")["bar"]
+        rs = (c.get("replication") or {}).get("state")
+        if self.g_rep.get(bar) and rs not in (("holds",) if self.ms.get("rep_required") else ("holds", "na")):
+            return False
+        return not self.g_conf.get(bar) or M.confirmed(c)
 
     # ---------------------------------------------------------------- the moves
     def task_text(self, mv: dict) -> str:
@@ -464,7 +478,7 @@ class MechCouncil(Council):
     def tested_book(self, cid: str) -> dict | None:
         """The book a newly coherent claim was tested as, run through the idea pipeline without a model call."""
         P = self.P; c = self.tree.claims[cid]
-        if any(i.get("move") == "tested_book" for i in c["impls"]) or len(P.rows) >= P.n_max or (c["impls"] and not M.confirmed(c)):
+        if any(i.get("move") == "tested_book" for i in c["impls"]) or len(P.rows) >= P.n_max or (c["impls"] and not M.confirmed(c)) or not self.cleared(c):
             return None
         main = next(p for p in c["predictions"].values() if p["kind"] == "main")
         P.use(main["bar"]); tu = TU.spec_of(P.cfg) if hasattr(TU, "spec_of") else {}
@@ -533,6 +547,15 @@ class MechCouncil(Council):
         rows, claims = [], []
         self.data_lock.acquire()                                              # a slow member's session may still be querying the panels
         answers = [b for a in answers for b in self.split(a)]
+        for c in list(self.tree.claims.values()):                             # a coherent claim with a check missing (an older tree, an interrupted round): run it now
+            if c["status"] == "coherent" and not self.cleared(c):
+                try:
+                    self.run_gates(c)
+                except Exception as e:                                        # noqa: BLE001 - left open with the error on record
+                    P.log(f"  claim {c['id']} checks failed to run: {type(e).__name__}: {str(e)[:200]}")
+                if c["status"] == "coherent" and not self.cleared(c):
+                    c["status"] = "unconfirmed"
+                self.tree.save()
         for c in list(self.tree.claims.values()):                             # a confirmed claim whose tested book has not run yet (an earlier round, a restart)
             if c["status"] == "coherent" and M.confirmed(c) and not rows:
                 tb = self.tested_book(c["id"])
@@ -545,7 +568,7 @@ class MechCouncil(Council):
                 self.tree.note(a["notes"][:int((self.obs or OB.DEFAULT)["notes"])], {"member": a["role"], "round": self.round, "campaign": P.campaign})
             if mv["kind"] == "implement":
                 c = self.tree.claims[mv["claim"]]
-                if c["status"] != "coherent":                                 # a slow member's answer to a claim since closed
+                if not self.cleared(c):                                       # a slow member's answer to a claim since closed, or one with a check not passed
                     self.log_calls([dict(a["call"], purpose="discarded")]); continue
                 rows.append(self.take_impl(a))
             else:

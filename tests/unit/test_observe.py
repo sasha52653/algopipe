@@ -44,7 +44,8 @@ def test_counted_queries_sort_and_event_and_their_text():
     x = np.nan_to_num(fwd) + r.normal(0, 0.02, close.shape)                   # a score that knows the next three bars
     s = OB.sort(x, close, uni, rows, [3], 0.001, 2190.0)
     b = s[3]["fifths_bps"]
-    assert b[0] < b[2] < b[4] and s[3]["t"] > 3 and s[3]["gross"] > s[3]["net"]
+    assert b[0] < b[2] < b[4] and s[3]["t_before_costs"] > 3 and s[3]["gross"] > s[3]["net"] and s[3]["t_long_top_after_costs"] < s[3]["t_before_costs"]
+    assert s[3]["t_long_bottom_after_costs"] < -s[3]["t_long_top_after_costs"]                                 # the other side pays costs too
     assert "error" in OB.sort(x, close, uni, rows, [5000], 0.001, 2190.0)[5000]
     e = OB.event(np.where(x > 0.03, 1.0, 0.0), close, uni, rows, [3], 0.001, 6)
     assert e[3]["gross"] > 0 and e[3]["net"] == round(e[3]["gross"] - 20, 1) and e[3]["long_share"] == 1.0 and e[3]["gross_vs_average_coin"] > 0

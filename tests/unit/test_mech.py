@@ -77,6 +77,18 @@ def test_timing_profile_costs_funding_and_clusters():
     assert abs(M.timing_profile(x, close, uni, rows, 1, 0.0005, fund, 6, 20, 5)["net"] - 80.0) < 0.5
     short = M.timing_profile(-x, close, uni, rows, 1, 0.0005, fund, 6, 20, 5)
     assert abs(short["net"] - (-100 + 10 - 10)) < 0.5                         # a short loses the move, earns the funding, pays the costs
+    assert abs(r["net_low"] - (-110.0)) < 0.5 and r["t_low"] < -r["t"] and r["t_gross"] > r["t"]              # the opposite positions lose the move AND pay the costs
+    lo = {"test": "timing", "expect": "low"}; st, sn, _ = M.signed(lo, [short])
+    assert st[0] == short["t_low"] and abs(sn[0] - 80.0) < 0.5                # a "low" prediction is the opposite trade after its own costs, not -t
+    assert M.signed(lo, [{"t": -2.0, "net": -30.0, "gross": -20.0}])[0][0] == 2.0     # a record from before t_low existed
+    flat = np.cumprod(1 + rng.normal(0, 1e-4, (n, k)), 0); xa = np.ones((n, k))
+    pl = M.timing_profile(xa, flat, uni, rows, 1, 0.002, None, 6, 20, 5)      # no effect at all: the net t is far below zero, the gross t is not
+    assert pl["t"] < -5 and abs(pl["t_gross"]) < 3
+    assert M.judge({"test": "timing", "expect": "none", "kind": "falsifier"}, [pl], 2.0, M.DEFAULT)["state"] == "holds"
+    gone = close.copy(); gone[205:, 0] = np.nan                               # a coin stops trading during a hold: the trade is kept, closed at its last price
+    f = M.forward(gone, None, 10)
+    assert np.isfinite(f[200, 0]) and abs(f[200, 0] - (gone[204, 0] / gone[200, 0] - 1)) < 1e-12 and np.isnan(f[205, 0])
+    assert M.timing_profile(x, gone, uni, rows, 10, 0.0005, None, 6, 20, 5)["n"] == M.timing_profile(x, close, uni, rows, 10, 0.0005, None, 6, 20, 5)["n"] - 18
     assert "only" in M.timing_profile(x, close, uni, rows, 1, 0.0, None, 6, 500, 5)["error"]
     assert "separate periods" in M.timing_profile(x, close, uni, rows, 1, 0.0, None, 6, 20, 500)["error"]
 
@@ -334,6 +346,22 @@ def test_a_claim_that_fails_confirmation_or_replication_is_closed(idea_cfg, tmp_
     c3 = gated(idea_cfg, tmp_path / "c", confirm_t_alone=1e9); c3["out"] += "c"         # replicated: the lower bar applies, and the claim goes on
     pl3, co3 = gated_run(c3, monkeypatch, [])
     assert next(iter(co3.tree.claims.values()))["confirmation"]["state"] == "holds" and len(pl3.rows) == 1
+
+
+def test_a_confirmation_that_could_not_be_measured_closes_the_claim(idea_cfg, tmp_path, monkeypatch):
+    real = M.gate; n = []
+    def gate(p, res, t, share):                                               # the second check (the confirmation) cannot be measured
+        n.append(1)
+        return real(p, res, t, share) if len(n) == 1 else {"variants": len(res), "tested": 0, "state": "na", "why": "too few observations"}
+    monkeypatch.setattr(M, "gate", gate)
+    pl, co = gated_run(gated(idea_cfg, tmp_path), monkeypatch, [])
+    (cl,) = co.tree.claims.values()
+    assert cl["confirmation"]["state"] == "na" and cl["status"] == "unconfirmed" and not pl.rows and not co.cleared(cl)
+    cl["status"] = "coherent"; assert not co.cleared(cl) and co.tested_book(cl["id"]) is None      # no route to a book without a pass on record
+    del cl["confirmation"]; monkeypatch.setattr(M, "gate", lambda *a: (_ for _ in ()).throw(RuntimeError("no data")))
+    with pytest.raises(RuntimeError):
+        co.run_gates(cl)
+    assert cl["status"] == "open" and "no data" in cl["gate_error"]            # a check that raised is not a check passed
 
 
 def test_the_checks_windows_may_not_show_a_judging_period(idea_cfg, tmp_path, monkeypatch):

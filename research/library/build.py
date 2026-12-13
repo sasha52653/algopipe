@@ -65,10 +65,10 @@ def main(cfg_path, out, nojudge=None):
         for venue, on in (("bn", {"data": BN[bar][0], "from": BN[bar][1], "to": DEV_TO}), ("hl", co.g_rep[bar])):
             r = co.measure(cb, on)
             for c in cb:
-                x = r[c["id"]][0]; c[venue] = None if x.get("t") is None else {"t": round(sgn(c) * x["t"], 2), "net": round(x["net"] if sgn(c) > 0 else -x["gross"] - x["cost"], 1)}
+                x = r[c["id"]][0]; c[venue] = None if x.get("t") is None else {"t": round(x["t"] if sgn(c) > 0 else x["t_low"], 2), "net": round(x["net"] if sgn(c) > 0 else -x["gross"] - x["cost"], 1)}      # the t of the predicted side's book after its costs
             P.use(bar); P.keep_panels(set())
             print(bar, venue, "measured", sum(c[venue] is not None for c in cb), "of", len(cb), flush=True)
-        ok = [c for c in cb if c["bn"] and c["hl"] and c["bn"]["t"] >= T_BN and c["hl"]["t"] >= T_HL]
+        ok = [c for c in cb if c["bn"] and c["hl"] and c["bn"]["t"] >= T_BN and c["hl"]["t"] >= T_HL and c["bn"]["net"] > 0 and c["hl"]["net"] > 0]
         ok.sort(key=lambda c: -(c["bn"]["t"] + c["hl"]["t"]))
         # distinct: the rank of each signal on Hyperliquid's development bars
         P.use(bar); g = co.g_rep[bar]; cx = P.sess.context(g["data"], {"universe": dict(co.ms["universe"])}); mv = cx.panel

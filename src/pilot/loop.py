@@ -156,7 +156,11 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
                bars_per_year: float = 2190.0, q: float = 0.2, funding: np.ndarray | None = None) -> dict:
     """What the score earns per unit of time at each holding horizon h, after costs: a book long the top and short the
     bottom fifth of the universe by score (gross 1), each sub-book held h bars and staggered. For each h:
-    [rank IC with the h-bar return, t of the spread (non-overlapping bars), gross %/yr, cost %/yr, net %/yr, churn]
+    [rank IC with the h-bar return, t of the spread BEFORE trading costs (non-overlapping bars), gross %/yr, cost %/yr,
+     net %/yr, churn, t of the long-top book AFTER costs, t of the long-bottom book AFTER costs]
+    The two net t's are of the book's return per h bars less what replacing its names costs at that bar (both books pay
+    the same costs, so one is not the other with its sign turned). A coin that stops trading during a hold leaves the
+    book at its last price, as the strategy engine closes it: its trade is not dropped.
     where gross = mean (top - bottom) h-bar simple return / 2 / h per bar, churn = share of the top and bottom names
     replaced after h bars, cost = 2 x churn / h x cost per side per bar. A persistent signal ranks longer-horizon returns
     better (they are bigger), so the IC rises with h; net per year is what to compare across horizons. rows: bars that
@@ -170,14 +174,16 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
     n_ok = np.isfinite(rk).sum(1)
     px = np.where(close > 0, close, np.nan)                                   # simple returns: what a book earns (a log return
     lc = px                                                                   # understates a short's loss on a rise: -sigma^2/2 drag)
+    last = pd.DataFrame(px).ffill().to_numpy()                                # the exit price: the last one seen, if the coin has gone
     cf = np.cumsum(np.nan_to_num(np.asarray(funding, float)), 0) if funding is not None else None
+    tstat = lambda v: float(v.mean() / v.std(ddof=1) * np.sqrt(len(v))) if len(v) > 2 and v.std(ddof=1) > 0 else None
     out = {}
     with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         for h in horizons:
             if h >= len(lc) - 1:
                 continue
-            f = np.full_like(lc, np.nan); f[:-h] = lc[h:] / lc[:-h] - 1
+            f = np.full_like(lc, np.nan); f[:-h] = last[h:] / lc[:-h] - 1
             if cf is not None:
                 f[:-h] -= cf[h:] - cf[:-h]                                     # funding settled in (t, t + h], paid by a long
             ok = np.isfinite(rk) & np.isfinite(f)
@@ -193,12 +199,13 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
             keep = lambda m: np.sum(m & m[nxt], 1) / np.maximum(m.sum(1), 1)
             cr = 1 - (keep(top) + keep(bot)) / 2; ci = idx[idx + h < len(lc)]
             churn = float(np.nanmean(cr[ci])) if len(ci) else 1.0
-            sub = spread[idx[::h]]
-            t = float(sub.mean() / sub.std(ddof=1) * np.sqrt(len(sub))) if len(sub) > 2 and sub.std(ddof=1) > 0 else None
+            si = idx[::h]; sub = spread[si]; paid = 2 * cr[si] * cost            # what replacing the names costs at each of those bars
+            t = tstat(sub); tn = tstat(sub / 2 - paid); tl = tstat(-sub / 2 - paid)
             gross = float(np.nanmean(spread[idx])) / 2 / h * bars_per_year
             cst = 2 * churn / h * cost * bars_per_year
-            out[h] = [round(float(np.nanmean(ic[idx])), 4), round(t, 2) if t is not None else None,
-                      round(100 * gross, 1), round(100 * cst, 1), round(100 * (gross - cst), 1), round(churn, 2)]
+            rd = lambda v: round(v, 2) if v is not None else None
+            out[h] = [round(float(np.nanmean(ic[idx])), 4), rd(t), round(100 * gross, 1), round(100 * cst, 1), round(100 * (gross - cst), 1),
+                      round(churn, 2), rd(tn), rd(tl)]
     return out
 
 

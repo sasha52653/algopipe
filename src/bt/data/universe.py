@@ -26,6 +26,8 @@ def eligible(panel, spec: dict) -> np.ndarray:
     close, vol = pd.DataFrame(panel["close"]), pd.DataFrame(panel["volume"])
     adv = pd.DataFrame(adv_usd(panel, spec.get("adv_days", 7)))
     ok = close.notna()
+    if "seen" in getattr(panel, "fields", {}):                                 # a carried close values a held position; a new one needs a bar the venue reported
+        ok &= pd.DataFrame(panel["seen"]) > 0
     ok &= vol.fillna(0.0).rolling(bpd, min_periods=1).sum() > 0                # traded in the last day
     if "min_adv_usd" in spec:
         ok &= adv >= spec["min_adv_usd"]
