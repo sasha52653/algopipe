@@ -119,6 +119,9 @@ could reasonably differ, and one to three holding periods "hold" in bars. Two ki
 - "test": "timing": the formula's SIGN is a position in each coin at each bar (> 0 long, < 0 short, 0 or missing: none), held
   `hold` bars; the test is the mean net return per trade after costs and funding. "expect": "high" means the positions earn.
   Use where(condition, 1, 0/0) for "buy when the condition holds". This is the test for events and market-wide states.
+  Add "hedge": true to a timing prediction to measure each trade AGAINST BITCOIN: the position's return minus its beta times
+  BTC's over the same hold, paying costs on the hedge leg too. Use it when the claim is about the coin itself and the event
+  comes with a market-wide move (a liquidation cascade, a market selloff) that would otherwise be all the test sees.
 A prediction may instead compare itself with another: "vs": "<id>" means its effect is LARGER than that prediction's (same kind
 of test): the way to state "stronger when open interest fell more".
 COSTS DECIDE. Every test is after trading costs (about 10 bps a side) and funding. A cross book that replaces most of its names
@@ -222,19 +225,22 @@ def forward(close: np.ndarray, funding, h: int) -> np.ndarray:
 
 
 def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, h: int, cost: float, funding=None,
-                   bars_per_day: float = 24.0, min_trades: int = 50, min_clusters: int = 20) -> dict | None:
+                   bars_per_day: float = 24.0, min_trades: int = 50, min_clusters: int = 20, hedge=None) -> dict | None:
     """The sign of x as a position in each coin, held h bars: mean net return per trade (bps) after a round trip's costs and
     funding, with a t clustered by blocks of max(h, one day) bars (trades in a block share their market move). None when
     there are too few trades."""
     if h >= len(close) - 1:
         return None
-    f = forward(close, funding, h)
+    f = forward(close, funding, h); legs = 1.0
+    if hedge is not None:                                                     # (beta known at the bar, the factor's forward return): each position
+        beta, ff = hedge; beta = np.where(np.isfinite(beta), beta, np.nan)    # carries an opposite factor leg of beta, which is traded and pays costs too
+        f = f - beta * ff[:, None]; legs = 1.0 + np.abs(beta)
     pos = np.sign(np.where(uni & np.isfinite(x), x, 0.0))
     ok = (pos != 0) & np.isfinite(f) & rows[:, None]
     ti, ci = np.nonzero(ok)
     if len(ti) < min_trades:
         return {"n": int(len(ti)), "error": f"only {len(ti)} trades (needs {min_trades})"}
-    g0 = pos[ti, ci] * f[ti, ci]; v = g0 - 2.0 * cost
+    g0 = pos[ti, ci] * f[ti, ci]; v = g0 - 2.0 * cost * (legs[ti, ci] if hedge is not None else 1.0)
     cl = ti // int(max(h, round(bars_per_day)))
     m = float(v.mean()); g = pd.Series(v - m).groupby(cl).sum()
     if g.size < min_clusters:
@@ -452,7 +458,7 @@ class Tree:
 
 def clean_prediction(p: dict) -> dict:
     return {"id": p["id"], "kind": p["kind"], "text": p["text"].strip()[:400], "test": p["test"], "bar": p["bar"], "expr": p["expr"], "grid": p.get("grid") or {},
-            "hold": list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {})}
+            "hold": list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {}), **({"hedge": True} if p.get("hedge") and p["test"] == "timing" else {})}
 
 
 def tested_book(c: dict, venue: str, universe: dict, min_variants: int = 4, max_variants: int = 16, book: dict | None = None) -> dict | None:

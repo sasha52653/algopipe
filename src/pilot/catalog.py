@@ -20,6 +20,8 @@ DESCRIBE = {
     "mkt": "the factor's (BTC's) volatility-scaled return over `bars` bars, the same value for every instrument",
     "alt": "universe average of mom(bars), the same value for every instrument",
     "mkt_volr": "the factor's volr, the same value for every instrument",
+    "dow": "day of the week of the bar's close, UTC: 0 Monday to 6 Sunday (the same for every instrument); use in where(), e.g. where(dow() >= 5, x, 0/0)",
+    "hour": "hour of the bar's close, UTC, 0 to 23 (the same for every instrument)",
     "disp": "cross-sectional std of 1-bar log returns (1-day mean) / median sigma, the same for every instrument",
     "tbi": "taker-buy imbalance over `bars` bars: (2 x taker-buy volume - volume) / volume, in [-1, 1]",
     "tbi_chg": "tbi over 1 day minus tbi over 7 days",

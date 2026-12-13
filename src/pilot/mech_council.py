@@ -135,8 +135,11 @@ class MechCouncil(Council):
                             res.append({"combo": combo, "hold": h, "t": r[1], "gross": r[2], "cost": r[3], "net": r[4]} if r and r[1] is not None else
                                        {"combo": combo, "hold": h, "error": "fewer than 10 coins with a value on most bars"})
                         else:
+                            hg = None
+                            if p.get("hedge"):                                # each trade against the factor (BTC), sized by the coin's beta at the bar
+                                fi = cx.fi; hg = (np.asarray(cx.get("beta"), float), M.forward(mv["close"][:, fi], fund[:, fi] if fund is not None else None, h))
                             r = M.timing_profile(x, mv["close"], cx.universe, rows, h, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar],
-                                                 min_trades=mt, min_clusters=mc)
+                                                 min_trades=mt, min_clusters=mc, hedge=hg)
                             res.append({"combo": combo, "hold": h, **(r or {"error": "the hold is longer than the data"})})
                 out[p["id"]] = res
             for k in [k for k in cx.cache if k not in keep]:

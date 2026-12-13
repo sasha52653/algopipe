@@ -119,6 +119,18 @@ def alt(cx: Context, bars: int) -> np.ndarray:
     return _broadcast(cx, (_lc(cx).diff(bars) / (_sig(cx) * np.sqrt(bars))).where(_u(cx)).mean(axis=1))
 
 
+@feature("dow")
+def dow(cx: Context) -> np.ndarray:
+    """Day of the week of the bar's close, UTC: 0 Monday ... 6 Sunday (a bar closing at 00:00 belongs to the new day)."""
+    return _broadcast(cx, pd.Series(pd.to_datetime(cx.panel.times).dayofweek.to_numpy(float)))
+
+
+@feature("hour")
+def hour(cx: Context) -> np.ndarray:
+    """Hour of the bar's close, UTC (0 to 23)."""
+    return _broadcast(cx, pd.Series(pd.to_datetime(cx.panel.times).hour.to_numpy(float)))
+
+
 @feature("mkt_volr")
 def mkt_volr(cx: Context) -> np.ndarray:
     b = cx.bpd; f = _F(cx, cx.get("lret"))[cx.fi]

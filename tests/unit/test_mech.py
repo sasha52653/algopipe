@@ -378,3 +378,17 @@ def test_the_tree_wide_trial_bar():
     S = M.spec_of({}); T = M.spec_of({"tree": {"trial_bar": True}})
     assert M.main_bar(S, 700) == M.z_needed(1) and round(M.main_bar(T, 700), 2) == 2.98 and M.main_bar(T, 5) == M.z_needed(1)
     assert M.main_bar(T, 50, 4) == M.z_needed(4)                               # its own tries count when they ask for more than the tree does
+
+
+def test_a_hedged_timing_test_removes_the_market_move_and_charges_the_hedge():
+    r = np.random.default_rng(3); T, N = 800, 12
+    mk = r.normal(0, 0.01, T); close = 100 * np.exp(np.cumsum(mk[:, None] + r.normal(0, 0.002, (T, N)), 0))
+    uni = np.ones((T, N), bool); rows = np.ones(T, bool)
+    nxt = np.zeros(T); nxt[:-1] = mk[1:]
+    x = np.where((nxt > 0.012)[:, None], 1.0, 0.0) * np.ones((T, N))           # long every coin just before the market's best bars: all market, no coin
+    plain = M.timing_profile(x, close, uni, rows, 1, 0.0005, min_trades=10, min_clusters=5)
+    fb = M.forward(close.mean(1), None, 1); beta = np.ones((T, N))
+    hed = M.timing_profile(x, close, uni, rows, 1, 0.0005, min_trades=10, min_clusters=5, hedge=(beta, fb))
+    assert plain["gross"] > 100 and abs(hed["gross"]) < 10 and hed["net"] == round(hed["gross"] - 20, 1)     # two legs: twice the round trip
+    p = dict(claim()["predictions"][0], test="timing", hedge=True, kind="side", expect="high")
+    assert M.clean_prediction(p)["hedge"] is True and "hedge" not in M.clean_prediction(dict(p, test="cross"))

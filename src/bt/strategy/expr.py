@@ -4,7 +4,8 @@ no attribute access, no imports, no Python evaluation.
   numbers, strings ('...'), + - * /, unary -, comparisons < <= > >= == !=, parentheses
   feature access     name or name(param=value, ...)            e.g. sigma, mom(bars=18), funding_ann(bars=42)
   raw panel fields   field('close'), field('spot.quote_volume')
-  cross-section      rank, zscore, demean, demean_within(x, by), winsor(x, p), top(x, n), bottom(x, n)
+  cross-section      rank, zscore, demean, demean_within(x, by), winsor(x, p), top(x, n), bottom(x, n),
+                     xs_mean(x), xs_median(x)  (the universe's mean / median at each bar: one number, the same for every coin)
   time series        mean, std, sum (x, n[, min_periods]), delay, delta, ema, ts_rank, ts_min, ts_max (x, n), corr(x, y, n)
   arithmetic         abs, sign, log, exp, sqrt, clip(x, lo, hi), where(c, a, b), notna(x), min(a, b), max(a, b),
                      and(a, b, ...), or(a, b, ...), not(a)
@@ -123,10 +124,10 @@ class Parser:
         raise ExprError(f"parameter values must be numbers or names, found {v!r}")
 
 
-CS = {"rank", "zscore", "demean", "demean_within", "winsor", "top", "bottom"}
+CS = {"rank", "zscore", "demean", "demean_within", "winsor", "top", "bottom", "xs_mean", "xs_median"}
 TS = {"mean", "std", "sum", "delay", "delta", "ema", "ts_rank", "ts_min", "ts_max", "corr"}
 EL = {"abs", "sign", "log", "exp", "sqrt", "clip", "where", "notna", "min", "max", "and", "or", "not", "field"}
-ARITY = {"rank": 1, "zscore": 1, "demean": 1, "demean_within": 2, "winsor": 2, "top": 2, "bottom": 2, "delay": 2, "delta": 2, "ema": 2,
+ARITY = {"xs_mean": 1, "xs_median": 1, "rank": 1, "zscore": 1, "demean": 1, "demean_within": 2, "winsor": 2, "top": 2, "bottom": 2, "delay": 2, "delta": 2, "ema": 2,
          "ts_rank": 2, "ts_min": 2, "ts_max": 2, "corr": 3, "abs": 1, "sign": 1, "log": 1, "exp": 1, "sqrt": 1, "clip": 3, "where": 3,
          "notna": 1, "min": 2, "max": 2, "not": 1, "field": 1}
 
@@ -318,6 +319,12 @@ def _ev(node, cx: Context):
         x = _cs_mask(_arr(v[0], cx), cx)
         x = np.where(np.isfinite(x), x, np.nan)              # an infinite value (x / 0) is unknown: it would wipe out a bar's mean or take a top rank
         if name == "rank": return pd.DataFrame(x).rank(axis=1, pct=True).to_numpy() - 0.5
+        if name in ("xs_mean", "xs_median"):
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)              # a bar with no value is NaN
+                m = (np.nanmean if name == "xs_mean" else np.nanmedian)(x, axis=1, keepdims=True)
+            return np.broadcast_to(m, x.shape).copy()
         if name == "demean": return x - np.nanmean(x, axis=1, keepdims=True)
         if name == "zscore": return (x - np.nanmean(x, axis=1, keepdims=True)) / np.nanstd(x, axis=1, keepdims=True)
         if name == "demean_within":
