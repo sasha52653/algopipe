@@ -4,7 +4,7 @@ What changes: every claim's main prediction is replicated on Binance's long hist
 Hyperliquid months before anything is implemented; the final shot is on the months after that. The campaign therefore
 uses only inputs that exist in all of those periods (no exchange-state or minute tables: their archive is patchy from
 mid-September 2026). A new tree: the old one's claims were built on tables this campaign does not hold.
-Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2] [observe=1] [merged=1] [spot=1] [usd=30] [proposals=40]
+Usage: make_config.py pilots/council_mech_1.json OUT.json [name=council-joint-1] [snapshot=research-20261211-hlcoh2] [observe=1] [merged=1] [spot=1] [depth=1] [usd=30] [proposals=40]
 observe=1: the members work in sessions with the data (pilot.observe), and main formulas closed in the earlier trees are not accepted again."""
 import copy, json, sys
 
@@ -31,6 +31,29 @@ OBSERVE = """
 
 YOU CAN NOW WORK WITH THE DATA (see WORKING WITH THE DATA in your instructions). The first campaign on this tree proposed 207 claims from the brief alone; 185 were refuted at the first measurement, mostly because the forcing in the story was never checked: it did not happen often enough, or not in the coins the story named, or the price had already moved. Use your free queries to check the story BEFORE you state it: count the events, describe the input, relate it to what else should move. The search works like a proof search: many candidate claims, each developed against the data and then verified by checks that do not bend - but unlike a proof checker, the verification here is statistical, so a pattern you found by looking at returns many times is worth less than one your mechanism predicted, and the bar rises with every counted query. RESEARCH NOTES at the top of the tree are facts earlier turns established; build on them, and leave notes for the next turn. A literature task starts with your own arXiv search."""
 
+
+DEPTH_FOCI = [
+    {"name": "thin_book", "text": "LEVERAGE OVER A THIN BOOK: a coin whose resting liquidity is small next to what is traded or held with leverage; say who must trade through that book, "
+                                   "when, and what the price does while they do and after they are done"},
+    {"name": "thinning", "text": "A BOOK THAT CHANGES: resting liquidity that drains or refills over days (makers stepping back or coming in); say why makers move and what it tells about "
+                                  "the days ahead"},
+    {"name": "tilt", "text": "A PERSISTENT TILT between the bid and the ask side of the book over days (not minutes): who is resting on the heavy side and why, and whether the price "
+                              "moves toward or away from it"},
+    {"name": "spread", "text": "THE SPREAD as a price of risk: a coin whose spread is wide or widening relative to its own past and to its volatility; who is being paid for what"},
+    {"name": "free", "text": ""},
+]
+
+DEPTH = """
+
+NEW DATA IN THIS CAMPAIGN: HYPERLIQUID'S ORDER BOOK. The spot-market campaign before this one (120 claims) brought two claims through every check; both earned money on the hidden months but too little and from too few coins to pass. This campaign adds the one thing no council has seen: what is RESTING in the book. EVERY NEW CLAIM'S MAIN PREDICTION MUST USE IT. The spot tables above stay available for side predictions and conditions.
+ext(name='hl_depth', field=F), per Hyperliquid perp, sampled four times a day (the hours ending 00:00, 04:00, 12:00, 20:00 UTC; a bar reads the newest sample, at most 9 hours old), from April 2023:
+  spr             median bid-ask spread in bps (0.1 for BTC, 3 to 8 for a typical coin)
+  dep_b, dep_a    dollars resting in the best 20 bid / ask price levels (millions for BTC, tens of thousands for a small coin)
+  span_b, span_a  how far those 20 levels reach from the mid, in bps (3 for BTC, 20 to 100 for a small coin) - so dep is NOT depth to a fixed distance
+  den             dollars per bp of price over those levels, both sides together: the comparable measure of how thick the book is; use log(ext(name='hl_depth', field='den'))
+  imb             (dep_b - dep_a) / (dep_b + dep_a), averaged over the hour: above 0 = more resting on the bid
+  top_b, top_a    dollars at the best bid and the best ask
+It is a slow reading of the book near the touch, four times a day: nothing here can see a move minutes ahead, and trading costs (about 10 bps a side) rule out anything fast. Thickness is strongly tied to volume and volatility, which you already have: a claim must say what the book adds beyond them, and its placebo or side prediction should show it (for example the same ranking by volume alone must NOT work). log(den) - logadv() compares the book with what is traded; the coin's open interest on Binance (the 'bn' join) compares it with leverage. Hyperliquid's own open interest is not held. Binance has no such table, so these claims cannot be replicated there and must clear the higher confirmation bar. Seven days in July 2026 are missing."""
 
 SPOT_FOCI = [
     {"name": "spot_led", "text": "SPOT-LED versus LEVERAGE-LED moves: a rise bought with cash in the spot market and a rise built with perp leverage look the same in price, "
@@ -145,6 +168,17 @@ def main(base, out, *rest):
     for k in ("steward", "data_engineer", "data_desk"):
         co.pop(k, None)
     c.pop("kb", None)                                            # earlier campaigns' strategies were developed on months this one confirms on
+    if kv.get("depth"):
+        for k, d in c["data"].items():
+            d["snapshot"] = snap
+            if d["venue"] == "hyperliquid":
+                d["tables"] = d["tables"] + ["ext:hl_depth"]
+        D = lambda f: f"ext(name='hl_depth', field='{f}')"
+        c["screen"]["extra"] = c["screen"]["extra"] + [f"log({D('den')})", f"delta(log({D('den')}), {{L}})", f"log({D('den')}) - logadv()", f"delta(log({D('den')}) - logadv(), {{L}})",
+                                                       D("imb"), f"mean({D('imb')}, {{L}})", f"log({D('spr')})", f"delta(log({D('spr')}), {{L}})", f"log({D('top_b')} / {D('top_a')})",
+                                                       f"log({D('span_b')} + {D('span_a')})"]
+        c["tree"]["foci"] = DEPTH_FOCI; c["tree"]["main_needs"] = ["hl_depth"]
+        c["brief"] = c["brief"] + DEPTH
     c.setdefault("brief", BRIEF)
     if not kv.get("observe"):
         c["brief"] = BRIEF
