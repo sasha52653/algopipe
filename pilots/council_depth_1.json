@@ -287,16 +287,7 @@
       "dev": {
         "data": "hl_dev",
         "from": "2024-01-01 00:00",
-        "to": "2026-03-21 00:00",
-        "also": [
-          {
-            "name": "binance 4h, same period",
-            "data": "bn_dev",
-            "from": "2024-01-01 00:00",
-            "to": "2026-03-21 00:00",
-            "gate": "net > 0"
-          }
-        ]
+        "to": "2026-03-21 00:00"
       },
       "validation": {
         "gate": "all(validation, net > 0 and tstat >= 1)",
@@ -327,16 +318,7 @@
       "dev": {
         "data": "hl1d_dev",
         "from": "2024-01-01 00:00",
-        "to": "2026-03-21 00:00",
-        "also": [
-          {
-            "name": "binance 1d, same period",
-            "data": "bn1d_dev",
-            "from": "2024-01-01 00:00",
-            "to": "2026-03-21 00:00",
-            "gate": "net > 0"
-          }
-        ]
+        "to": "2026-03-21 00:00"
       },
       "validation": {
         "gate": "all(validation, net > 0 and tstat >= 1)",

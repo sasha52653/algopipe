@@ -178,6 +178,8 @@ def main(base, out, *rest):
                                                        D("imb"), f"mean({D('imb')}, {{L}})", f"log({D('spr')})", f"delta(log({D('spr')}), {{L}})", f"log({D('top_b')} / {D('top_a')})",
                                                        f"log({D('span_b')} + {D('span_a')})"]
         c["tree"]["foci"] = DEPTH_FOCI; c["tree"]["main_needs"] = ["hl_depth"]
+        for t in c["timeframes"].values():                                    # a book on the depth table cannot be run on Binance at all
+            t["dev"].pop("also", None)
         c["brief"] = c["brief"] + DEPTH
     c.setdefault("brief", BRIEF)
     if not kv.get("observe"):
