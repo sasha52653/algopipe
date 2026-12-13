@@ -34,6 +34,7 @@ DEFAULT = {"max_open": 14, "max_impl": 8, "max_measure": 3, "max_variants": 12, 
            "share": 0.6, "weak_share": 0.5, "near_t": 0.5, "side_share": 0.5, "data_extra_t": 0.5, "anomalies_top": 6, "anomaly_asks": 2,
            "universe": {"min_adv_usd": 2e6, "adv_days": 7, "min_history_days": 60}, "min_trades": 50, "min_clusters": 20,
            "book": {"n": 10, "min": 25, "n_gated": 6, "min_gated": 15},
+           "majors": ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "HYPE", "SUI"], "max_limit_days": 30,
            "edge_cost": 2.0, "rep_t": 1.0, "rep_share": 0.5, "confirm_t": 0.5, "confirm_t_alone": 1.0, "confirm_share": 0.6, "foci": True}
 
 CLOSED = ("refuted", "unreplicated", "unconfirmed", "shot", "abandoned")       # a claim nobody works on again
@@ -113,7 +114,7 @@ predictions that follow from it, each one a test the backtester runs on developm
 - one or two "falsifier" predictions: a placebo. A case that looks similar but where the story says there is NO effect
   ("expect": "none"), such as the same price move without the forcing. A claim without a placebo that could fail is not accepted.
 A prediction is a formula in the strategy language (the reference above), with "$NAME" parameters and a small "grid" if a number
-could reasonably differ, and one to three holding periods "hold" in bars. Two kinds of test:
+could reasonably differ, and one to three holding periods "hold" in bars. Three kinds of test:
 - "test": "cross": the formula ranks the coins at each bar; the test is a book long the top fifth and short the bottom fifth by the
   formula, held `hold` bars, after trading costs and funding. "expect": "high" (high values outperform), "low" or "none".
   Restrict a test to a subset with where(condition, score, 0/0); at least 10 coins must have a value at a bar for it to count.
@@ -123,6 +124,18 @@ could reasonably differ, and one to three holding periods "hold" in bars. Two ki
   Add "hedge": true to a timing prediction to measure each trade AGAINST BITCOIN: the position's return minus its beta times
   BTC's over the same hold, paying costs on the hedge leg too. Use it when the claim is about the coin itself and the event
   comes with a market-wide move (a liquidation cascade, a market selloff) that would otherwise be all the test sees.
+  Add "coins": ["BTC", "ETH"] to a timing prediction to trade ONLY the named coins (from {majors}) when the claim is about
+  them and not about the average coin; naming coins is a choice, so such a main prediction must clear a higher t.
+- "test": "trade": a TRADE RULE WITH MANAGED EXITS, one position per coin at a time. The formula's sign at a bar's close is the
+  signal (> 0 long, < 0 short); the trade is entered at the NEXT bar's open and leaves at the first of the exits in
+  "exit": {{"stop": s, "target": g, "trail": r, "limit": <bars>, "unit": "pct"|"vol"}} (limit and at least one other): stop = an
+  adverse move of s from entry, trail = an adverse move of r from the best price since entry, target = a favourable move of g,
+  limit = the most bars held. Distances are fractions of the entry price ("pct": 0.03 = 3%) or multiples of the coin's daily
+  volatility at entry ("vol"). Every bar's high and low are checked; a bar that reaches both the target and a loss exit is booked
+  as the loss. No "hold". An exit value may be a "$NAME" from the grid. "expect": "high" (the rule earns per trade after costs
+  and funding) or "none". Use it for breakouts, trend entries with a trailing stop, mean reversion with a target: claims whose
+  edge is in the EXIT, which a fixed holding period cannot test. With "coins" it runs on the named coins only; without, on every
+  coin of the universe. Use the finest timeframe available, so that the exits are checked inside the move.
 A prediction may instead compare itself with another: "vs": "<id>" means its effect is LARGER than that prediction's (same kind
 of test): the way to state "stronger when open interest fell more".
 COSTS DECIDE. Every test is after trading costs (about 10 bps a side) and funding. A cross book that replaces most of its names
@@ -141,9 +154,9 @@ Answer with one JSON object and nothing else:
 {{"claim": "<short stable name>", "origin": "venue|literature|knowledge|data", "source": "<M<n>, arXiv:<id>, or the anomaly's formula; else omit>",
  "mechanism": {{"forced": "<who is forced or biased into trading, and when>", "counterparty": "<who takes the other side and earns>",
                "persists": "<why the price has not adjusted>"}},
- "predictions": [{{"id": "p1", "kind": "main|side|falsifier", "text": "<the prediction in plain words>", "test": "cross|timing",
+ "predictions": [{{"id": "p1", "kind": "main|side|falsifier", "text": "<the prediction in plain words>", "test": "cross|timing|trade",
                   "bar": "<timeframe>", "expr": "<formula, may hold $NAME>", "grid": {{"<NAME>": [<values>]}}, "hold": [<bars>],
-                  "expect": "high|low|none", "vs": "<id, optional>"}}, ...]}}"""
+                  "expect": "high|low|none", "vs": "<id, optional>", "coins": [<optional names>], "exit": {{<for a trade test>}}}}, ...]}}"""
 
 REMEASURE = """This round you MEASURE AGAIN an existing claim whose predictions did not all hold. Keep the claim and its mechanism; give new
 formulas only for the predictions you change (same "id"), and you may add a side prediction or a placebo. Change the measurement,
@@ -204,8 +217,11 @@ def luck_bar(trials: int) -> float:
     return float(NormalDist().inv_cdf(1.0 - 1.0 / (max(1, int(trials)) + 1.0)))
 
 
-def main_bar(spec: dict, trials: int, tries: int = 1) -> float:
-    """The t a main prediction needs: its own tries (z_needed), and with tree.trial_bar the tree's luck bar if higher."""
+def main_bar(spec: dict, trials: int, tries: int = 1, pred: dict | None = None) -> float:
+    """The t a main prediction needs: its own tries (z_needed), and with tree.trial_bar the tree's luck bar if higher.
+    A prediction that names its coins chose them: every name on the list it chose from counts as a try."""
+    if pred is not None and pred.get("coins"):
+        tries += len(spec["majors"])
     z = z_needed(tries, spec["base_p"])
     return max(z, luck_bar(trials)) if spec.get("trial_bar") else z
 
@@ -258,6 +274,137 @@ def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.n
             "t": t, "t_gross": tg, "t_low": tl, "net_low": round(ml * 1e4, 1), "coins": int(len(np.unique(ci)))}
 
 
+EXIT_KEYS = ("stop", "target", "trail")
+
+
+def exit_of(p: dict, combo: dict) -> dict:
+    """A trade prediction's exit with its "$NAME" values taken from one grid combination."""
+    return {k: (combo[v[1:]] if isinstance(v, str) and v.startswith("$") else v) for k, v in (p.get("exit") or {}).items()}
+
+
+def check_exit(ex, grid: dict, bars_per_day: float, spec: dict) -> str | None:
+    if not isinstance(ex, dict) or set(ex) - {*EXIT_KEYS, "limit", "unit"}:
+        return "\"exit\" is an object with \"limit\" (bars) and at least one of \"stop\", \"target\", \"trail\", and optionally \"unit\": \"pct\" or \"vol\""
+    if ex.get("unit", "pct") not in ("pct", "vol"):
+        return "exit \"unit\" is \"pct\" (fractions of the entry price) or \"vol\" (multiples of the coin's daily volatility at entry)"
+    if "limit" not in ex or not any(k in ex for k in EXIT_KEYS):
+        return "an exit needs \"limit\" (the most bars a trade is held) and at least one of \"stop\", \"target\", \"trail\""
+    for k, v in ex.items():
+        if k == "unit":
+            continue
+        vals = grid.get(v[1:]) if isinstance(v, str) and v.startswith("$") else [v]
+        if vals is None:
+            return f"exit {k}: the grid does not define {v}"
+        for x in vals:
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not x > 0:
+                return f"exit {k} must be a positive number, got {x!r}"
+            if k == "limit" and (x != int(x) or x > float(spec["max_limit_days"]) * bars_per_day):
+                return f"exit limit is a whole number of bars, at most {spec['max_limit_days']} days ({int(float(spec['max_limit_days']) * bars_per_day)} bars)"
+            if k != "limit" and x > (1.0 if ex.get("unit", "pct") == "pct" else 20.0):
+                return f"exit {k} {x!r} is too large (pct: a fraction of the entry price, 0.05 = 5%; vol: multiples of daily volatility)"
+    return None
+
+
+def coin_columns(instruments, coins) -> np.ndarray:
+    """Which of the panel's instruments trade the named coins (BTC matches hl:perp:BTC and binance:perp:BTCUSDT)."""
+    from bt.data.panel import asset_of
+    want = {str(c).upper() for c in coins}
+    return np.array([asset_of(i, {}).upper() in want for i in instruments], bool)
+
+
+def daily_vol(close: np.ndarray, bars_per_day: float, days: int = 30) -> np.ndarray:
+    """Each coin's daily volatility as known at each bar: the standard deviation of its bar returns over the last `days`
+    days (at least a third of them), scaled to a day."""
+    n = max(int(round(days * bars_per_day)), 6)
+    r = pd.DataFrame(close).pct_change(fill_method=None)
+    return (r.rolling(n, min_periods=max(n // 3, 5)).std() * math.sqrt(bars_per_day)).to_numpy()
+
+
+def trade_profile(x: np.ndarray, open_: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, ex: dict,
+                  cost: float, funding=None, bars_per_day: float = 24.0, vol: np.ndarray | None = None, min_trades: int = 50, min_clusters: int = 20) -> dict | None:
+    """A trade rule with managed exits, one position per coin at a time. The sign of x at a bar's close is the signal
+    (> 0 long, < 0 short); the trade is entered at the NEXT bar's open and leaves at the first of:
+      stop    an adverse move of ex["stop"] from the entry price
+      trail   an adverse move of ex["trail"] from the best price since entry (highs for a long, lows for a short, up to
+              the previous bar: the level is known before the bar starts)
+      target  a favourable move of ex["target"] from the entry price
+      limit   the close of the limit-th bar held
+    Each bar's low and high are checked against the levels: an exit is filled at its level, or at the bar's open if the
+    bar opened beyond it. The order of the high and the low inside a bar is not known, so a bar that reaches both a loss
+    exit and the target is booked as the loss. unit "pct": the distances are fractions of the entry price; "vol":
+    multiples of the coin's daily volatility at the signal bar (vol). A signal while the coin is in a trade is ignored.
+    A coin that stops trading leaves at its last price. Result per trade, after a round trip's costs and the funding
+    paid while held: mean net and gross (bps), t clustered by blocks of max(limit, one day) bars of entry time, the t
+    before costs (t_gross), the share of winners, the mean bars held and how the trades ended. None when the limit is
+    longer than the data."""
+    T, N = close.shape; L = int(ex["limit"])
+    if L + 2 >= T:
+        return None
+    unit = ex.get("unit", "pct")
+    if unit == "vol" and vol is None:
+        raise ValueError("unit vol needs the coins' daily volatility")
+    cff = pd.DataFrame(np.where(close > 0, close, np.nan)).ffill().to_numpy()                    # a missing bar trades at the last price
+    fix = lambda a: np.where(np.isfinite(a) & (a > 0), a, cff)
+    O, H, Lw = fix(open_), np.fmax(fix(high), cff), np.fmin(fix(low), cff)
+    sig = np.sign(np.where(uni & np.isfinite(x), x, 0.0)); sig[~rows] = 0.0
+    ti, ci = np.nonzero(sig[:-1] != 0)
+    e = ti + 1; sd = sig[ti, ci]; ep = np.where(np.isfinite(open_[e, ci]) & (open_[e, ci] > 0), open_[e, ci], np.nan)
+    u = np.ones(len(ti)) if unit == "pct" else vol[ti, ci]
+    ok = np.isfinite(ep) & np.isfinite(u) & (u > 0) & (e + L - 1 <= T - 1)
+    ti, ci, e, sd, ep, u = ti[ok], ci[ok], e[ok], sd[ok], ep[ok], u[ok]
+    if not len(e):
+        return {"n": 0, "error": f"only 0 trades (needs {min_trades})"}
+    stop = ep * (1 - sd * float(ex["stop"]) * u) if "stop" in ex else None
+    tgt = ep * (1 + sd * float(ex["target"]) * u) if "target" in ex else None
+    best = ep.copy(); alive = np.ones(len(e), bool); xb = e + L - 1; xp = np.full(len(e), np.nan); why = np.zeros(len(e), np.int8)   # 0 time, 1 stop, 2 trail, 3 target
+    for k in range(L):
+        a = np.flatnonzero(alive)
+        if not len(a):
+            break
+        b = e[a] + k; c = ci[a]; s_ = sd[a]; o, h, l = O[b, c], H[b, c], Lw[b, c]
+        adv = np.where(s_ > 0, l, h); fav = np.where(s_ > 0, h, l)
+        lvl = np.full(len(a), np.nan); kind = np.zeros(len(a), np.int8)
+        if stop is not None:
+            lvl = stop[a]; kind[:] = 1
+        if "trail" in ex:
+            tl = best[a] * (1 - s_ * float(ex["trail"]) * u[a])
+            closer = ~np.isfinite(lvl) | (s_ * (tl - lvl) > 0)                                  # the level the price meets first
+            lvl = np.where(closer, tl, lvl); kind = np.where(closer, 2, kind).astype(np.int8)
+        lose = np.isfinite(lvl) & (s_ * (adv - lvl) <= 0)
+        win = ~lose & (s_ * (fav - tgt[a]) >= 0) if tgt is not None else np.zeros(len(a), bool)
+        px = np.where(lose, np.where(s_ > 0, np.minimum(lvl, o), np.maximum(lvl, o)), np.where(win, np.where(s_ > 0, np.maximum(tgt[a], o), np.minimum(tgt[a], o)) if tgt is not None else np.nan, np.nan))
+        out = lose | win
+        if k == L - 1:                                                                          # the time limit: out at this bar's close
+            px = np.where(out, px, cff[b, c]); out = np.ones(len(a), bool)
+        j = a[out]; xb[j] = b[out]; xp[j] = px[out]; why[j] = np.where(lose, kind, np.where(win, 3, 0))[out]; alive[j] = False
+        m = a[~out]; best[m] = np.where(s_[~out] > 0, np.fmax(best[m], h[~out]), np.fmin(best[m], l[~out]))
+    keep = np.zeros(len(e), bool)                                                               # one position per coin: a signal during a trade is ignored
+    order = np.lexsort((e, ci)); co = ci[order]; st = np.flatnonzero(np.r_[True, co[1:] != co[:-1]]); en = np.r_[st[1:], len(co)]
+    for a0, a1 in zip(st, en):
+        ids = order[a0:a1]; ee = e[ids]; i = 0
+        while i < len(ids):
+            keep[ids[i]] = True
+            i = int(np.searchsorted(ee, xb[ids[i]], side="right"))
+    ci, e, sd, ep, xb, xp, why = ci[keep], e[keep], sd[keep], ep[keep], xb[keep], xp[keep], why[keep]
+    if len(e) < min_trades:
+        return {"n": int(len(e)), "error": f"only {len(e)} trades (needs {min_trades})"}
+    g0 = sd * (xp / ep - 1)
+    if funding is not None:
+        cf = np.cumsum(np.nan_to_num(np.asarray(funding, float)), 0); g0 = g0 - sd * (cf[xb, ci] - cf[e - 1, ci])
+    cl = e // int(max(L, round(bars_per_day)))
+    if len(np.unique(cl)) < min_clusters:
+        return {"n": int(len(e)), "error": f"the trades fall in only {len(np.unique(cl))} separate periods (needs {min_clusters})"}
+
+    def tc(v):
+        m = float(v.mean()); g = pd.Series(v - m).groupby(cl).sum(); se = math.sqrt(float((g ** 2).sum())) / len(v)
+        return m, (round(m / se, 2) if se > 0 else 0.0)
+    (m, t), (_, tg) = tc(g0 - 2.0 * cost), tc(g0)
+    share = lambda w: round(float((why == w).mean()), 2)
+    return {"n": int(len(e)), "clusters": int(len(np.unique(cl))), "net": round(m * 1e4, 1), "gross": round(float(g0.mean()) * 1e4, 1), "t": t, "t_gross": tg,
+            "coins": int(len(np.unique(ci))), "win": round(float((g0 - 2.0 * cost > 0).mean()), 2), "bars_held": round(float((xb - e + 1).mean()), 1),
+            "ended": {"stop": share(1), "trail": share(2), "target": share(3), "time": share(0)}}
+
+
 def check_prediction(p, bars, spec: dict, parse) -> str | None:
     """A prediction's shape; parse(expr, bar) raises on a bad formula."""
     if not isinstance(p, dict):
@@ -267,8 +414,9 @@ def check_prediction(p, bars, spec: dict, parse) -> str | None:
         return "each prediction needs a short \"id\" (letters and digits)"
     if p.get("kind") not in KINDS:
         return f"prediction {pid}: \"kind\" must be one of {', '.join(KINDS)}"
-    if p.get("test") not in ("cross", "timing"):
-        return f"prediction {pid}: \"test\" must be \"cross\" or \"timing\""
+    if p.get("test") not in ("cross", "timing", "trade"):
+        return f"prediction {pid}: \"test\" must be \"cross\", \"timing\" or \"trade\""
+    trade = p["test"] == "trade"
     if p.get("bar") not in bars:
         return f"prediction {pid}: \"bar\" must be one of {', '.join(bars)}"
     if p.get("expect") not in ("high", "low", "none"):
@@ -277,11 +425,20 @@ def check_prediction(p, bars, spec: dict, parse) -> str | None:
         return f"prediction {pid}: a falsifier is a placebo, \"expect\": \"none\" (state a comparison as a side prediction with \"vs\")"
     if p["kind"] == "main" and (p["expect"] == "none" or p.get("vs")):
         return f"prediction {pid}: the main prediction states an effect (\"high\" or \"low\"), without \"vs\""
+    if trade and p["expect"] == "low":
+        return f"prediction {pid}: a trade rule is stated in the direction it earns (\"expect\": \"high\"); for the opposite trades turn the formula's sign"
+    cn = p.get("coins")
+    if cn is not None:
+        if p["test"] == "cross":
+            return f"prediction {pid}: \"coins\" is for timing and trade tests (a cross test ranks the whole universe)"
+        maj = [str(m).upper() for m in spec["majors"]]
+        if not isinstance(cn, list) or not 1 <= len(cn) <= len(maj) or len(set(map(str, cn))) != len(cn) or any(str(c).upper() not in maj for c in cn):
+            return f"prediction {pid}: \"coins\" is a list of different names from {', '.join(maj)}"
     if p.get("vs") and p["expect"] == "none":
         return f"prediction {pid}: a comparison (\"vs\") needs \"expect\": \"high\" or \"low\""
     if not isinstance(p.get("text"), str) or not p["text"].strip():
         return f"prediction {pid}: say the prediction in words (\"text\")"
-    h = p.get("hold")
+    h = [1] if trade else p.get("hold")                                      # a trade rule's holding period is its exit's limit
     if not isinstance(h, list) or not 1 <= len(h) <= 3 or any(not isinstance(x, int) or isinstance(x, bool) or x < 1 for x in h) or len(set(h)) != len(h):
         return f"prediction {pid}: \"hold\" is a list of 1 to 3 different holding periods in bars"
     e, g = p.get("expr"), p.get("grid") or {}
@@ -293,10 +450,18 @@ def check_prediction(p, bars, spec: dict, parse) -> str | None:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(k)) or not isinstance(v, list) or not 2 <= len(v) <= 4 or any(isinstance(x, (dict, list, bool)) or x is None for x in v):
             return f"prediction {pid}: grid parameter {k}: give 2 to 4 plain values"
     used = TU.places(e)
+    if trade:
+        if not isinstance(g, dict):
+            return f"prediction {pid}: \"grid\" must be an object"
+        from bt.util import BAR_NS
+        err = check_exit(p.get("exit"), g, 86400e9 / BAR_NS[p["bar"]], spec)
+        if err:
+            return f"prediction {pid}: {err}"
+        used = used | {v[1:] for v in p["exit"].values() if isinstance(v, str) and v.startswith("$")}
     if used - set(g):
         return f"prediction {pid}: the formula uses parameters the grid does not define: {', '.join('$' + x for x in sorted(used - set(g)))}"
     if set(g) - used:
-        return f"prediction {pid}: the grid defines parameters the formula does not use: {', '.join(sorted(set(g) - used))}"
+        return f"prediction {pid}: the grid defines parameters neither the formula nor the exit uses: {', '.join(sorted(set(g) - used))}"
     n = math.prod(len(v) for v in g.values()) * len(h)
     if n > int(spec["max_variants"]):
         return f"prediction {pid}: {n} variants (grid x holds); at most {spec['max_variants']}"
@@ -313,7 +478,8 @@ def variants(p: dict) -> list[tuple[dict, str]]:
     if not g:
         return [({}, p["expr"])]
     keys = list(g)
-    return [(dict(zip(keys, vals)), TU._sub(p["expr"], dict(zip(keys, vals)))) for vals in itertools.product(*[g[k] for k in keys])]
+    inx = TU.places(p["expr"])                                               # a trade rule's grid may also hold its exit's distances
+    return [(dict(zip(keys, vals)), TU._sub(p["expr"], {k: v for k, v in zip(keys, vals) if k in inx})) for vals in itertools.product(*[g[k] for k in keys])]
 
 
 def check_claim(ans, bars, spec: dict, parse) -> str | None:
@@ -467,7 +633,10 @@ class Tree:
 
 def clean_prediction(p: dict) -> dict:
     return {"id": p["id"], "kind": p["kind"], "text": p["text"].strip()[:400], "test": p["test"], "bar": p["bar"], "expr": p["expr"], "grid": p.get("grid") or {},
-            "hold": list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {}), **({"hedge": True} if p.get("hedge") and p["test"] == "timing" else {})}
+            "hold": [1] if p["test"] == "trade" else list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {}),
+            **({"hedge": True} if p.get("hedge") and p["test"] == "timing" else {}),
+            **({"coins": [str(c).upper() for c in p["coins"]]} if p.get("coins") and p["test"] != "cross" else {}),
+            **({"exit": dict(p["exit"])} if p["test"] == "trade" else {})}
 
 
 def tested_book(c: dict, venue: str, universe: dict, min_variants: int = 4, max_variants: int = 16, book: dict | None = None) -> dict | None:
@@ -540,7 +709,7 @@ def next_move(c: dict) -> str:
 def prediction_line(p: dict) -> str:
     r = p.get("result") or {}
     head = f"  - {p['id']} [{p['kind']}, {p['test']} on {p['bar']}, expect {p['expect']}" + (f", larger than {p['vs']}" if p.get("vs") else "") + f"] {p['text'][:220]}"
-    f = f"\n      formula: {p['expr']}" + (f" grid {json.dumps(p['grid'])}" if p.get("grid") else "") + f" hold {p['hold']}"
+    f = f"\n      formula: {p['expr']}" + (f" grid {json.dumps(p['grid'])}" if p.get("grid") else "") + (f" exit {json.dumps(p['exit'])}" if p["test"] == "trade" else f" hold {p['hold']}") + (f" coins {', '.join(p['coins'])}" if p.get("coins") else "")
     if not r:
         return head + f + "\n      result: not measured"
     res = f"\n      result: {r.get('state', '?').upper()}"

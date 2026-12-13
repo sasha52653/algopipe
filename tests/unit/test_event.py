@@ -289,3 +289,32 @@ def test_price_and_trades_chart_for_a_single_instrument_run(gstore, tmp_path):
     f = pd.DataFrame({"time": [1, 2, 3, 4], "qty": [1.0, -1.0, -2.0, 2.0], "price": [100.0, 110.0, 100.0, 90.0]})
     trips, still = _trips(f)
     assert [round(x[4], 6) for x in trips] == [10.0, 10.0] and [x[5] for x in trips] == [1.0, -1.0] and still is None
+
+
+def test_take_profit_and_trailing_stop_exits():
+    T = 12; flat = np.full((T, 1), 100.0); Wt = np.zeros((T, 1)); Wt[3] = 4.0          # a long lot of 1, bars 3..7
+    bar = lambda led, t: led.bars[led.bars["time"] == t * 14400 * 10**9].iloc[0]
+    close = flat.copy(); close[6:] = 101.0; high = close.copy(); high[6] = 108.0       # trades 8% up inside bar 6, closes 1% up
+    tp = {"rule": "take_profit", "side": "long", "pct": 0.05}
+    _, xc = _run(Wt, close, 4, [dict(tp, check="close")], high=high, start=1)
+    led, xi = _run(Wt, close, 4, [dict(tp, check="intrabar")], high=high, start=1)
+    assert len(xc["events"]) == 0 and len(xi["events"]) == 1 and xi["events"]["kind"].iloc[0] == "take_profit"
+    assert abs(bar(led, 6)["gross"] - 0.05) < 1e-15 and _held(led, T)[7] == 0          # filled at the target, 105
+    op = close.copy(); op[6] = 107.0                                                    # the bar opens beyond the target: filled at the open
+    led, _ = _run(Wt, close, 4, [dict(tp, check="intrabar")], high=high, start=1, open_=op)
+    assert abs(bar(led, 6)["gross"] - 0.07) < 1e-15
+    low = close.copy(); low[6] = 93.0                                                   # the same bar also trades 7% down: the order inside the bar is unknown, the loss is taken
+    led, x = _run(Wt, close, 4, [dict(tp, check="intrabar"), {"rule": "stop", "side": "long", "pct": 0.05, "check": "intrabar"}], high=high, low=low, start=1)
+    assert list(x["events"]["kind"]) == ["stop"] and abs(bar(led, 6)["gross"] - (-0.05)) < 1e-15
+    up = flat.copy(); up[4] = 105.0; up[5:] = 110.0; lo = up.copy(); lo[6] = 103.0      # up 10%, then 6.4% off the best price inside bar 6
+    tr = {"rule": "trailing_stop", "side": "long", "pct": 0.05, "check": "intrabar"}
+    led, x = _run(Wt, up, 4, [tr, {"rule": "stop", "side": "long", "pct": 0.05, "check": "intrabar"}], low=lo, start=1)
+    assert list(x["events"]["kind"]) == ["trailing_stop"]                               # 5% below the entry (95) was never reached
+    assert abs(bar(led, 6)["gross"] - (104.5 / 110 - 1) * 1.0) < 1e-12 and _held(led, T)[7] == 0    # out at 110 x 0.95
+    led, x = _run(-Wt, 200 - up, 4, [dict(tr, side="short")], high=200 - lo, start=1)   # the mirror image for a short: best price 90, out at 94.5
+    assert list(x["events"]["kind"]) == ["trailing_stop"] and abs(bar(led, 6)["gross"] - (-(94.5 / 90 - 1))) < 1e-12
+    _, x = _run(Wt, up, 4, [dict(tr, check="close")], low=lo, start=1)                   # on closes it never fell 5% from its best
+    assert len(x["events"]) == 0
+    for bad in ({"rule": "take_profit", "pct": 0.05, "sigma": 2}, {"rule": "trailing_stop"}, {"rule": "trailing_stop", "pct": 1.5}, {"rule": "take_profit", "pct": 0.05, "check": "x"}):
+        with pytest.raises(ValueError):
+            parse_rules([bad], 4)

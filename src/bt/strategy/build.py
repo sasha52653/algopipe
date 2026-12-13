@@ -2,7 +2,7 @@
 
 Signals:    expression (formula over features), model (stored LightGBM bundle), external (stored scores), none
 Portfolios: top_bottom, bucket_neutral, basket, pair, fixed_weights
-Risk:       max_weight, max_gross act on each sub-book here; stop, vol_target, kill_switch depend on the path of
+Risk:       max_weight, max_gross act on each sub-book here; stop, take_profit, trailing_stop, vol_target, kill_switch depend on the path of
             positions and run in the event engine (bt.engine.event), which bt run picks automatically
 """
 from __future__ import annotations
@@ -16,7 +16,8 @@ from . import portfolio as PF, expr as E
 SIGNALS = {"expression", "model", "external", "none"}
 BOOKS = {"top_bottom", "bucket_neutral", "basket", "pair", "fixed_weights"}
 VECTOR_RISK = {"max_weight", "max_gross"}
-PATH_RISK = {"stop", "vol_target", "kill_switch"}
+EXITS = ("stop", "take_profit", "trailing_stop")
+PATH_RISK = {*EXITS, "vol_target", "kill_switch"}
 
 
 class InvalidSpec(ValueError):
@@ -52,7 +53,7 @@ def load(path_or_obj) -> dict:
             if k not in r:
                 raise InvalidSpec(f"risk rule {r['rule']} needs {k}")
     if pf in ("basket", "pair") and (pf == "pair" or s["portfolio"].get("hedge") is not None) and any(
-            r.get("rule") == "stop" and int(r.get("cooloff_bars", 0) or 0) > 0 for r in s.get("risk") or []):
+            r.get("rule") in EXITS and int(r.get("cooloff_bars", 0) or 0) > 0 for r in s.get("risk") or []):
         raise InvalidSpec(f"a {'pair' if pf == 'pair' else 'hedged basket'} cannot use a stop with cooloff_bars: a banned member would "
                           "leave its hedge or partner leg unbalanced (use a stop without a cool-off, or no hedge)")
     from ..engine.event import parse_rules
@@ -60,8 +61,8 @@ def load(path_or_obj) -> dict:
         parse_rules(s.get("risk"), int(s["portfolio"].get("hold_bars", 1)))
     except (ValueError, KeyError) as e:
         raise InvalidSpec(str(e)) from None
-    if any(r["rule"] == "stop" for r in s.get("risk", [])) and int(s["portfolio"].get("hold_bars", 1)) < 2:
-        raise InvalidSpec("a stop rule acts on lots, and with hold_bars 1 every lot is replaced at the next close before a stop can act; "
+    if any(r["rule"] in EXITS for r in s.get("risk", [])) and int(s["portfolio"].get("hold_bars", 1)) < 2:
+        raise InvalidSpec("a stop, take_profit or trailing_stop rule acts on lots, and with hold_bars 1 every lot is replaced at the next close before a stop can act; "
                           "use hold_bars >= 2 (a basket can use exclude_after_rise instead)")
     for st in s["signal"].get("post", []):
         if st["op"] not in ("demean_within", "demean", "rank", "zscore", "clip"):
@@ -172,7 +173,7 @@ def decisions(spec: dict, cx: Context, store, full=None, signal=None, with_reboo
         return Wt
     rebook = None
     pf0 = spec["portfolio"]
-    if pf0["type"] == "basket" and pf0.get("hedge") and any(r.get("rule") == "stop" and int(r.get("cooloff_bars", 0) or 0) > 0 for r in spec.get("risk") or []):
+    if pf0["type"] == "basket" and pf0.get("hedge") and any(r.get("rule") in EXITS and int(r.get("cooloff_bars", 0) or 0) > 0 for r in spec.get("risk") or []):
         raise ValueError("a hedged basket cannot use a stop with cooloff_bars: banned members would leave the hedge unbalanced "
                          "(use a stop without a cool-off, or no hedge)")
     if spec["portfolio"]["type"] == "top_bottom":

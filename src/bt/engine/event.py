@@ -15,7 +15,14 @@ Order of operations at each bar close T (the design's timing rules):
      liquidation cost, and the run stays flat
   5. lots that reach their expiry close; then stops on the close for the remaining lots opened before T. A stop's
      threshold: adverse move from entry >= k x sigma_at_entry x sqrt(horizon) (or a fixed fraction). A stopped
-     (instrument, side) can be banned from new sub-books for cooloff_bars (from the next bar on)
+     (instrument, side) can be banned from new sub-books for cooloff_bars (from the next bar on).
+     The same machinery runs two more exit rules, with the same threshold forms and checks:
+       take_profit    a favourable move from entry of the threshold closes the lot; intrabar: the bar's high (longs) or
+                      low (shorts), exit at the target, or at the open if the bar opened beyond it
+       trailing_stop  an adverse move of the threshold from the best price since entry (highs for longs, lows for shorts,
+                      up to the previous bar: the level is known before the bar starts); exit as a stop
+     Inside one bar the order of the high and the low is not known: when a lot's loss exit and its target are both
+     reached in the same bar, the loss exit is taken (and of two loss exits, the one reached first from the entry side)
   6. kill switch: drawdown from the equity peak at or beyond drawdown_pct -> flat; with resume_after_bars N the
      strategy decides again N bars later (flat for N bars), the peak reset to the equity then; with 0, never
   7. the strategy's sub-book for T (bans respected; vol target scale), opened now or after delay_bars
@@ -30,7 +37,8 @@ from dataclasses import dataclass, field, asdict
 import numpy as np, pandas as pd
 from .vector import Ledger, overlap
 
-PATH_RULES = {"stop", "vol_target", "kill_switch"}
+EXIT_RULES = ("stop", "take_profit", "trailing_stop")     # rules that close a lot before its holding period ends
+PATH_RULES = {*EXIT_RULES, "vol_target", "kill_switch"}
 TINY = 1e-9                                   # differences below this are not traded (floating noise of the lot sums)
 
 
@@ -76,16 +84,17 @@ def parse_rules(risk: list | None, hold_bars: int) -> Rules:
             raise ValueError(f"{x['rule']} {key} must be a whole number >= {lo}, got {v!r}")
         return int(v)
     for x in risk or []:
-        if x["rule"] == "stop":
+        if x["rule"] in EXIT_RULES:
+            nm = x["rule"]
             if ("sigma" in x) == ("pct" in x):
-                raise ValueError("a stop rule needs exactly one of sigma or pct")
-            if "pct" in x and not 0 < x["pct"] <= 1:
-                raise ValueError(f"stop pct is a fraction of the entry price (0.1 = 10%), got {x['pct']}")
+                raise ValueError(f"a {nm} rule needs exactly one of sigma or pct")
+            if "pct" in x and not 0 < x["pct"] <= (1 if nm != "take_profit" else 10):
+                raise ValueError(f"{nm} pct is a fraction of the {'best price since entry' if nm == 'trailing_stop' else 'entry price'} (0.1 = 10%), got {x['pct']}")
             if "sigma" in x and not x["sigma"] > 0:
-                raise ValueError("stop sigma must be positive")
+                raise ValueError(f"{nm} sigma must be positive")
             if x.get("check", "close") not in ("close", "intrabar"):
-                raise ValueError(f"stop check must be close or intrabar, got {x.get('check')!r}")
-            r.stops.append({"side": x.get("side", "both"), "sigma": x.get("sigma"), "pct": x.get("pct"), "horizon": whole(x, "horizon_bars", hold_bars, 1),
+                raise ValueError(f"{nm} check must be close or intrabar, got {x.get('check')!r}")
+            r.stops.append({"kind": nm, "side": x.get("side", "both"), "sigma": x.get("sigma"), "pct": x.get("pct"), "horizon": whole(x, "horizon_bars", hold_bars, 1),
                             "cooloff": whole(x, "cooloff_bars", 0, 0), "check": x.get("check", "close")})
         elif x["rule"] == "vol_target":
             if not 0 < x["annual_vol"] <= 5:
@@ -160,8 +169,11 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
     # open lots as parallel arrays
     Li = np.zeros(0, np.int64); Lw = np.zeros(0); Lo = np.zeros(0, np.int64); Lp = np.zeros(0); Le = np.zeros(0, np.int64)
     Ls = np.zeros(0); Lg = np.zeros(0)
+    Lb = np.zeros(0)                                                    # each lot's best price since entry (a trailing stop's reference)
 
     def take(m):
+        nonlocal Lb
+        Lb = Lb[m]
         return Li[m], Lw[m], Lo[m], Lp[m], Le[m], Ls[m], Lg[m]
 
     q = np.zeros(N); age = np.zeros(N); posted = None
@@ -174,6 +186,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
     eq = 0.0; peak = 0.0; flat_from = None; killed_until = -1; n_capped = 0
     st = {"req": 0.0, "maker": 0.0, "taker": 0.0, "stops": 0, "stops_measured": 0, "kills": 0}
 
+    trailing = any(sr["kind"] == "trailing_stop" for sr in rules.stops)
     for t in range(d0, end):
         # 1-2. the bar (t-1, t] ---------------------------------------------------------------------------------------
         Q[t] = q
@@ -211,22 +224,28 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
             """Stop rules of one kind (intrabar: during the bar, before the close; close: at the close) on the lots
             opened before t. An intrabar exit re-prices the stopped lot's share of the held position (the position
             can differ from the lots' total: maker orders not yet filled, a leverage cap) from the close to the exit."""
-            nonlocal eq
+            nonlocal eq, Lb
             rs = [sr for sr in rules.stops if sr["check"] == check]
             if not rs or not len(Li):
                 return Li, Lw, Lo, Lp, Le, Ls, Lg
             alive = np.ones(len(Li), bool)
             lotsum = np.bincount(Li, weights=Lw, minlength=N)
             probe = close[t, Li] if check == "close" else np.where(Ls > 0, low[t, Li], high[t, Li])
-            cands = []
+            gain = close[t, Li] if check == "close" else np.where(Ls > 0, high[t, Li], low[t, Li])
+            cands = []; first = []
             for sr in rs:
                 m = (Lo < t) & np.isin(Ls, side_of[sr["side"]]) & np.isfinite(Lp)
                 lim = sr["sigma"] * Lg * np.sqrt(sr["horizon"]) if sr["sigma"] is not None else np.full(len(Li), sr["pct"])
                 with np.errstate(invalid="ignore", divide="ignore"):
-                    adverse = (probe / Lp - 1) * -Ls
-                    cands.append((sr, lim, m & (adverse >= lim)))
+                    if sr["kind"] == "take_profit":
+                        hit = (gain / Lp - 1) * Ls >= lim; reach = 1e9 + lim                     # after any loss exit reached in the same bar
+                    elif sr["kind"] == "trailing_stop":
+                        hit = (probe / Lb - 1) * -Ls >= lim; reach = (Lb * (1 - Ls * lim) / Lp - 1) * -Ls   # the level's distance from entry, on the loss side
+                    else:
+                        hit = (probe / Lp - 1) * -Ls >= lim; reach = lim
+                    cands.append((sr, lim, m & hit)); first.append(reach)
             if check == "intrabar" and len(cands) > 1:              # during the bar the tightest stop a lot crosses is reached first
-                best = np.argmin(np.stack([np.where(h, l, np.inf) for _, l, h in cands]), axis=0)
+                best = np.argmin(np.stack([np.where(h, f, np.inf) for (_, _, h), f in zip(cands, first)]), axis=0)
                 cands = [(sr, l, h & (best == j)) for j, (sr, l, h) in enumerate(cands)]
             for sr, lim, hit in cands:
                 hit = hit & alive
@@ -235,9 +254,13 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                 for k in np.flatnonzero(hit):
                     i = int(Li[k]); exit_px = close[t, i]; held_k = np.nan
                     if check == "intrabar":                             # exit at the stop level, or the open if it gapped through
-                        lvl = Lp[k] * (1 - Ls[k] * lim[k])
                         o = open_[t, i] if open_ is not None and np.isfinite(open_[t, i]) else close[t - 1, i]
-                        exit_px = (min(lvl, o) if Ls[k] > 0 else max(lvl, o)) if np.isfinite(o) else lvl
+                        if sr["kind"] == "take_profit":                 # a resting order at the target: filled there, or at the open beyond it
+                            lvl = Lp[k] * (1 + Ls[k] * lim[k])
+                            exit_px = (max(lvl, o) if Ls[k] > 0 else min(lvl, o)) if np.isfinite(o) else lvl
+                        else:
+                            lvl = (Lb[k] if sr["kind"] == "trailing_stop" else Lp[k]) * (1 - Ls[k] * lim[k])
+                            exit_px = (min(lvl, o) if Ls[k] > 0 else max(lvl, o)) if np.isfinite(o) else lvl
                         prev = close[t - 1, i]
                         share = Lw[k] * q[i] / lotsum[i] if abs(lotsum[i]) > TINY else 0.0
                         # with offsetting lots and maker orders not yet filled the ratio can blow up or flip sign: a lot's share of
@@ -257,15 +280,18 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                     if sr["cooloff"]:
                         bans.setdefault((i, Ls[k]), []).append((t, t + sr["cooloff"]))
                     urgent[i] = True
-                    events.append((times[t], i, Lw[k], "stop", Lp[k], exit_px, held_k))
+                    events.append((times[t], i, Lw[k], sr["kind"], Lp[k], exit_px, held_k))
                     st["stops"] += 1; st["stops_measured"] += int(t >= start)
                 alive &= ~hit
+            Lb = Lb[alive]
             return Li[alive], Lw[alive], Lo[alive], Lp[alive], Le[alive], Ls[alive], Lg[alive]
 
         # 3. intrabar stops: they happen during the bar, so before the close's margin check, on every lot held over
         #    the bar (including those whose holding period ends at this close)
         cut = np.zeros(N)                                               # shares of the position exited by intrabar stops this bar
         Li, Lw, Lo, Lp, Le, Ls, Lg = stops("intrabar", Li, Lw, Lo, Lp, Le, Ls, Lg)
+        if trailing and len(Li):                                        # the bar is over: its high or low may be a lot's new best price
+            Lb = np.where(Lo < t, np.where(Ls > 0, np.fmax(Lb, high[t, Li]), np.fmin(Lb, low[t, Li])), Lb)
         if t >= tr0:
             peak = max(peak, eq)
         # 4. margin -------------------------------------------------------------------------------------------------
@@ -327,7 +353,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                 nz = np.flatnonzero(row)
                 Li = np.concatenate([Li, nz]); Lw = np.concatenate([Lw, row[nz] / hold]); Lo = np.concatenate([Lo, np.full(len(nz), t)])
                 Lp = np.concatenate([Lp, close[t, nz]]); Le = np.concatenate([Le, np.full(len(nz), t + hold)])
-                Ls = np.concatenate([Ls, np.sign(row[nz])]); Lg = np.concatenate([Lg, sigma[t, nz]])
+                Ls = np.concatenate([Ls, np.sign(row[nz])]); Lg = np.concatenate([Lg, sigma[t, nz]]); Lb = np.concatenate([Lb, close[t, nz]])
         # 8. execution -------------------------------------------------------------------------------------------------
         if t < tr0:
             continue

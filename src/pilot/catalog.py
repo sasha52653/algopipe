@@ -164,6 +164,8 @@ Portfolio (positions are weights on a fixed capital of 1; gross = sum of absolut
 
 Risk rules (optional list; a stop needs hold_bars >= 2): {{"rule": "stop", "side": "long"|"short"|"both", "sigma": k | "pct": p, "check": "close"|"intrabar",
      "cooloff_bars": n}}, {{"rule": "vol_target", "annual_vol": v, "lookback_days": d, "max_scale": m}},
+  {{"rule": "take_profit", ...}} (the same keys as a stop: the lot closes after a FAVOURABLE move of the threshold from entry; intrabar: filled at the
+  target), {{"rule": "trailing_stop", ...}} (the same keys: an adverse move of the threshold from the lot's best price since entry),
   {{"rule": "kill_switch", "drawdown_pct": p, "resume_after_bars": n}}, {{"rule": "max_weight", "per_instrument": w}},
   {{"rule": "max_gross", "gross": g}}. Fractions throughout (0.1 = 10%).
 

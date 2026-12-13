@@ -98,7 +98,7 @@ def _defaults(s: dict) -> dict:
     if isinstance(pf.get("hedge"), dict):
         pf["hedge"].setdefault("instrument", "factor")
     for r in s.get("risk") or []:
-        if isinstance(r, dict) and r.get("rule") == "stop":
+        if isinstance(r, dict) and r.get("rule") in ("stop", "take_profit", "trailing_stop"):
             r.setdefault("side", "both"); r.setdefault("check", "close")
     return s
 

@@ -181,7 +181,7 @@ def apply_risk(Wt: np.ndarray, rules: list) -> np.ndarray:
     """Rules that act on each sub-book alone (no position history): max_weight, max_gross.
     stop, vol_target and kill_switch depend on the path of positions; the event engine applies them, so they are skipped here."""
     for r in rules or []:
-        if r["rule"] in ("stop", "vol_target", "kill_switch"):
+        if r["rule"] in ("stop", "take_profit", "trailing_stop", "vol_target", "kill_switch"):
             continue
         if r["rule"] == "max_weight":
             Wt = np.clip(Wt, -r["per_instrument"], r["per_instrument"])

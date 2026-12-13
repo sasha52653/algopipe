@@ -374,6 +374,8 @@
      "rule": {
       "enum": [
        "stop",
+       "take_profit",
+       "trailing_stop",
        "max_weight",
        "max_gross",
        "vol_target",

@@ -420,3 +420,77 @@ def test_a_hedged_timing_test_removes_the_market_move_and_charges_the_hedge():
     assert plain["gross"] > 100 and abs(hed["gross"]) < 10 and hed["net"] == round(hed["gross"] - 20, 1)     # two legs: twice the round trip
     p = dict(claim()["predictions"][0], test="timing", hedge=True, kind="side", expect="high")
     assert M.clean_prediction(p)["hedge"] is True and "hedge" not in M.clean_prediction(dict(p, test="cross"))
+
+
+def _paths(shape, T=620, step=30):
+    """One coin, flat at 100, a long signal every `step` bars; shape(o, h, l, c, e) draws the bars after the entry bar e."""
+    o, h, l, c = (np.full((T, 1), 100.0) for _ in range(4)); x = np.zeros((T, 1))
+    for t in range(10, T - step, step):
+        x[t, 0] = 1.0; shape(o, h, l, c, t + 1)
+    return x, o, h, l, c
+
+
+def test_trade_rule_exits_costs_and_one_position_per_coin():
+    T = 620; uni = np.ones((T, 1), bool); rows = np.ones(T, bool)
+    run = lambda sh, ex, x=None, **kw: (lambda P: M.trade_profile(P[0] if x is None else x, P[1], P[2], P[3], P[4], uni, rows, ex, 0.0005, min_trades=10, min_clusters=5, bars_per_day=24, **kw))(_paths(sh))
+    def up(o, h, l, c, e):                                                    # the second bar held trades 4% up and closes 1% up, then flat again
+        h[e + 1] = 104.0; c[e + 1] = 101.0; o[e + 2:e + 6] = h[e + 2:e + 6] = l[e + 2:e + 6] = c[e + 2:e + 6] = 101.0; o[e + 6] = 101.0
+    r = run(up, {"target": 0.03, "stop": 0.02, "limit": 5})
+    assert r["n"] == 20 and abs(r["gross"] - 300.0) < 1e-6 and abs(r["net"] - 290.0) < 1e-6 and r["ended"]["target"] == 1.0 and r["bars_held"] == 2.0 and r["win"] == 1.0
+    r = run(up, {"stop": 0.02, "limit": 5})                                   # no target: out at the fifth bar's close, 101
+    assert abs(r["gross"] - 100.0) < 1e-6 and r["ended"]["time"] == 1.0 and r["bars_held"] == 5.0
+    def both(o, h, l, c, e):                                                  # one bar reaches the target and the stop: booked as the loss
+        h[e + 1] = 104.0; l[e + 1] = 97.0
+    r = run(both, {"target": 0.03, "stop": 0.02, "limit": 5})
+    assert abs(r["gross"] - (-200.0)) < 1e-6 and r["ended"]["stop"] == 1.0
+    def gap(o, h, l, c, e):                                                   # the bar opens beyond the stop: out at the open
+        o[e + 1] = l[e + 1] = 95.0; h[e + 1] = c[e + 1] = 95.0; o[e + 2] = 100.0
+    assert abs(run(gap, {"stop": 0.02, "limit": 5})["gross"] - (-500.0)) < 1e-6
+    def run_up(o, h, l, c, e):                                                # up 10% over two bars, then 6% off the best price inside the next
+        h[e] = c[e] = 105.0; o[e + 1] = 105.0; h[e + 1] = c[e + 1] = 110.0; l[e + 1] = 105.0; o[e + 2] = 110.0; h[e + 2] = 110.0; l[e + 2] = 103.0; c[e + 2] = 104.0
+    r = run(run_up, {"trail": 0.05, "stop": 0.05, "limit": 8})
+    assert abs(r["gross"] - 450.0) < 1e-6 and r["ended"]["trail"] == 1.0      # out at 110 x 0.95 = 104.5; the stop at 95 was never near
+    x, o, h, l, c = _paths(up); x[:] = 1.0                                    # a signal on every bar: still one position at a time
+    r = M.trade_profile(x, o, h, l, c, uni, rows, {"stop": 0.5, "limit": 5}, 0.0, min_trades=10, min_clusters=5)
+    assert r["n"] == (T - 1) // 5 - (1 if (T - 1) % 5 == 0 else 0) or abs(r["n"] - (T - 1) // 5) <= 1
+    vol = np.full((T, 1), 0.02)                                               # unit vol: 1.5 x 2% daily volatility = the 3% target
+    assert abs(run(up, {"target": 1.5, "stop": 1.0, "limit": 5, "unit": "vol"}, vol=vol)["gross"] - 300.0) < 1e-6
+    fund = np.full((T, 1), 0.0001)                                            # a long pays 1 bp a bar for the two bars held
+    assert abs(run(up, {"target": 0.03, "stop": 0.02, "limit": 5}, funding=fund)["gross"] - 298.0) < 1e-6
+    assert "only" in M.trade_profile(*_paths(up), uni, rows, {"stop": 0.02, "limit": 5}, 0.0, min_trades=500)["error"]
+
+
+def test_trade_and_named_coin_predictions_are_checked():
+    parse = lambda e, b: None; S = dict(M.DEFAULT, max_variants=12)
+    base = {"id": "p1", "kind": "main", "text": "breakout", "bar": "1h", "expr": "where(close > max(close, $N), 1, 0/0)", "grid": {"N": [24, 48], "S": [0.02, 0.03]}, "expect": "high"}
+    tr = dict(base, test="trade", exit={"stop": "$S", "target": 0.06, "limit": 72})
+    assert M.check_prediction(tr, ["1h"], S, parse) is None
+    c = M.clean_prediction(dict(tr, coins=["btc", "ETH"]))
+    assert c["exit"] == {"stop": "$S", "target": 0.06, "limit": 72} and c["coins"] == ["BTC", "ETH"] and c["hold"] == [1]
+    vs = M.variants(c); assert len(vs) == 4 and "$" not in vs[0][1] and M.exit_of(c, vs[0][0]) == {"stop": 0.02, "target": 0.06, "limit": 72}
+    bad = lambda **kw: M.check_prediction({**tr, **kw}, ["1h"], S, parse) or ""
+    assert "limit" in bad(exit={"stop": 0.02}) and "at least one" in bad(exit={"limit": 10}) and "too large" in bad(exit={"stop": 3, "limit": 10})
+    assert "30 days" in bad(exit={"stop": 0.02, "limit": 100000}) and "does not define" in bad(exit={"stop": "$Z", "limit": 10})
+    assert "direction it earns" in bad(expect="low") and "names from" in bad(coins=["NOPE"])
+    assert "timing and trade" in (M.check_prediction(dict(base, test="cross", hold=[6], grid={"N": [24, 48]}, coins=["BTC"]), ["1h"], S, parse) or "")
+    assert M.check_prediction(dict(base, test="timing", hold=[6], grid={"N": [24, 48]}, coins=["BTC", "SOL"]), ["1h"], S, parse) is None
+    assert list(M.coin_columns(["hl:perp:BTC", "binance:perp:ETHUSDT", "hl:perp:kPEPE", "binance:perp:BTCUSDT"], ["btc"])) == [True, False, False, True]
+    assert M.main_bar(S, 0, 1, c) == M.z_needed(1 + len(S["majors"])) > M.main_bar(S, 0, 1)       # choosing the coins is counted
+    v = M.daily_vol(100 * np.cumprod(1 + np.random.default_rng(0).normal(0, 0.01, (3000, 2)), 0), 24)
+    assert np.isnan(v[:100]).all() and abs(np.nanmedian(v) - 0.01 * 24 ** 0.5) < 0.005
+
+
+def test_the_council_measures_trade_rules_and_named_coins(idea_cfg, tmp_path, monkeypatch):
+    pl, co = gated_run(gated(idea_cfg, tmp_path), monkeypatch, [])
+    names = [i.split(":")[-1] for i in pl.sess.context(pl.dk, {"universe": dict(co.ms["universe"])}).panel.instruments][:3]
+    co.ms["majors"] = names; co.ms["min_trades"] = 6; co.ms["min_clusters"] = 3
+    base = {"kind": "side", "text": "x", "bar": "4h", "expr": "where(sum(ret(), $N) > 0, 1, -1)", "grid": {"N": [3, 6]}, "expect": "high"}
+    tr = M.clean_prediction(dict(base, id="t1", test="trade", exit={"stop": 2.0, "target": 3.0, "limit": 12, "unit": "vol"}))
+    tm = M.clean_prediction(dict(base, id="t2", test="timing", hold=[6], coins=names[:2]))
+    al = M.clean_prediction(dict(base, id="t3", test="timing", hold=[6]))
+    no = M.clean_prediction(dict(base, id="t4", test="timing", hold=[6], coins=names[:1])); no["coins"] = ["NOSUCH"]
+    r = co.measure([tr, tm, al, no])
+    assert len(r["t1"]) == 2 and all(v.get("t") is not None and v["hold"] == 12 and set(v["ended"]) == {"stop", "trail", "target", "time"} for v in r["t1"])
+    assert all(v["coins"] <= 2 for v in r["t2"]) and r["t2"][0]["n"] < r["t3"][0]["n"] and r["t3"][0]["coins"] > 2      # the named coins only
+    assert "none of the named coins" in r["t4"][0]["error"]
+    j = M.judge(tr, r["t1"], 2.0, co.ms); assert j["unit"] == "bps/trade" and j["state"] in ("holds", "weak", "fails")

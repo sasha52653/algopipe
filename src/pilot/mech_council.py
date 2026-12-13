@@ -34,7 +34,7 @@ class MechCouncil(Council):
         self.ms = M.spec_of(cfg); self.tree = M.Tree(cfg["tree"]["path"])
         tfs = tf_configs(cfg); ml = next((t.get("ml") for t in tfs.values() if t.get("ml")), None)
         head, sep, _ = PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg)).rpartition("Answer with one JSON object and nothing else:")
-        self.system_claim = (head if sep else self.system + "\n\n") + M.CLAIM_ANSWER.format(max_variants=self.ms["max_variants"], t1=M.z_needed(1, self.ms["base_p"]))
+        self.system_claim = (head if sep else self.system + "\n\n") + M.CLAIM_ANSWER.format(max_variants=self.ms["max_variants"], t1=M.z_needed(1, self.ms["base_p"]), majors=", ".join(self.ms["majors"]))
         tr = cfg.get("tree") or {}
         self.g_rep, self.g_conf = dict(tr.get("replicate") or {}), dict(tr.get("confirm") or {})      # {bar: {"data", "from", "to", "label"}}
         self.check_gates(tfs)
@@ -129,6 +129,20 @@ class MechCouncil(Council):
                             x = np.broadcast_to(x, mv["close"].shape).copy()
                     except Exception as e:                                    # noqa: BLE001
                         res += [{"combo": combo, "hold": h, "error": f"{type(e).__name__}: {str(e)[:160]}"} for h in p["hold"]]; continue
+                    uni = cx.universe
+                    if p.get("coins"):                                        # the named coins only
+                        cm = M.coin_columns(mv.instruments, p["coins"])
+                        if not cm.any():
+                            res += [{"combo": combo, "hold": h, "error": "none of the named coins is in this data"} for h in p["hold"]]; continue
+                        uni = uni & cm[None, :]
+                    if p["test"] == "trade":
+                        xe = M.exit_of(p, combo); bpd = 86400 * 10**9 / BAR_NS[bar]
+                        try:
+                            r = M.trade_profile(x, mv["open"], mv["high"], mv["low"], mv["close"], uni, rows, xe, cost, fund, bars_per_day=bpd,
+                                                vol=M.daily_vol(mv["close"], bpd) if xe.get("unit") == "vol" else None, min_trades=mt, min_clusters=mc)
+                        except Exception as e:                                # noqa: BLE001
+                            r = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
+                        res.append({"combo": combo, "hold": int(xe["limit"]), **(r or {"error": "the limit is longer than the data"})}); continue
                     for h in p["hold"]:
                         if p["test"] == "cross":
                             r = ic_profile(x, mv["close"], cx.universe, rows, horizons=(h,), cost=cost, bars_per_year=bpy, funding=fund).get(h)
@@ -138,7 +152,7 @@ class MechCouncil(Council):
                             hg = None
                             if p.get("hedge"):                                # each trade against the factor (BTC), sized by the coin's beta at the bar
                                 fi = cx.fi; hg = (np.asarray(cx.get("beta"), float), M.forward(mv["close"][:, fi], fund[:, fi] if fund is not None else None, h))
-                            r = M.timing_profile(x, mv["close"], cx.universe, rows, h, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar],
+                            r = M.timing_profile(x, mv["close"], uni, rows, h, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar],
                                                  min_trades=mt, min_clusters=mc, hedge=hg)
                             res.append({"combo": combo, "hold": h, **(r or {"error": "the hold is longer than the data"})})
                 out[p["id"]] = res
@@ -157,7 +171,7 @@ class MechCouncil(Council):
             if "raw" not in p:
                 continue
             tries = p.get("attempts", 1) + (int(c.get("looks", 0)) if p["kind"] == "main" else 0)        # counted queries are tries too
-            need = (M.main_bar(self.ms, len(self.tree.claims), tries) if p["kind"] == "main" else M.z_needed(tries, self.ms["base_p"])) + extra
+            need = (M.main_bar(self.ms, len(self.tree.claims), tries, p) if p["kind"] == "main" else M.z_needed(tries, self.ms["base_p"])) + extra
             p["result"] = M.judge(p, p["raw"], need, self.ms, (ps.get(p.get("vs")) or {}).get("result"))
         c["measured"] = int(c.get("measured", 0)) + 1
         co = c["coherence"] = M.coherence(c, self.ms)
@@ -415,7 +429,8 @@ class MechCouncil(Council):
                 x = t.find(ans["claim"]); err = f"a claim named \"{x['name']}\" is already in the tree ({x['id']}, {x['status']}): propose a different claim"
             if err is None and old is not None:
                 same = [p["id"] for p in ans["predictions"] if p["id"] in old["predictions"] and p["id"] in ans["_new"]
-                        and (p["expr"], p.get("grid") or {}, p["hold"], p["bar"], p["test"]) == tuple(old["predictions"][p["id"]].get(k) if k != "grid" else (old["predictions"][p["id"]].get("grid") or {}) for k in ("expr", "grid", "hold", "bar", "test"))]
+                        and (p["expr"], p.get("grid") or {}, [1] if p["test"] == "trade" else p["hold"], p["bar"], p["test"], p.get("exit"), [str(c).upper() for c in p.get("coins") or []])
+                        == tuple((old["predictions"][p["id"]].get(k) or ({} if k == "grid" else [] if k == "coins" else None)) for k in ("expr", "grid", "hold", "bar", "test", "exit", "coins"))]
                 if same:
                     err = f"prediction {same[0]} is unchanged: a new measurement needs a different formula, timeframe or test"
             return ans, err
