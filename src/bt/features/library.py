@@ -119,6 +119,16 @@ def alt(cx: Context, bars: int) -> np.ndarray:
     return _broadcast(cx, (_lc(cx).diff(bars) / (_sig(cx) * np.sqrt(bars))).where(_u(cx)).mean(axis=1))
 
 
+@feature("px")
+def px(cx: Context, field: str = "close") -> np.ndarray:
+    """The bar's own price: field 'close' (default), 'open', 'high' or 'low'. Price levels differ between coins, so compare
+    a coin with its own past: px() > delay(ts_max(px(field='high'), 72), 1) is a close above the highest high of the 72
+    bars before it; px() / delay(px(), 24) - 1 is the plain return over 24 bars."""
+    if field not in ("close", "open", "high", "low"):
+        raise ValueError(f"px field must be close, open, high or low, got {field!r}")
+    return np.asarray(cx.panel[field], float)
+
+
 @feature("dow")
 def dow(cx: Context) -> np.ndarray:
     """Day of the week of the bar's close, UTC: 0 Monday ... 6 Sunday (a bar closing at 00:00 belongs to the new day)."""
