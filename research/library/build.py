@@ -26,6 +26,7 @@ from pilot import mech as M, mech_council as MC, tune as TU, observe as OB
 from bt.strategy import expr as E
 from bt import api
 
+E.MAX_NODES, E.MAX_DEPTH = 4000, 14          # the combined score is one long formula; the limits are for what a model may write
 TREES = ("~/algopipe-runs/tree/bn", "~/algopipe-runs/tree/joint")
 BN = {"4h": ("bn_dev", "2021-06-01 00:00"), "1d": ("bn1d_dev", "2021-01-01 00:00")}; DEV_TO = "2026-03-21 00:00"
 T_BN, T_HL, CORR, MIN_SIGNALS, N, KEEP = 1.5, 0.5, 0.7, 4, 10, 10
