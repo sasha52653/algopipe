@@ -347,6 +347,7 @@ class MechCouncil(Council):
         if isinstance(n, dict) and isinstance(n.get("what"), str) and n["what"].strip():
             with open(self.p_needs, "a") as f:
                 f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "campaign": self.P.campaign, "round": self.round, **who,
+                                    "kind": n.get("kind") if n.get("kind") in ("engine", "data", "venue", "timeframe", "shape") else "engine", "second": bool(n.get("second")),
                                     "what": n["what"].strip()[:400], "why": str(n.get("why") or "").strip()[:600]}) + "\n")
             self.P.log(f"  engine request by {who.get('member')}: {n['what'].strip()[:160]}")
 

@@ -166,22 +166,27 @@ MOVES = {
 }
 
 
-NEED = """IF THE TOOLS CANNOT EXPRESS IT. If what the claim or the strategy really needs cannot be written in the strategy language or
-measured by the tests (a way to enter or exit, an order type, a portfolio rule, a kind of test, a statistic of the accounts), do
-not bend the idea to fit silently: do the best version you can AND add to your answer
-  "engine_needed": {"what": "<the missing capability, one sentence>", "why": "<what it would let this claim do, and how much it matters>"}
-A person reads these requests between campaigns and builds the ones that come up; the no-trade band of the top_bottom book
-("keep") exists because trading costs were killing signals that ranked coins well. Ask only for what is truly missing."""
+NEED = """IF THE TOOLS OR THE DATA CANNOT EXPRESS IT. You are not limited to what this campaign holds. If what the claim really needs is missing,
+do not bend the idea to fit silently: do the best version you can AND add to your answer
+  "engine_needed": {"kind": "engine|data|venue|timeframe|shape", "what": "<what is missing, one sentence>", "why": "<what it would let this claim do, and how much it matters>"}
+kind: engine = a function, a statistic or a kind of test; data = a dataset to download (say which source if you know one that is public);
+venue = another exchange or asset class to develop, replicate or trade on; timeframe = bars shorter or longer than this campaign's;
+shape = a strategy that is not "rank the coins, long the top, short the bottom" or a timing sign (a pair or spread, a hedged book,
+a per-coin trend with its own sizing, a dated event, a combination of weak signals).
+A person reads these requests after every campaign, builds or downloads the ones that come up, and tells the next campaign what was added
+(the no-trade band, the spot-market tables and the order-book table all came from this). The list below shows what was asked already:
+repeat a request ONLY by adding "second": true when your claim needs the same thing, so that it is counted. Ask only for what is truly missing."""
 
 
-def needs_text(path: str, limit: int = 12) -> str:
+def needs_text(path: str, limit: int = 30) -> str:
     """The engine requests filed so far (engine_requests.jsonl in the tree's folder), newest last."""
     if not os.path.exists(path):
         return ""
     rows = [json.loads(x) for x in open(path)][-limit:]
     if not rows:
         return ""
-    return "ENGINE REQUESTS ALREADY FILED (do not repeat them):\n" + "\n".join(f"- {r.get('what', '')[:200]}" for r in rows)
+    return ("REQUESTS ALREADY FILED (to support one, add \"second\": true with the same \"what\"; do not reword it):\n"
+            + "\n".join(f"- [{r.get('kind', 'engine')}] {r.get('what', '')[:200]}" for r in rows if not r.get("second")))
 
 
 def spec_of(cfg: dict) -> dict:
