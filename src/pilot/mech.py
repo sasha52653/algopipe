@@ -407,6 +407,29 @@ def trade_profile(x: np.ndarray, open_: np.ndarray, high: np.ndarray, low: np.nd
             "ended": {"stop": share(1), "trail": share(2), "target": share(3), "time": share(0)}}
 
 
+def rank_range_error(expr: str, grid: dict | None = None) -> str | None:
+    """rank(x) and xr(...) run from -0.5 (lowest) to +0.5 (highest), not from 0 to 1. A comparison with a constant of 0.5
+    or more in size is always true or always false ("rank(x) < 0.5" keeps every coin): refused, with the fix."""
+    grid = grid or {}; s = expr
+    for m in re.finditer(r"\b(rank|xr)\(", s):
+        i = m.end(); d = 1
+        while i < len(s) and d:
+            d += s[i] == "("; d -= s[i] == ")"; i += 1
+        after = re.match(r"\s*(<=|>=|<|>)\s*(-?\$?[A-Za-z_0-9.]+)", s[i:])
+        before = re.search(r"(-?\$?[A-Za-z_0-9.]+)\s*(<=|>=|<|>)\s*$", s[:m.start()])
+        for tok in ([after.group(2)] if after else []) + ([before.group(1)] if before else []):
+            vals = grid.get(tok.lstrip("-")[1:], []) if tok.lstrip("-").startswith("$") else [tok]
+            for v in vals:
+                try:
+                    c = abs(float(v))
+                except (TypeError, ValueError):
+                    continue
+                if c >= 0.5:
+                    return (f"{m.group(1)}(...) is compared with {v}, but it runs from -0.5 (the lowest coin) to +0.5 (the highest), with 0 at the median: this condition is always "
+                            f"true or always false. The upper half is {m.group(1)}(x) > 0, the top fifth {m.group(1)}(x) > 0.3, the bottom fifth {m.group(1)}(x) < -0.3")
+    return None
+
+
 def check_prediction(p, bars, spec: dict, parse) -> str | None:
     """A prediction's shape; parse(expr, bar) raises on a bad formula."""
     if not isinstance(p, dict):
@@ -451,6 +474,9 @@ def check_prediction(p, bars, spec: dict, parse) -> str | None:
     for k, v in g.items():
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(k)) or not isinstance(v, list) or not 2 <= len(v) <= 4 or any(isinstance(x, (dict, list, bool)) or x is None for x in v):
             return f"prediction {pid}: grid parameter {k}: give 2 to 4 plain values"
+    rr = rank_range_error(e, g)
+    if rr:
+        return f"prediction {pid}: {rr}"
     used = TU.places(e)
     if trade:
         if not isinstance(g, dict):
@@ -517,6 +543,9 @@ def judge(p: dict, res: list[dict], need: float, spec: dict, other: dict | None 
     """A prediction's state from its variants' results [{t, net, ...} or {error}]: the median variant decides."""
     done = [r for r in res if r.get("t") is not None]
     out = {"variants": len(res), "tested": len(done), "unit": "%/yr" if p["test"] == "cross" else "bps/trade"}
+    cv = [r["cover"] for r in res if r.get("cover") is not None]
+    if cv:
+        out["cover"] = round(float(np.median(cv)), 4); out["cover_coins"] = int(np.median([r.get("cover_coins", 0) for r in res if r.get("cover") is not None]))
     if len(done) < max(1, math.ceil(len(res) / 2)):
         why = next((r["error"] for r in res if r.get("error")), "too few observations")
         return {**out, "state": "untestable", "why": f"{len(res) - len(done)} of {len(res)} variants could not be measured: {why}"}
@@ -718,6 +747,12 @@ def prediction_line(p: dict) -> str:
     if r.get("med_t") is not None:
         res += (f" - median t {r['med_t']:+.2f}" + (f", median net {r['med_net']:+.1f} {r.get('unit', '')}" if r.get("med_net") is not None else "")
                 + (f", {r['share']:.0%} of {r.get('tested')} variants positive" if r.get("share") is not None else (f" over {r['tested']} variants" if r.get("tested") else "")))
+    if r.get("cover") is not None:                                            # what the formula selected: a check that it says what the text says
+        res += f"; the formula has a value on {r['cover']:.1%} of coin-bars" + (f" in {r['cover_coins']} coins" if r.get("cover_coins") else "")
+        if "where(" in p["expr"] and r["cover"] >= 0.9:
+            res += " - ITS CONDITION HOLDS ALMOST ALWAYS: is that what the text means?"
+        elif r["cover"] < 0.001:
+            res += " - ALMOST NEVER: check the thresholds' units"
     if r.get("need"):
         res += f" (needed: {r['need']})"
     if r.get("why"):

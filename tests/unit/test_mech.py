@@ -517,3 +517,16 @@ def test_a_window_reads_nothing_after_its_end_and_the_fifths_are_even():
     assert (rk > 0.8).sum() == (rk <= 0.2).sum() == 12
     cd = EN.conditions(["mom(bars=6)"], "4h")
     assert cd and not any("> 0.5" in q or "< 0.5" in q for q in cd)
+
+
+def test_rank_thresholds_outside_its_range_are_refused():
+    R = M.rank_range_error
+    assert "always" in R("where(rank(funding_ann(bars=1)) < 0.5, mom(bars=6), 0/0)") and "always" in R("where(0.8 < rank(mom(bars=6)), 1, 0/0)")
+    assert "always" in R("where(rank(logadv()) > $Q, 1, 0/0)", {"Q": [0.3, 0.8]}) and "always" in R("where(xr(name='mom', bars=6) >= 0.5, 1, 0/0)")
+    assert R("where(rank(max(mom(bars=6), 0)) > 0.3, 1, 0/0)") is None and R("rank(mom(bars=6)) - rank(funding_ann(bars=6))") is None
+    assert R("where(rank(logadv()) > $Q, 1, 0/0)", {"Q": [0.2, 0.4]}) is None and R("where(mom(bars=6) > 1.5, rank(x), 0/0)") is None
+    assert R("where(rank(x) < -0.3, 1, 0/0)") is None and "always" in R("where(rank(x) < -0.5, 1, 0/0)")
+    p = {"id": "p1", "kind": "main", "text": "t", "test": "timing", "bar": "4h", "expr": "where(rank(logadv()) < 0.5, 1, 0/0)", "grid": {}, "hold": [6], "expect": "high"}
+    assert "runs from -0.5" in M.check_prediction(p, ["4h"], M.DEFAULT, lambda e, b: None)
+    line = M.prediction_line({**M.clean_prediction(p), "text": "t", "result": {"state": "fails", "med_t": 0.1, "tested": 1, "cover": 0.97, "cover_coins": 80}})
+    assert "97.0% of coin-bars" in line and "ALMOST ALWAYS" in line

@@ -135,6 +135,9 @@ class MechCouncil(Council):
                         if not cm.any():
                             res += [{"combo": combo, "hold": h, "error": "none of the named coins is in this data"} for h in p["hold"]]; continue
                         uni = uni & cm[None, :]
+                    um = uni & rows[:, None]; sel = um & np.isfinite(x) & ((x != 0) | (p["test"] == "cross"))
+                    cov = {"cover": round(float(sel.sum() / max(um.sum(), 1)), 5), "cover_coins": int(sel.any(0).sum())}
+                    n0 = len(res)
                     if p["test"] == "trade":
                         xe = M.exit_of(p, combo); bpd = 86400 * 10**9 / BAR_NS[bar]
                         try:
@@ -142,7 +145,7 @@ class MechCouncil(Council):
                                                 vol=M.daily_vol(mv["close"], bpd) if xe.get("unit") == "vol" else None, min_trades=mt, min_clusters=mc)
                         except Exception as e:                                # noqa: BLE001
                             r = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
-                        res.append({"combo": combo, "hold": int(xe["limit"]), **(r or {"error": "the limit is longer than the data"})}); continue
+                        res.append({"combo": combo, "hold": int(xe["limit"]), **(r or {"error": "the limit is longer than the data"}), **cov}); continue
                     for h in p["hold"]:
                         if p["test"] == "cross":
                             r = ic_profile(x, mv["close"], cx.universe, rows, horizons=(h,), cost=cost, bars_per_year=bpy, funding=fund).get(h)
@@ -155,6 +158,8 @@ class MechCouncil(Council):
                             r = M.timing_profile(x, mv["close"], uni, rows, h, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar],
                                                  min_trades=mt, min_clusters=mc, hedge=hg)
                             res.append({"combo": combo, "hold": h, **(r or {"error": "the hold is longer than the data"})})
+                    for r_ in res[n0:]:
+                        r_.update(cov)
                 out[p["id"]] = res
             for k in [k for k in cx.cache if k not in keep]:
                 del cx.cache[k]

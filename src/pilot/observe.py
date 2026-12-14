@@ -74,6 +74,12 @@ def check(q, bars, parse, spec: dict | None = None) -> str | None:
             parse(e, q["bar"])
         except Exception as err:                                              # noqa: BLE001
             return f"{key}: {str(err)[:240]}"
+    for e_ in (q.get("expr"), q.get("expr2")):
+        if isinstance(e_, str):
+            from .mech import rank_range_error
+            rr = rank_range_error(e_)
+            if rr:
+                return rr
     if q.get("coins") is not None:
         maj = [str(m).upper() for m in (spec or {}).get("majors") or []]
         if not isinstance(q["coins"], list) or not q["coins"] or any(str(c).upper() not in maj for c in q["coins"]):
