@@ -530,3 +530,30 @@ def test_rank_thresholds_outside_its_range_are_refused():
     assert "runs from -0.5" in M.check_prediction(p, ["4h"], M.DEFAULT, lambda e, b: None)
     line = M.prediction_line({**M.clean_prediction(p), "text": "t", "result": {"state": "fails", "med_t": 0.1, "tested": 1, "cover": 0.97, "cover_coins": 80}})
     assert "97.0% of coin-bars" in line and "ALMOST ALWAYS" in line
+
+
+def test_a_reader_checks_formulas_and_the_author_revises_once(idea_cfg, tmp_path, monkeypatch):
+    seen = []; asked = []; c = gated(idea_cfg, tmp_path)
+    def author(system, user):
+        if "independent reader" in user:
+            asked.append(user); a = claim(); a["predictions"][0] = dict(a["predictions"][0], text="the corrected text")
+            return json.dumps(a)
+        return model(seen)(system, user)
+    def reader(system, user):
+        asked.append(("reader", user))
+        return json.dumps({"predictions": [{"id": "p1", "verdict": "changes_the_test", "issues": ["the two legs add up to plain momentum"]}, {"id": "nope", "verdict": "changes_the_test"}]})
+    monkeypatch.setattr(CO, "Client", make({"gpt": author, "haiku": lambda s, u: "x", "lead": lambda s, u: "x", "opus": reader}))
+    pl = LP.Pilot(c, None, log=lambda m: None); co = MC.MechCouncil(pl, dict(SPEC, members=SPEC["members"][:1], reader={"id": "opus"}), "brief", None)
+    co.run(max_rounds=1)
+    (cl,) = co.tree.claims.values()
+    assert asked[0][0] == "reader" and "FORMULA: " in asked[0][1] and "THE FORMULA LANGUAGE" in asked[0][1] and "plain momentum" in asked[1]
+    assert cl["predictions"]["p1"]["text"] == "the corrected text"            # measured as revised
+    ev = [json.loads(x) for x in open(os.path.join(pl.out, "claims.jsonl"))]
+    assert ev[0]["read_back"]["flagged"] == ["p1"] and ev[0]["read_back"]["revised"] == ["p1"]
+    calls = [json.loads(x) for x in open(os.path.join(pl.out, "calls.jsonl"))]
+    assert {"read-back", "revise"} <= {x.get("purpose") for x in calls}
+    # a reader that finds nothing, or answers rubbish, changes nothing
+    monkeypatch.setattr(CO, "Client", make({"gpt": model(seen), "haiku": lambda s, u: "x", "lead": lambda s, u: "x", "opus": lambda s, u: "not json"}))
+    c2 = gated(idea_cfg, tmp_path / "b"); pl2 = LP.Pilot(c2, None, log=lambda m: None)
+    co2 = MC.MechCouncil(pl2, dict(SPEC, members=SPEC["members"][:1], reader={"id": "opus"}), "brief", None); co2.run(max_rounds=1)
+    (cl2,) = co2.tree.claims.values(); assert cl2["status"] != "invalid" and "read_back" not in json.loads(open(os.path.join(pl2.out, "claims.jsonl")).read().strip().splitlines()[-1])

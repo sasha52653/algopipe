@@ -21,6 +21,16 @@ REPAIR_CLAIM = """The claim below was rejected. Fix only what the error requires
 Answer with one JSON object in the same format, with every key (claim, origin, source, mechanism, predictions)."""
 
 
+READER = """You check a quantitative researcher's work before it is measured. Below are the reference of a formula language and one CLAIM: its mechanism and its predictions (each a text and the formula that will be measured). For each prediction listed under CHECK, decide whether the formula tests what its text and the mechanism say. Do not judge whether the idea is good; only whether the formula expresses it. Typical faults: the formula reduces to something simpler than the text (two legs that add up to plain momentum); a condition that almost every coin-bar passes, or none; a threshold in the wrong units; the wrong sign; an element of the text that is missing (a hedge, a volatility scaling, a floor at zero); a zero where a missing value was meant, so that excluded bars still enter an average or a correlation; a ranking restricted to a subset when the text says the whole universe; a lookback or holding period that is not the one in the text; text and mechanism that contradict each other.
+
+The tests: "cross" ranks all coins by the formula each bar, long the top fifth and short the bottom fifth, held `hold` bars. "timing" takes the SIGN of the formula as a position in each coin (0/0 = no position), held `hold` bars; "hedge": true hedges each trade with BTC. "trade" enters on the sign at the next bar's open and leaves by the "exit" rules. "expect": "low" means the opposite positions are predicted to earn; "none" that nothing is. Lookbacks are in BARS of the stated timeframe; $NAME values come from the grid.
+
+Answer with one JSON object and nothing else:
+{"predictions": [{"id": "<id>", "verdict": "faithful|minor|changes_the_test", "issues": ["<each concrete difference, in one sentence>"]}]}
+Use "changes_the_test" only when a result for this formula would not tell whether the text is true."""
+REVISE = """Before your claim is measured, an independent reader compared each formula with its text. For the predictions below the reader found that the formula does not test what the text says. Correct the formulas (or the texts, if the formula is what you meant) and answer again with the WHOLE claim in the same JSON format, every key and every prediction. If you are certain a formula is right as it stands, keep it; the measurement will go ahead with what you answer now."""
+
+
 class MechCouncil(Council):
     kind = "council"
 
@@ -32,6 +42,7 @@ class MechCouncil(Council):
             self.system = self.system + "\n\n" + DATA_ANSWER
         cfg = pilot.cfg
         self.ms = M.spec_of(cfg); self.tree = M.Tree(cfg["tree"]["path"])
+        self.reader = mk(spec["reader"]) if spec.get("reader") else None        # an outside reader of every claim's formulas, before they are measured
         tfs = tf_configs(cfg); ml = next((t.get("ml") for t in tfs.values() if t.get("ml")), None)
         head, sep, _ = PR.system_prompt(ml, next(iter(tfs)), timeframe_lines(cfg)).rpartition("Answer with one JSON object and nothing else:")
         self.system_claim = (head if sep else self.system + "\n\n") + M.CLAIM_ANSWER.format(max_variants=self.ms["max_variants"], t1=M.z_needed(1, self.ms["base_p"]), majors=", ".join(self.ms["majors"]))
@@ -398,6 +409,22 @@ class MechCouncil(Council):
         with open(self.p_claims, "a") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "round": self.round, **rec}, default=float) + "\n")
 
+    def read_back(self, ans: dict, only=None) -> tuple[dict, list]:
+        """The reader's verdict on the claim's formulas: ({"call"...}, [(id, issues)] for the predictions it says would not
+        test their text). A reader that fails or answers badly flags nothing: the claim is measured as written."""
+        from . import catalog as CT
+        ps = [p for p in ans["predictions"] if only is None or p.get("id") in only]
+        mech = ans.get("mechanism"); mech = mech if isinstance(mech, str) else json.dumps(mech)
+        line = lambda p: (f"- {p.get('id')} [{p.get('kind')}, {p.get('test')} on {p.get('bar')}, expect {p.get('expect')}" + (", hedged with BTC" if p.get("hedge") else "") + f"]\n  TEXT: {p.get('text', '')}\n  FORMULA: {p.get('expr')}"
+                          f"\n  GRID: {json.dumps(p.get('grid') or {})}" + (f"\n  EXIT: {json.dumps(p.get('exit'))}" if p.get("test") == "trade" else f"\n  HOLD (bars): {p.get('hold')}")
+                          + (f"\n  COINS: {p.get('coins')}" if p.get("coins") else "") + (f"\n  COMPARED WITH: {p.get('vs')}" if p.get("vs") else ""))
+        user = (f"THE FORMULA LANGUAGE\n{CT.reference(None)}\n\nINPUTS:\n{CT.features()}\n\nTHE CLAIM: {ans.get('claim')}\nMECHANISM: {str(mech)[:3000]}\n\nCHECK:\n" + "\n".join(line(p) for p in ps))
+        c = self.chat(self.reader, "reader", "read-back", READER, user)
+        v = _obj(c.get("text") or "") or {}; ids = {p.get("id") for p in ps}
+        bad = [(str(x.get("id")), [str(i)[:400] for i in (x.get("issues") or [])][:6]) for x in (v.get("predictions") or [])
+               if isinstance(x, dict) and x.get("verdict") == "changes_the_test" and x.get("id") in ids]
+        return c, bad
+
     def take_claim(self, a: dict) -> dict:
         """A claim, an explanation or a new measurement: checked (one repair), measured, judged, recorded in the tree."""
         mv, role, calls, t = a["move"], a["role"], [a["call"]], self.tree
@@ -460,6 +487,19 @@ class MechCouncil(Council):
             ans, err = read(c2.get("text"))
             if c2.get("error"):
                 err = f"repair call failed: {c2['error']}"
+        if err is None and self.reader is not None and ans.get("predictions") and not (old is not None and ans.get("abandon")):
+            rc, bad = self.read_back(ans, set(ans["_new"]) if old is not None else None); calls.append(rc)
+            if bad:                                                           # one revision by the author, then measured as answered
+                base["read_back"] = {"flagged": [b[0] for b in bad], "issues": {b[0]: b[1] for b in bad}}
+                note = "\n".join(f"- {i}: " + " | ".join(iss) for i, iss in bad)
+                prev = json.dumps({k: v for k, v in ans.items() if not k.startswith("_")})[:20000]
+                c3 = self.chat(self.members[role]["client"], role, "revise", self.system_claim, f"{REVISE}\n\nTHE READER'S FINDINGS:\n{note}\n\nYOUR CLAIM:\n{prev}")
+                calls.append(c3); ans2, err2 = read(c3.get("text"))
+                if err2 is None and not c3.get("error") and ans2.get("predictions"):
+                    ch = [p["id"] for p in ans2["predictions"] if any(q.get("id") == p.get("id") and (q.get("expr"), q.get("text")) != (p.get("expr"), p.get("text")) for q in ans["predictions"])]
+                    ans = ans2; base["read_back"]["revised"] = ch
+                else:
+                    base["read_back"]["revision_failed"] = str(err2 or c3.get("error"))[:200]
         self.log_calls(calls)
         cost = round(float(sum(c.get("cost") or 0.0 for c in calls)), 5)
         if err is not None:

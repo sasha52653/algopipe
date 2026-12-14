@@ -112,6 +112,14 @@ def main(base, out, *rest):
         c["scout"]["data"] = ("Hyperliquid perpetuals on 1-hour bars: prices, volume, funding; liquidations by side and taker flow opening and closing positions (from May 2025); open-interest "
                               "changes and realised variance inside the hour, and the premium over the oracle (from September 2023). Wanted: liquidation cascades and what follows them, forced "
                               "deleveraging, open interest and subsequent returns, order-flow imbalance and reversal, price impact of forced trades, perp premium dynamics.")
+    if kv.get("tree"):                                                       # a fresh tree (a comparison of council line-ups starts both arms from nothing)
+        c["tree"]["path"] = "~/algopipe-runs/tree/" + kv["tree"]
+    if kv.get("reader"):                                                     # an outside reader compares every formula with its text before it is measured
+        c["council"]["reader"] = {"id": kv["reader"], "max_tokens": 6000, "reasoning": {"enabled": True, "effort": "medium"}, "timeout": 600}
+    if kv.get("explorer"):                                                   # another model in the explorer's seat
+        for m in c["council"]["members"]:
+            if m["role"] == "explorer":
+                m["id"] = kv["explorer"]
     c.pop("kb", None)
     json.dump(c, open(out, "w"), indent=2)
     print(name, "| brief", len(BRIEF), "chars | data", list(c["data"]))
