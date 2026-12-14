@@ -79,11 +79,12 @@ def run(cx, close: np.ndarray, times: np.ndarray, frm: str, to: str, bar: str, c
             skipped[f] = "almost no values"; continue
         prof = ic_profile(x, close, cx.universe, rows, horizons=HORIZONS[bar], cost=cost, bars_per_year=bpy, funding=funding)
         for h, (ic, t0, gross, cst, net, churn, tn, tl) in prof.items():
-            t = tn if gross > 0 else (None if tl is None else -tl)            # the t of the profitable side's book after its costs, signed by side
-            if t is None:
+            ts = tn if gross > 0 else tl                                      # the t of the better side's book AFTER its costs
+            if ts is None:
                 continue
-            res.append({"formula": f, "h": int(h), "ic": ic, "t": t, "gross": gross, "cost": cst, "net_abs": round(abs(gross) - cst, 1), "churn": churn,
-                        "p": p_two_sided(t)})
+            # one-sided: is that book's net return above zero? (two-sided would "discover" every book that reliably loses its costs)
+            res.append({"formula": f, "h": int(h), "ic": ic, "t": ts if gross > 0 else -ts, "gross": gross, "cost": cst, "net_abs": round(abs(gross) - cst, 1), "churn": churn,
+                        "p": 0.5 * math.erfc(ts / math.sqrt(2))})
         log(f"screen {bar}: {f}")
     forget()
     keep = bh([r["p"] for r in res], q) if res else []
