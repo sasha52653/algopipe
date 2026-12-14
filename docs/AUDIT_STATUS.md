@@ -21,7 +21,7 @@ size of the effect was checked on the data; "open" means nothing was changed.
 | 12 | Free queries can measure predictiveness | Open | A lagged signal related to a later return is a predictive test under another name. Not prevented. |
 | 13 | Screen's half-split was broken | Fixed | `rank()` is centred, so the halves are `> 0` and `< 0`. Earlier screens tested "nearly everything" and "nothing" instead of two halves. |
 | 14 | Funding coverage and conventions | Measured, partly fixed | Binance funding April to November 2026: no duplicate settlements, 72 same-minute collisions in 589,000 rows, settlement counts match the 8h/4h/1h schedules. A run with no funding applied no longer reports full coverage. Hyperliquid has a known gap in August 2024 (60% covered). Missing settlements inside a day are still read as zero. |
-| 15 | Holding fixed notionals is free | Fixed as an option, measured | Execution `charge_rebalance` charges the trades that hold each weight fixed. On a 4h momentum book held 18 bars on Hyperliquid (October 2024 to March 2026) it costs 4.6 %/yr with 5 names a side and 4.2 with 10. Off by default; not yet measured on the learned model itself. |
+| 15 | Holding fixed notionals is free | Fixed, measured | Execution `charge_rebalance` charges the trades that hold each weight fixed. On a 4h momentum book held 18 bars on Hyperliquid (October 2024 to March 2026) it costs 4.6 %/yr with 5 names a side and 4.2 with 10. On in the research cost spec (`specs/exec/hl_measured.json`) from 14 December, in both engines; the frozen paper books are unchanged. |
 | 16 | Paper trading is a separate implementation | Open | The paper books are frozen by the user's instruction. Backfilled and live rows are not yet reported separately. |
 | 17 | Tuner does not simulate a tradable adaptive policy | Open | Design limit, recorded. |
 | 18 | Per-year statistics defined differently | Fixed | One helper: cumulative return (not annualized), the same annualized, and a t on daily returns. Earlier per-year figures were cumulative for the part of the year measured, with a t on 4h bars. |
@@ -37,9 +37,3 @@ size of the effect was checked on the data; "open" means nothing was changed.
 - Binance carry claims as one Binance book (7 distinct signals of 16 with t >= 2): development +34.2 %/yr (t 4.11);
   hidden months -11.7 %/yr (t -0.30): funding +69.6, prices -73.9. Not passed.
 - Trade rules with managed exits (198 claims, 1h bars): one coherent on development, none replicated.
-
-## Known gap after these changes
-
-- The learned model's walk-forward no longer fits under the server's memory guard: building its training rows leaves
-  0.8 to 1.2 GB free where the guard needs 1.2. It ran on 13 December (seed check) and was stopped twice on 14 December.
-  The row builder needs trimming before the model is measured again.

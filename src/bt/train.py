@@ -136,6 +136,8 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
     X = np.empty((len(ti), len(cols)), dtype=np.float32)
     for j, (_, f, p) in enumerate(cols):
         X[:, j] = values(cx, f, p)[ti, ii]
+        if f != "expr":                                            # the column is taken: its full array need not stay cached with the 60 others
+            cx.cache.pop((f, tuple(sorted(p.items()))), None)      # (what it was built from stays; a later column that needs it computes it again, identically)
     X[~np.isfinite(X)] = np.nan
     out = {"X": X, "t": t[ti], "ins": np.array(mv.instruments)[ii].astype(str)}
     out["y"] = LB.compute(cx, label_spec)[ti, ii].astype(np.float32) if label_spec else np.full(len(ti), np.nan, np.float32)

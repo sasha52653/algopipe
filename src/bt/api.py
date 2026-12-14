@@ -101,12 +101,10 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
     if eng == "vector":
         led = simulate(Wt, hold, pn.times, pn.instruments, pn["close"], ret, fund, fee, slip, start, end, delay, impact=impact, rebalance=bool(ex.get("charge_rebalance")))
     else:
-        if ex.get("charge_rebalance"):
-            raise ValueError("charge_rebalance is implemented in the vectorized engine only (this strategy or execution needs the event engine)")
         from .engine.event import simulate_event, parse_rules
         led, extras = simulate_event(Wt, hold, pn.times, pn.instruments, pn["close"], pn["high"], pn["low"], ret, fund, sigma, fee, slip, start, end,
                                      delay, rules=parse_rules(s.get("risk"), hold), rebook=rebook, execution=ex["fill"],
-                                     maker_fee=EX.maker_rates(ex, pn.instruments), impact=impact, margin=ex.get("margin"),
+                                     maker_fee=EX.maker_rates(ex, pn.instruments), impact=impact, margin=ex.get("margin"), rebalance=bool(ex.get("charge_rebalance")),
                                      open_=pn.fields.get("open"), bpd=cx.bpd)
         engine_info = {k: v for k, v in extras.items() if k not in ("events", "state")}
         engine_info["_events"] = extras["events"]; engine_info["_state"] = extras["state"]

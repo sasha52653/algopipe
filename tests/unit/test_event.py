@@ -331,3 +331,18 @@ def test_rebalance_charge_and_no_funding_is_no_coverage():
     assert abs(a["gross"].sum() - (0.5 - 1 / 3)) < 1e-12                       # the fixed-notional policy earns on a round trip of the price
     assert abs((a["fees"].sum() - b["fees"].sum()) - 0.001 * (0.5 + 1 / 3)) < 1e-12   # and trades 0.5 and 0.333 of notional to do it
     assert (a["funding_cov"].dropna() == 0).all()
+
+
+def test_both_engines_charge_the_same_for_holding_fixed_notionals():
+    from bt.engine.vector import simulate
+    rng = np.random.default_rng(5); T, N, H = 80, 4, 3
+    close = 100 * np.cumprod(1 + rng.normal(0, 0.02, (T, N)), 0); ret = np.vstack([np.full((1, N), np.nan), close[1:] / close[:-1] - 1])
+    Wt = rng.normal(0, 0.2, (T, N)); fee = np.full(N, 0.0005); slip = np.full(N, 0.0003); times = np.arange(T, dtype=np.int64) * 14400 * 10**9
+    fund = rng.normal(0, 1e-4, (T, N)); sig = np.full((T, N), 0.02)
+    v = simulate(Wt, H, times, list("abcd"), close, ret, fund, fee, slip, 10, T, rebalance=True).bars
+    e, _ = simulate_event(Wt, H, times, list("abcd"), close, close, close, ret, fund, sig, fee, slip, 10, T, rebalance=True)
+    v0 = simulate(Wt, H, times, list("abcd"), close, ret, fund, fee, slip, 10, T).bars
+    m = v["phase"] == "measure"
+    for c in ("gross", "fees", "slippage", "funding", "net", "turnover"):
+        assert np.abs(v.loc[m, c].to_numpy() - e.bars.loc[e.bars["phase"] == "measure", c].to_numpy()).max() < 1e-12, c
+    assert v.loc[m, "fees"].sum() < v0.loc[m, "fees"].sum() and abs(v.loc[m, "gross"].sum() - v0.loc[m, "gross"].sum()) < 1e-12

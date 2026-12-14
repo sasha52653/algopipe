@@ -135,7 +135,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                    ret: np.ndarray, funding: np.ndarray | None, sigma: np.ndarray, fee: np.ndarray, slip: np.ndarray, start: int, end: int,
                    delay: int = 0, rules: Rules | None = None, rebook=None, execution: dict | None = None, maker_fee: np.ndarray | None = None,
                    impact=None, margin: dict | None = None, open_: np.ndarray | None = None, lots_from: int | None = None,
-                   trade_from: int | None = None, bpd: int = 6, fallback=None, close_missing: bool = True) -> tuple[Ledger, dict]:
+                   trade_from: int | None = None, bpd: int = 6, fallback=None, close_missing: bool = True, rebalance: bool = False) -> tuple[Ledger, dict]:
     """Wt: sub-book weights decided at each bar (n_times, n_instruments). start: first measured bar; end: one past the
     last. Lots are opened from start - hold - delay - 1 (lots_from) and trading starts there too (trade_from), the
     vectorized engine's convention; the research maker simulation started its lots H-1 bars before trading.
@@ -192,6 +192,8 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
         Q[t] = q
         g = q * r[t]
         fee_t = pend_fee; slip_t = pend_slip; turn_t = pend_turn
+        if rebalance:                                                   # a weight is a fixed notional: the bar's move is traded back (as taker), as in the vector engine
+            back = np.abs(g); fee_t = fee_t + fee * back; slip_t = slip_t + slip * back; turn_t = turn_t + back.sum()
         if posted is not None:
             pb, ps, dpost, post, ok0 = posted
             ok = ok0 & np.isfinite(low[t]) & np.isfinite(high[t]) & np.isfinite(close[t])

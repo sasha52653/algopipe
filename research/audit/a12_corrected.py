@@ -1,7 +1,8 @@
 """The learned model (model C, 5 long / 5 short on Hyperliquid) after the audit's fixes: the same walk-forward as before
 (retrained every 90 days from October 2024 on everything earlier, to 24 November 2026), on a panel whose fill uses past
 bars only, with a new position needing a bar the venue reported. Three runs of the one frozen strategy, nothing tuned:
-  as_before      trades at the close that forms the signal
+  rebalancing_free  as every run before 14 December: holding a fixed notional through a move costs nothing
+  standard          the cost spec as it is now: those trades are charged (trades at the close that forms the signal)
   one_bar_late   trades one 4h bar after the signal
   costs_doubled  as_before with fees and slippage doubled
 Before the fixes the first run gave +67.9 %/yr, t 3.33 (2024 -6.2%, 2025 +63.0%, 2026 +89.1%).
@@ -27,8 +28,8 @@ def main(cfg_path, out):
     P.use("4h"); res["panel"] = fill_change(P.sess.panel(P.dk)); print("panel", json.dumps(res["panel"]), flush=True)
     late = copy.deepcopy(P.ex); late["fill"]["delay_bars"] = 1
     dbl = copy.deepcopy(P.ex); dbl["cost_multiplier"] = 2.0
-    reb = copy.deepcopy(P.ex); reb["charge_rebalance"] = True                 # audit finding 15: holding fixed notionals trades each bar's move back
-    for name, ex in (("as_before", P.ex), ("one_bar_late", late), ("costs_doubled", dbl), ("rebalancing_charged", reb)):
+    free = copy.deepcopy(P.ex); free["charge_rebalance"] = False              # audit finding 15: the cost spec now charges the trades that hold each notional fixed
+    for name, ex in (("rebalancing_free", free), ("standard", P.ex), ("one_bar_late", late), ("costs_doubled", dbl)):
         s = copy.deepcopy(base); s["name"] = base["name"] + " / " + name; keep = P.ex; P.ex = ex
         try:
             err = P.check(s)
