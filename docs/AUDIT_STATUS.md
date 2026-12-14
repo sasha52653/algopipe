@@ -30,8 +30,10 @@ size of the effect was checked on the data; "open" means nothing was changed.
 
 ## Results re-measured after the fixes
 
-- Learned model (5 long, 5 short, walk-forward October 2024 to 24 November 2026): +54 to +64 %/yr across four pairs
-  of training seeds (t 2.8 to 3.4); +51.8 one bar late; +38.2 with costs doubled.
+- Learned model (5 long, 5 short, walk-forward October 2024 to 24 November 2026), configured seeds: +55.3 %/yr
+  (t 2.85) with rebalancing free, as every earlier run; +51.2 (t 2.64) with it charged, which is the standard from
+  14 December; then +47.7 one bar late and +30.0 with costs doubled. Across four other pairs of training seeds the
+  rebalancing-free result ranges from +54 to +64 (t 2.8 to 3.4).
 - Weak-signal library, selected again: daily book of 9 signals. Hyperliquid hidden months -10.4 %/yr (t -0.48).
   Binance hidden months +75.4 %/yr (t 1.65), of which funding +69.8. The 4h book has 2 signals and is not judged.
 - Binance carry claims as one Binance book (7 distinct signals of 16 with t >= 2): development +34.2 %/yr (t 4.11);
