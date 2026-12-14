@@ -1,6 +1,6 @@
 """Model C improvement round 2: five changes against the baseline on two sets, rules in improve2_protocol.json (frozen
 before any fit). Usage: improve2.py pilots/council_tf_11.json hl|bn|compare OUT_DIR"""
-import copy, json, os, sys
+import copy, gc, json, os, sys
 import numpy as np, pandas as pd
 import features as F
 from pilot.loop import Pilot, load_config
@@ -89,6 +89,7 @@ def run_set(cfg_path, which, out_dir):
             continue
         s = P.ml_fill(variant(base, name, listed))
         P.refit = dict(refit0, every="30d") if name == "c1_refit30" else refit0
+        P.sess.panels.clear(); P.sess.ctx.clear(); gc.collect()             # the training job builds its own panels: this process holds none meanwhile
         try:
             sig = np.asarray(P.ml_signal(s), float)
         finally:
