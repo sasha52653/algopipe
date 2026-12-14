@@ -65,7 +65,7 @@ def load(path_or_obj) -> dict:
         raise InvalidSpec("a stop, take_profit or trailing_stop rule acts on lots, and with hold_bars 1 every lot is replaced at the next close before a stop can act; "
                           "use hold_bars >= 2 (a basket can use exclude_after_rise instead)")
     for st in s["signal"].get("post", []):
-        if st["op"] not in ("demean_within", "demean", "rank", "zscore", "clip"):
+        if st["op"] not in ("demean_within", "demean", "rank", "zscore", "clip", "minus_funding"):
             raise InvalidSpec(f"post step {st['op']!r} is not available yet")
         for k in {"clip": ("lo", "hi"), "demean_within": ("by",)}.get(st["op"], ()):
             if k not in st:
@@ -113,6 +113,16 @@ def _post_steps(x: np.ndarray, steps: list, cx: Context) -> np.ndarray:
                 x = (x - np.nanmean(x, axis=1, keepdims=True)) / np.nanstd(x, axis=1, keepdims=True)
         elif op == "clip":
             x = np.clip(x, st["lo"], st["hi"])
+        elif op == "minus_funding":
+            # the funding a long would pay over the hold, as the trailing mean funding per bar x bars, in the units of a
+            # vol-scaled label (/ sigma x sqrt(bars)): a long that pays a lot ranks lower, a short that pays a lot (deeply
+            # negative funding) ranks higher, so it is less likely to be shorted
+            if "funding" not in cx.panel.fields:
+                raise InvalidSpec("post step minus_funding needs funding in the data")
+            h = int(st.get("bars", 18)); n = max(1, int(round(float(st.get("lookback_days", 3)) * cx.bpd)))
+            f = pd.DataFrame(np.nan_to_num(np.asarray(cx.panel["funding"], float))).rolling(n, min_periods=n).mean().to_numpy()
+            with np.errstate(invalid="ignore", divide="ignore"):
+                x = x - float(st.get("weight", 1.0)) * f * h / (np.asarray(cx.get("sigma"), float) * np.sqrt(h))
         else:
             raise InvalidSpec(f"post step {op!r} is not available yet")
     return x

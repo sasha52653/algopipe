@@ -65,7 +65,10 @@ def fwd_ret(cx: Context, bars: int, vol_scaled: bool = False, demean_within: dic
 
 
 @label("resid2_fwd")
-def resid2_fwd(cx: Context, bars: int, vol_scaled: bool = True, demean_within: dict | None = None, clip: float | None = None) -> np.ndarray:
+def resid2_fwd(cx: Context, bars: int, vol_scaled: bool = True, demean_within: dict | None = None, clip: float | None = None,
+               net_of_funding: bool = False) -> np.ndarray:
+    """net_of_funding: less the funding a long pays over the same bars (t, t + bars] (a short receives it), so the label
+    is what a position earns after funding, not before."""
     H = bars
     lc = np.log(pd.DataFrame(cx.panel["close"]))
     fwd = lc.shift(-H) - lc
@@ -76,6 +79,11 @@ def resid2_fwd(cx: Context, bars: int, vol_scaled: bool = True, demean_within: d
     fwd_a = a.rolling(H, min_periods=H).sum().shift(-H)
     bf, ba = pd.DataFrame(cx.get("beta_btc2")), pd.DataFrame(cx.get("beta_alt2"))
     res = (fwd - bf.mul(fwd_f, axis=0) - ba.mul(fwd_a, axis=0)).where(pd.DataFrame(cx.universe))
+    if net_of_funding:
+        if "funding" not in cx.panel.fields:
+            raise ValueError("net_of_funding needs funding in the training data (tables: funding)")
+        cf = pd.DataFrame(np.nan_to_num(np.asarray(cx.panel["funding"], float))).cumsum()
+        res = res - (cf.shift(-H) - cf)
     z = (res / (pd.DataFrame(cx.get("sigma")) * np.sqrt(H))) if vol_scaled else res
     z = z.to_numpy()
     if demean_within:

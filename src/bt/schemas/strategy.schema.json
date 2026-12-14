@@ -160,7 +160,8 @@
          "rank",
          "zscore",
          "clip",
-         "neutralize"
+         "neutralize",
+         "minus_funding"
         ]
        }
       }

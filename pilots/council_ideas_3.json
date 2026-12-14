@@ -5,7 +5,7 @@
   "store": "~/algopipe-research/btstore",
   "runs": "~/algopipe-runs",
   "out": "~/algopipe-runs/pilots/council-ideas-3",
-  "bt_fingerprint": "4884df91c0591a29",
+  "bt_fingerprint": "49d7266a643ca12b",
   "model": {
     "id": "anthropic/claude-sonnet-5.5",
     "key_file": "~/.config/algopipe/openrouter.key",

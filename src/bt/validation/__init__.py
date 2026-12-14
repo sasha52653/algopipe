@@ -146,7 +146,7 @@ class Session:
             self.log(f"training rows from {src['data']}")
             parts.append(TR.rows(self.store, ds, src["universe"], cols, lab, src.get("rows_from"), src.get("rows_to"),
                                  ds.get("factor") or api.DEFAULT_FACTOR[ds["venue"]], labels_to=src.get("labels_to")))
-        train = {k: np.concatenate([p[k] for p in parts]) for k in ("X", "y", "t")}
+        train = {k: np.concatenate([p[k] for p in parts]) for k in ("X", "y", "t", "ins")}
         u = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}
         test = TR.rows(self.store, self.datas[key], u, cols, None, refit["from"], None, self.factor(key), panel=pn)
         every = splits.duration_ns(refit["every"], pn.bar)
@@ -155,7 +155,8 @@ class Session:
         blk = TR.blocks(to_ns(refit["from"]), int(mv.times[-1]) + bar_ns, every)
         self.log(f"walk-forward refits on {key}: {len(blk)} blocks, train rows {len(train['t'])}, test rows {len(test['t'])}")
         pred, info = TR.walk_forward(self.store, ms, train, test, blk, purge, ms.get("subsample_every_bars"), bar_ns,
-                                     tuple(refit.get("seeds", ms.get("seeds", [0, 1, 2]))), ms.get("min_train_rows", 5000), self.log, train_window_ns=tw)
+                                     tuple(refit.get("seeds", ms.get("seeds", [0, 1, 2]))), ms.get("min_train_rows", 5000), self.log, train_window_ns=tw,
+                                     listed=ms.get("train_listed"))
         wide = np.full(mv.shape, np.nan)
         ti = np.searchsorted(mv.times, test["t"]); ii = pd.Categorical(test["ins"], categories=list(mv.instruments)).codes
         ok = np.isfinite(pred)

@@ -741,7 +741,8 @@ class Pilot:
         s["signal"]["model_spec"] = {"type": ms.get("type", "lightgbm"), "params": ms.get("params") or {}, "features": {"columns": cols},
                                      "label": ms["label"], "train": train,
                                      "seeds": list(ml.get("seeds", [0, 1])), "subsample_every_bars": ml.get("subsample_every_bars"),
-                                     "min_train_rows": int(ml.get("min_train_rows", 2000))}
+                                     "min_train_rows": int(ml.get("min_train_rows", 2000)),
+                                     **({"train_listed": ms["train_listed"]} if ms.get("train_listed") else {})}
         return ST.load(s)
 
     def ml_signal(self, s: dict):

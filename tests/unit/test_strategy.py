@@ -168,3 +168,36 @@ def test_model_bundle_roundtrip(gx, tmp_path):
         f.write("\n")
     with pytest.raises(ValueError, match="changed"):
         models.load(st, mid)
+
+
+def test_label_net_of_funding_and_the_funding_penalty():
+    import numpy as np
+    from bt import labels as LB
+    from bt.strategy import build as B
+    class P:
+        def __init__(s, f): s.fields = {"funding": f}; s.f = f
+        def __getitem__(s, k): return s.f
+    class Cx:
+        bpd = 6
+        def __init__(s, f, sig): s.panel = P(f); s._sig = sig
+        def get(s, k, **p): return s._sig
+    f = np.zeros((40, 2)); f[:, 1] = 0.001                                    # coin 1: longs pay 10 bps a bar
+    cx = Cx(f, np.full((40, 2), 0.01))
+    x = B._post_steps(np.zeros((40, 2)), [{"op": "minus_funding", "bars": 18, "lookback_days": 3}], cx)
+    assert np.isnan(x[:17]).all() and abs(x[30, 1] - (-0.001 * 18 / (0.01 * np.sqrt(18)))) < 1e-12 and x[30, 0] == 0
+    import inspect
+    assert "net_of_funding" in inspect.signature(LB.resid2_fwd).parameters
+
+
+def test_training_only_on_coins_listed_before_each_refit():
+    import numpy as np
+    from bt import train as TR
+    H = 4 * 3600 * 10**9; t = np.repeat(np.arange(200), 2).astype(np.int64) * H
+    ins = np.array(["binance:perp:AAAUSDT", "binance:perp:BBBUSDT"] * 200)
+    rng = np.random.default_rng(0); X = rng.normal(size=(400, 3)).astype(np.float32); y = rng.normal(size=400).astype(np.float32)
+    train = {"X": X, "y": y, "t": t, "ins": ins}; test = {"X": X[300:], "t": t[300:]}
+    blk = [(150 * H, 175 * H), (175 * H, 200 * H)]
+    model = {"type": "ridge", "params": {}}
+    _, a = TR.walk_forward(None, model, train, test, blk, H, None, H, seeds=(0,), min_train_rows=10, save_fits=False)
+    _, b = TR.walk_forward(None, model, train, test, blk, H, None, H, seeds=(0,), min_train_rows=10, save_fits=False, listed={"AAA": 0, "BBB": 160 * H})
+    assert b[0]["train_rows"] == a[0]["train_rows"] // 2 and b[1]["train_rows"] == a[1]["train_rows"]   # BBB counts only from the fit after its listing, with all its history

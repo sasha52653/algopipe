@@ -1,0 +1,21 @@
+{
+ "name": "model C improvement round 2 (14 December 2026)",
+ "frozen_before_any_fit": true,
+ "book": "specs/strategies/ref_modelC_top5_council.json unchanged (5 long / 5 short of the 100 most traded, held 18 4h bars), standard costs (specs/exec/hl_measured.json: 4.5 bps fee + 5.9 bps slippage a side, funding, rebalancing charged)",
+ "seeds": [0, 1, 2, 3, 4, 5, 6, 7],
+ "sets": {
+  "hl": "Hyperliquid, trades 2024-10-01 04:00 to 2026-11-25 00:00; trained on Hyperliquid and Binance (from 2022) rows before each refit; refit every 90 days from 2024-10-01 04:00",
+  "bn_matched": "Binance, trades 2024-08-01 04:00 to 2026-11-25 00:00 (after the model's design period); trained on Binance rows only; refit every 90 days from 2024-08-01 04:00; the book may hold a coin only while Hyperliquid's own book could hold it (the coin is in Hyperliquid's universe at that bar)"
+ },
+ "changes": {
+  "c1_refit30": "refit every 30 days instead of 90",
+  "c2_listed": "a fit trains only on coins already listed on Hyperliquid before that fit (with all their history); listing = the coin's first 4h bar on Hyperliquid in the store (from May 2023)",
+  "c3_funding": "score minus the funding a long would pay over the hold: trailing 3-day mean funding per bar x 18 bars / (sigma x sqrt 18), before the volatility-bucket re-centring",
+  "c4_hold5d": "hold 30 bars (5 days) instead of 18; same model",
+  "c5_netfund_stop": "label net of the funding paid over its 18 bars, plus a stop on shorts (2.5 sigma over 18 bars, checked at closes) - the two together, as the November research's combination"
+ },
+ "comparison": "each change against the baseline on the same days: daily net return of the change minus that of the baseline; paired t = mean / std x sqrt(days)",
+ "adoption_rule": "a change is adopted only if on BOTH sets its net return is above the baseline's AND the paired t is at least 2",
+ "what_adoption_means": "a better backtest on data already read; it goes to paper trading next to the current books, it does not replace them",
+ "reported_whatever_the_outcome": ["net %/yr, t, max drawdown, costs, funding for every variant and set", "paired difference and t", "by year"]
+}

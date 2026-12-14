@@ -228,16 +228,25 @@ def _fit_predict(model: dict, Xtr, ytr, Xte, seeds) -> tuple[np.ndarray, list[st
 
 def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_ns: int, subsample_bars: int | None,
                  bar_ns: int, seeds=(0, 1, 2), min_train_rows: int = 5000, log=None, save_fits: bool = True,
-                 train_window_ns: int | None = None) -> tuple[np.ndarray, list]:
-    """Returns (predictions aligned with test rows, [{block, train_rows, test_rows, fit}])."""
+                 train_window_ns: int | None = None, listed: dict | None = None) -> tuple[np.ndarray, list]:
+    """Returns (predictions aligned with test rows, [{block, train_rows, test_rows, fit}]).
+    listed: {asset: time it was first listed on the venue the model trades} - a fit trains only on rows of coins listed
+    there BEFORE that fit's block starts (all of their history), never on coins listed later."""
     if model.get("type", "lightgbm") not in MODEL_TYPES:
         raise ValueError(f"model type {model.get('type')!r} is not registered")
     pred = np.full(len(test["t"]), np.nan); info = []; last = (None, None, None, None)   # (training rows, models, texts, fit id)
     sub = np.isfinite(train["y"])
+    if listed is not None:
+        from .data.panel import asset_of
+        amap = {str(k).upper(): int(v) for k, v in listed.items()}
+        uniq, inv = np.unique(train["ins"].astype(str), return_inverse=True)
+        lt = np.array([amap.get(asset_of(i, {}).upper(), np.iinfo(np.int64).max) for i in uniq], np.int64)[inv]
     if subsample_bars:
         sub &= (train["t"] // bar_ns) % subsample_bars == 0
     for k, (s, e) in enumerate(blk):
         tr = sub & (train["t"] <= s - purge_ns)
+        if listed is not None:
+            tr &= lt < s
         if train_window_ns:
             tr &= train["t"] > s - purge_ns - train_window_ns
         te = (test["t"] >= s) & (test["t"] < e)
