@@ -50,7 +50,7 @@ def conditions(tops: list[str], bar: str) -> list[str]:
     out = []
     for f in tops:
         for c in CROSS:
-            out += [f"where(rank({sub(c)}) > 0.5, {f}, 0/0)", f"where(rank({sub(c)}) < 0.5, {f}, 0/0)"]
+            out += [f"where(rank({sub(c)}) > 0, {f}, 0/0)", f"where(rank({sub(c)}) < 0, {f}, 0/0)"]
         out += [f"where({sub(m)}, {f}, 0/0)" for m in MARKET]
     return out
 

@@ -256,8 +256,9 @@ def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.n
     if hedge is not None:                                                     # (beta known at the bar, the factor's forward return): each position
         beta, ff = hedge; beta = np.where(np.isfinite(beta), beta, np.nan)    # carries an opposite factor leg of beta, which is traded and pays costs too
         f = f - beta * ff[:, None]; legs = 1.0 + np.abs(beta)
+    from .loop import exits_inside
     pos = np.sign(np.where(uni & np.isfinite(x), x, 0.0))
-    ok = (pos != 0) & np.isfinite(f) & rows[:, None]
+    ok = (pos != 0) & np.isfinite(f) & exits_inside(rows, h)[:, None]         # the trade ends inside the window too
     ti, ci = np.nonzero(ok)
     if len(ti) < min_trades:
         return {"n": int(len(ti)), "error": f"only {len(ti)} trades (needs {min_trades})"}
@@ -350,7 +351,8 @@ def trade_profile(x: np.ndarray, open_: np.ndarray, high: np.ndarray, low: np.nd
     ti, ci = np.nonzero(sig[:-1] != 0)
     e = ti + 1; sd = sig[ti, ci]; ep = np.where(np.isfinite(open_[e, ci]) & (open_[e, ci] > 0), open_[e, ci], np.nan)
     u = np.ones(len(ti)) if unit == "pct" else vol[ti, ci]
-    ok = np.isfinite(ep) & np.isfinite(u) & (u > 0) & (e + L - 1 <= T - 1)
+    inside = np.zeros(T, bool); inside[:T - L] = rows[1:T - L + 1] & rows[L:]   # the entry bar and the last bar a trade may hold are in the window
+    ok = np.isfinite(ep) & np.isfinite(u) & (u > 0) & (e + L - 1 <= T - 1) & inside[ti]
     ti, ci, e, sd, ep, u = ti[ok], ci[ok], e[ok], sd[ok], ep[ok], u[ok]
     if not len(e):
         return {"n": 0, "error": f"only 0 trades (needs {min_trades})"}

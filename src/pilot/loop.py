@@ -152,6 +152,15 @@ def uses_ctx(s: dict) -> bool:
     return bool(CTX_RE.search(json.dumps({k: s.get(k) for k in ("signal", "portfolio", "risk")})))
 
 
+def exits_inside(rows: np.ndarray, h: int) -> np.ndarray:
+    """The bars of a window whose trade, held h bars, also ENDS inside the window: a measurement of [from, to) reads no
+    price or funding from to on, even when the panel goes further."""
+    out = np.zeros(len(rows), bool)
+    if 0 < h < len(rows):
+        out[:-h] = rows[:-h] & rows[h:]
+    return out
+
+
 def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, horizons=IC_HORIZONS, cost: float = 0.0,
                bars_per_year: float = 2190.0, q: float = 0.2, funding: np.ndarray | None = None) -> dict:
     """What the score earns per unit of time at each holding horizon h, after costs: a book long the top and short the
@@ -170,7 +179,7 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
     import warnings
     X = np.where(uni & np.isfinite(x), x, np.nan)
     rk = pd.DataFrame(X).rank(axis=1, pct=True).to_numpy()
-    top, bot = rk >= 1 - q, rk <= q
+    top, bot = rk > 1 - q, rk <= q                                              # the same number of names on both sides (12 and 12 of 60)
     n_ok = np.isfinite(rk).sum(1)
     px = np.where(close > 0, close, np.nan)                                   # simple returns: what a book earns (a log return
     lc = px                                                                   # understates a short's loss on a rise: -sigma^2/2 drag)
@@ -191,7 +200,7 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
             a = pd.DataFrame(np.where(ok, rk, np.nan)).rank(axis=1).to_numpy(); b = pd.DataFrame(np.where(ok, f, np.nan)).rank(axis=1).to_numpy()
             am = a - np.nanmean(a, 1, keepdims=True); bm = b - np.nanmean(b, 1, keepdims=True)
             ic = np.nansum(am * bm, 1) / np.sqrt(np.nansum(am ** 2, 1) * np.nansum(bm ** 2, 1))
-            good = rows & (n_ok >= 10) & np.isfinite(spread)
+            good = exits_inside(rows, h) & (n_ok >= 10) & np.isfinite(spread)
             idx = np.flatnonzero(good)
             if len(idx) < 20:
                 continue

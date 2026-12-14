@@ -2,7 +2,7 @@
 the scheduler's moves, the council flow on the golden data with fake models (claim -> coherent -> implemented -> one shot,
 kept across campaigns), the venue brief and the machine screen's formulas."""
 import copy, io, json, os
-import numpy as np, pytest
+import numpy as np, pandas as pd, pytest
 from pilot import loop as LP, council as CO, mech as M, mech_council as MC, brief as BR, enumerate as EN, screen as SC
 from test_pilot import cfg, strat  # noqa: F401
 from test_council import Fake, make, SPEC
@@ -247,7 +247,7 @@ def test_machine_screen_formulas_and_one_false_discovery_control():
     tr = EN.transforms(["oi_turn()"], "4h")
     assert tr == ["delta(oi_turn(), 6)", "ts_rank(oi_turn(), 180)"]
     cd = EN.conditions(["mom(bars=6)"], "1h")
-    assert "where(rank(logadv_rel()) > 0.5, mom(bars=6), 0/0)" in cd and "where(mkt(bars=24) < 0, mom(bars=6), 0/0)" in cd and len(cd) == 2 * len(EN.CROSS) + len(EN.MARKET)
+    assert "where(rank(logadv_rel()) > 0, mom(bars=6), 0/0)" in cd and "where(mkt(bars=24) < 0, mom(bars=6), 0/0)" in cd and len(cd) == 2 * len(EN.CROSS) + len(EN.MARKET)
     for f in tr + cd + base:
         if "ext(" not in f:
             LP.E.parse(f, 6)
@@ -494,3 +494,26 @@ def test_the_council_measures_trade_rules_and_named_coins(idea_cfg, tmp_path, mo
     assert all(v["coins"] <= 2 for v in r["t2"]) and r["t2"][0]["n"] < r["t3"][0]["n"] and r["t3"][0]["coins"] > 2      # the named coins only
     assert "none of the named coins" in r["t4"][0]["error"]
     j = M.judge(tr, r["t1"], 2.0, co.ms); assert j["unit"] == "bps/trade" and j["state"] in ("holds", "weak", "fails")
+
+
+def test_a_window_reads_nothing_after_its_end_and_the_fifths_are_even():
+    """Audit findings 8, 10, 13: prices and funding at or after a window's end change no result; the top and bottom
+    fifths hold the same number of names; the screen's two halves are halves."""
+    from pilot.loop import ic_profile, exits_inside
+    from bt.strategy import expr as E
+    rng = np.random.default_rng(3); T, N = 900, 60; c = 100 * np.cumprod(1 + rng.normal(0, 0.01, (T, N)), 0)
+    x = rng.normal(size=(T, N)); uni = np.ones((T, N), bool); rows = np.zeros(T, bool); rows[100:600] = True
+    assert exits_inside(rows, 6).sum() == 494 and not exits_inside(rows, 6)[594:].any()
+    wild = c.copy(); wild[600:] *= rng.uniform(0.2, 5.0, (T - 600, N)); fund = rng.normal(0, 1e-4, (T, N)); wf = fund.copy(); wf[600:] = 0.5
+    o = np.vstack([c[:1], c[:-1]]); wo = np.vstack([wild[:1], wild[:-1]]); wo[:601] = o[:601]
+    assert ic_profile(x, c, uni, rows, horizons=(1, 6), cost=0.001, funding=fund) == ic_profile(x, wild, uni, rows, horizons=(1, 6), cost=0.001, funding=wf)
+    a, b = (M.timing_profile(x, p, uni, rows, 6, 0.001, f, 6, 20, 5) for p, f in ((c, fund), (wild, wf)))
+    assert a == b
+    ex = {"stop": 0.02, "target": 0.03, "limit": 12}
+    a, b = (M.trade_profile(np.where(np.arange(T)[:, None] % 7 == 0, x, np.nan), op, np.maximum(op, p) * 1.001, np.minimum(op, p) * 0.999, p, uni, rows, ex, 0.0005, f, min_trades=20, min_clusters=5)
+            for op, p, f in ((o, c, fund), (wo, wild, wf)))
+    assert a == b and a["n"] > 100
+    rk = pd.DataFrame(x[:1]).rank(axis=1, pct=True).to_numpy()
+    assert (rk > 0.8).sum() == (rk <= 0.2).sum() == 12
+    cd = EN.conditions(["mom(bars=6)"], "4h")
+    assert cd and not any("> 0.5" in q or "< 0.5" in q for q in cd)

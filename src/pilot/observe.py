@@ -166,14 +166,14 @@ def relate(x, y, uni, rows) -> dict:
 
 
 def sort(x, close, uni, rows, hold, cost: float, bpy: float, funding=None) -> dict:
-    from .loop import ic_profile
+    from .loop import ic_profile, exits_inside
     from .mech import forward
     m = uni & rows[:, None] & np.isfinite(x); rk = _ranks(x, m); out = {}
     prof = ic_profile(x, close, uni, rows, horizons=tuple(hold), cost=cost, bars_per_year=bpy, funding=funding)
     for h in hold:
         if h >= len(close) - 1:
             out[h] = {"error": "the hold is longer than the data"}; continue
-        f = forward(close, funding, h); ok = m & np.isfinite(f); good = ok.sum(1) >= 10
+        f = forward(close, funding, h); ok = m & np.isfinite(f) & exits_inside(rows, h)[:, None]; good = ok.sum(1) >= 10
         if good.sum() < 20:
             out[h] = {"error": "fewer than 10 coins with a value on most bars"}; continue
         fm = np.where(ok, f, np.nan)
@@ -190,6 +190,7 @@ def sort(x, close, uni, rows, hold, cost: float, bpy: float, funding=None) -> di
 
 def event(x, close, uni, rows, hold, cost: float, bpd: int, funding=None) -> dict:
     from .mech import forward, timing_profile
+    from .loop import exits_inside
     out = {}
     for h in hold:
         r = timing_profile(x, close, uni, rows, h, cost, funding, bars_per_day=bpd, min_trades=15, min_clusters=8)
@@ -198,7 +199,7 @@ def event(x, close, uni, rows, hold, cost: float, bpd: int, funding=None) -> dic
         f = forward(close, funding, h); base = uni & np.isfinite(f)
         with np.errstate(invalid="ignore"):
             mk = np.nansum(np.where(base, f, 0.0), 1) / np.maximum(base.sum(1), 1)
-        pos = np.sign(np.where(uni & np.isfinite(x), x, 0.0)); ok = (pos != 0) & np.isfinite(f) & rows[:, None]
+        pos = np.sign(np.where(uni & np.isfinite(x), x, 0.0)); ok = (pos != 0) & np.isfinite(f) & exits_inside(rows, h)[:, None]
         rel = float((pos * (f - mk[:, None]))[ok].mean()) * 1e4
         out[h] = {**r, "gross_vs_average_coin": round(rel, 1), "long_share": round(float((pos[ok] > 0).mean()), 2)}
     return out
