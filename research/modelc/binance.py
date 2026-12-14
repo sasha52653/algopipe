@@ -31,13 +31,17 @@ def window(b, frm, to):
             "sharpe": round(float(d.mean() / d.std() * 365 ** 0.5), 2), "maxdd_pct": round(float((eq.cummax() - eq).max()) * 100, 1)}
 
 
-def main(cfg_path, out):
+def setup(cfg_path, more_data: dict | None = None):
+    """The harness of the Binance run and its strategy (the same config gives the same cached predictions)."""
     c = load_config(cfg_path); c["name"] = c["campaign"] = "modelc-binance"; c["out"] = "~/algopipe-runs/pilots/modelc-binance"
     for k in ("kb", "paper_enroll", "memory", "reference"):
         c.pop(k, None)
+    hl = c["data"].get("hl_dev")
     bn = dict(c["data"]["bn_dev"], snapshot=F.SNAP, tables=["bars", "funding"], to="2026-12-01 00:00", precision="float32")
     bn["from"] = "2020-12-01 00:00"
     c["data"] = {"bn_dev": bn, "bn_tail": dict(bn, **{"from": "2025-06-15 00:00"})}
+    for k, f in (more_data or {}).items():
+        c["data"][k] = f(hl)
     t = c["timeframes"]["4h"]; c["timeframes"] = {"4h": t}
     t["dev"] = {"data": "bn_dev", "from": START, "to": F.END}
     t["validation"] = {"gate": t["validation"]["gate"], "windows": [{"name": "unused_tail", "data": "bn_tail", "from": F.END, "to": "2026-12-01 00:00"}]}
@@ -45,6 +49,11 @@ def main(cfg_path, out):
     t["ml"] = dict(t["ml"], refit={"every": "90d", "from": START}, seeds=list(range(8)), compute={"vps_workers": 1}, train_extra=[], train_note="Binance data up to each refit")
     P = Pilot(c, None, log=lambda m: print(m, flush=True))
     base = json.load(open("specs/strategies/ref_modelC_top5_council.json")); base["universe"] = dict(base["universe"], venue="binance")
+    return P, base
+
+
+def main(cfg_path, out):
+    P, base = setup(cfg_path)
     res = {"research_november": {"design_period_top5_pct_yr": 74.7, "after_design_top5_pct_yr": 55.8, "after_design_maxdd_pct": 72.9, "note": "the research's own engine and cost levels"}}
     free = copy.deepcopy(P.ex); free["charge_rebalance"] = False
     late = copy.deepcopy(P.ex); late["fill"]["delay_bars"] = 1
