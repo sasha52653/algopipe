@@ -134,10 +134,13 @@ def rows(store, data_spec: dict, universe: dict, cols: list, label_spec: dict | 
         m &= (t < to_ns(rows_to))[:, None]
     ti, ii = np.nonzero(m)
     X = np.empty((len(ti), len(cols)), dtype=np.float32)
+    shared = {"ret", "lret", "sigma", "beta", "beta_btc2", "beta_alt2", "alt_ret", "factor_ret"}   # cheap bases many columns are built from
     for j, (_, f, p) in enumerate(cols):
         X[:, j] = values(cx, f, p)[ti, ii]
-        if f != "expr":                                            # the column is taken: its full array need not stay cached with the 60 others
-            cx.cache.pop((f, tuple(sorted(p.items()))), None)      # (what it was built from stays; a later column that needs it computes it again, identically)
+        # the column is taken: neither its full array nor those it was built from (a rank is built from its raw input)
+        # stay cached with the 60 others; a later column that needs one computes it again, identically
+        for k in [k for k in cx.cache if k[0] not in shared]:
+            del cx.cache[k]
     X[~np.isfinite(X)] = np.nan
     out = {"X": X, "t": t[ti], "ins": np.array(mv.instruments)[ii].astype(str)}
     out["y"] = LB.compute(cx, label_spec)[ti, ii].astype(np.float32) if label_spec else np.full(len(ti), np.nan, np.float32)
