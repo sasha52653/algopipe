@@ -36,9 +36,13 @@ def overlap(Wt: np.ndarray, H: int) -> np.ndarray:
 
 
 def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, close: np.ndarray, ret: np.ndarray,
-             funding: np.ndarray | None, fee: np.ndarray, slip: np.ndarray, start: int, end: int, delay: int = 0, impact=None) -> Ledger:
+             funding: np.ndarray | None, fee: np.ndarray, slip: np.ndarray, start: int, end: int, delay: int = 0, impact=None,
+             rebalance: bool = False) -> Ledger:
     """impact(t_index_array, abs_trade) -> impact cost of the taker trades at close t (taker_impact fills); booked with
-    the other costs of that trade in row t + 1."""
+    the other costs of that trade in row t + 1.
+    A weight is a fixed notional: after a bar's move the position is worth W x (1 + r), and holding W again means trading
+    |W x r| back. The returns here are those of that policy; its trades are free unless rebalance is set, which charges
+    them as taker trades in the bar that caused them (execution "charge_rebalance")."""
     T, N = Wt.shape
     m0 = start; start = max(0, m0 - hold_bars - delay - 1)                 # first decision bar
     D = np.zeros_like(Wt); D[start:end] = Wt[start:end]
@@ -51,6 +55,8 @@ def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, clo
     r = np.nan_to_num(ret)
     g_i = Wp * r
     fee_i, slip_i = dWp * fee[None, :], dWp * slip[None, :]
+    if rebalance:
+        back = np.abs(g_i); fee_i = fee_i + back * fee[None, :]; slip_i = slip_i + back * slip[None, :]; dWp = dWp + back
     dW = np.diff(W, axis=0, prepend=np.zeros((1, N)))                      # trade at close t
     imp = impact(np.arange(T), np.abs(dW)) if impact is not None else None
     if imp is not None:
@@ -59,7 +65,7 @@ def simulate(Wt: np.ndarray, hold_bars: int, times: np.ndarray, instruments, clo
         f_i = -Wp * np.nan_to_num(funding)
         known = np.isfinite(funding)
     else:
-        f_i = np.zeros_like(Wp); known = np.ones_like(Wp, bool)
+        f_i = np.zeros_like(Wp); known = np.zeros_like(Wp, bool)             # no funding applied is no funding covered
     rows = slice(start, end)
     gexp = np.abs(Wp).sum(1)
     with np.errstate(invalid="ignore", divide="ignore"):

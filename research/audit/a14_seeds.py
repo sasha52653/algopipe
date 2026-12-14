@@ -26,9 +26,9 @@ def main(cfg_path, out):
         err = P.check(copy.deepcopy(base)); k = ",".join(map(str, sd))
         if err:
             res[k] = {"error": err}; print(k, "ERROR", err, flush=True); continue
-        _, o = P.last; m = o["metrics"]; b = o["ledger"].bars; b = b[b["phase"] == "measure"]; yr = pd.to_datetime(b["time"]).dt.year
+        _, o = P.last; m = o["metrics"]; b = o["ledger"].bars; b = b[b["phase"] == "measure"]
         res[k] = {"net": round(float(m["net"]), 1), "t": round(float(m["tstat"]), 2), "maxdd": round(float(m["maxdd"]), 1),
-                  "by_year": {int(y): round(float(b.loc[yr == y, "net"].sum()) * 100, 1) for y in sorted(yr.unique())}}
+                  "by_year": F.by_year(b)}
         print(k, json.dumps(res[k]), flush=True); json.dump(res, open(out, "w"), indent=1)
         del P
     print("DONE", flush=True)

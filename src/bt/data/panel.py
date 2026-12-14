@@ -185,15 +185,23 @@ def latest_on_grid(df: pd.DataFrame, times: np.ndarray, insts: list, fields, pre
 
 def sum_on_grid(df: pd.DataFrame, times: np.ndarray, insts: list, fields, prefix: str, bar_ns: int) -> dict:
     """Interval tables (rows stamped at the end of their interval) on the bar grid: bar T sums the rows with time in
-    (T - bar, T]. Missing (not zero) before the table's first row and after its last, so coverage gaps stay visible."""
+    (T - bar, T]. A row whose avail_time is later than its interval's end counts in the bar where it became known, not
+    in the bar it describes; a row from before the grid's first interval is left out (not piled into the first bar).
+    Missing (not zero) before the table's first row and after its last, so coverage gaps stay visible."""
     out = {f"{prefix}.{k}": np.full((len(times), len(insts)), np.nan) for k in fields}
     if not len(df):
         return out
     df = df[df["instrument"].isin(insts)]
-    lo, hi = int(df["time"].min()), int(df["time"].max())
+    if not len(df):
+        return out
+    tt = df["time"].to_numpy(np.int64)
+    if "avail_time" in df.columns:
+        av = pd.to_numeric(df["avail_time"], errors="coerce").to_numpy(np.float64)
+        tt = np.where(np.isfinite(av), np.maximum(tt, np.nan_to_num(av, nan=0.0).astype(np.int64)), tt)
+    lo, hi = int(tt.min()), int(tt.max())
     covered = (times - bar_ns >= lo - 3600 * 10**9) & (times <= hi)
-    b = np.searchsorted(times, df["time"].to_numpy(np.int64), side="left")    # the bar whose interval holds the row
-    keep = b < len(times)
+    b = np.searchsorted(times, tt, side="left")                               # the bar whose interval holds the row
+    keep = (b < len(times)) & (tt > times[0] - bar_ns)
     col = {c: j for j, c in enumerate(insts)}; j = df["instrument"].astype(str).map(col).to_numpy()
     for k in fields:
         a = np.zeros((len(times), len(insts)))

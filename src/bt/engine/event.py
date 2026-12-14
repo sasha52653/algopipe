@@ -379,8 +379,11 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
             dt = np.where(want, d, 0.0)
             if maker:
                 age = np.zeros(N)
-        if np.any(dt) or extra.any():
-            a = np.abs(dt)
+        # a share stopped out inside the bar was really sold there; when the close's target buys it back (a new lot of the
+        # same coin), the trade to the target alone hides both legs: charge what the two trades exceed it by
+        redo = np.maximum(np.abs(cut) + np.abs(target - (q - cut)) - np.abs(d), 0.0); redo[redo <= TINY] = 0.0
+        if np.any(dt) or extra.any() or redo.any():
+            a = np.abs(dt) + redo
             cf = fee * a; cs = slip * a + extra
             if impact is not None:
                 cs = cs + impact(t, a)
@@ -396,7 +399,7 @@ def simulate_event(Wt: np.ndarray, hold: int, times: np.ndarray, instruments, cl
                          "gross": G[sl], "fees": FE[sl], "slippage": SL[sl], "funding": FU[sl]})
     bars["net"] = bars["gross"] + bars["fees"] + bars["slippage"] + bars["funding"]
     bars["gross_exposure"] = GX[sl]; bars["net_exposure"] = NX[sl]; bars["turnover"] = TU[sl]
-    bars["funding_cov"] = CV[sl] if known is not None else np.where(GX[sl] > 0, 1.0, np.nan)
+    bars["funding_cov"] = CV[sl] if known is not None else np.where(GX[sl] > 0, 0.0, np.nan)      # no funding applied is no funding covered
     ti, ii = np.nonzero(Q[sl] != 0); ti = ti + d0
     positions = pd.DataFrame({"time": times[ti], "instrument": ins[ii], "weight": Q[ti, ii], "price": close[ti, ii]})
     parts = []

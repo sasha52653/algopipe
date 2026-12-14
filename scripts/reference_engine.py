@@ -168,10 +168,14 @@ def simulate(Wt, hold, close, high, low, ret, fund, sigma, fee, slip, start, end
         traded = [0.0] * N
         for j in range(N):
             d = target[j] - pos[j]
+            redo = max(abs(cut[j]) + abs(target[j] - (pos[j] - cut[j])) - abs(d), 0.0)      # a share stopped inside the bar and bought back at the close: both legs
+            redo = redo if redo > 1e-9 else 0.0
             if abs(d) > 1e-9:
                 owed_fee += fee[j] * abs(d); owed_slip += slip[j] * abs(d); pos[j] = target[j]; traded[j] = abs(d)
             elif target[j] == 0.0 and abs(pos[j]) <= 1e-9:
                 pos[j] = 0.0
+            if redo:
+                owed_fee += fee[j] * redo; owed_slip += slip[j] * redo; traded[j] += redo
             owed_slip += extra[j]
         if impact is not None and any(traded):
             owed_slip += float(np.sum(impact(t, np.array(traded))))

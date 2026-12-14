@@ -318,3 +318,16 @@ def test_take_profit_and_trailing_stop_exits():
     for bad in ({"rule": "take_profit", "pct": 0.05, "sigma": 2}, {"rule": "trailing_stop"}, {"rule": "trailing_stop", "pct": 1.5}, {"rule": "take_profit", "pct": 0.05, "check": "x"}):
         with pytest.raises(ValueError):
             parse_rules([bad], 4)
+
+
+def test_rebalance_charge_and_no_funding_is_no_coverage():
+    """Audit findings 14, 15: holding a fixed notional through a move trades the move back, and that can be charged; a
+    run with no funding applied does not report full funding coverage."""
+    from bt.engine.vector import simulate
+    T = 8; close = np.array([100, 100, 150, 100, 100, 100, 100, 100.0])[:, None]; ret = np.vstack([[np.nan], close[1:] / close[:-1] - 1])
+    Wt = np.zeros((T, 1)); Wt[0:6] = 1.0; fee = np.array([0.001]); slip = np.array([0.0]); times = np.arange(T, dtype=np.int64) * 14400 * 10**9
+    a = simulate(Wt, 1, times, ["x"], close, ret, None, fee, slip, 1, T).bars
+    b = simulate(Wt, 1, times, ["x"], close, ret, None, fee, slip, 1, T, rebalance=True).bars
+    assert abs(a["gross"].sum() - (0.5 - 1 / 3)) < 1e-12                       # the fixed-notional policy earns on a round trip of the price
+    assert abs((a["fees"].sum() - b["fees"].sum()) - 0.001 * (0.5 + 1 / 3)) < 1e-12   # and trades 0.5 and 0.333 of notional to do it
+    assert (a["funding_cov"].dropna() == 0).all()

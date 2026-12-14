@@ -132,6 +132,9 @@
    "type": "number",
    "exclusiveMinimum": 0
   },
+  "charge_rebalance": {
+   "type": "boolean"
+  },
   "margin": {
    "type": "object",
    "additionalProperties": false,

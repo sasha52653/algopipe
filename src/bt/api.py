@@ -99,8 +99,10 @@ def backtest(strategy, data, execution, store: Store, frm: str, to: str | None =
     impact = EX.impact_model(ex, adv_usd(pn, 7) if ex["fill"]["type"] == "taker_impact" else None, sigma, cx.bpd)
     engine_info = {"engine": eng}
     if eng == "vector":
-        led = simulate(Wt, hold, pn.times, pn.instruments, pn["close"], ret, fund, fee, slip, start, end, delay, impact=impact)
+        led = simulate(Wt, hold, pn.times, pn.instruments, pn["close"], ret, fund, fee, slip, start, end, delay, impact=impact, rebalance=bool(ex.get("charge_rebalance")))
     else:
+        if ex.get("charge_rebalance"):
+            raise ValueError("charge_rebalance is implemented in the vectorized engine only (this strategy or execution needs the event engine)")
         from .engine.event import simulate_event, parse_rules
         led, extras = simulate_event(Wt, hold, pn.times, pn.instruments, pn["close"], pn["high"], pn["low"], ret, fund, sigma, fee, slip, start, end,
                                      delay, rules=parse_rules(s.get("risk"), hold), rebook=rebook, execution=ex["fill"],

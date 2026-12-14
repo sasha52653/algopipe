@@ -25,6 +25,18 @@ COLS = [["sp_share_3d", share(18)], ["sp_share_14d", share(84)], ["sp_imb_3d", i
         ["fund_rel_7d", "funding_ann(bars=42) - xs_median(funding_ann(bars=42))"]]
 
 
+def by_year(b) -> dict:
+    """Per calendar year, from the measured bars: the cumulative net return on fixed capital over the part of the year
+    measured (NOT annualized), the same annualized, and a t on DAILY returns - the definitions of the whole-period
+    metrics (a bar closing at 00:00 belongs to the day it ends)."""
+    day = pd.to_datetime(b["time"].to_numpy() - 1, unit="ns").floor("D"); d = b["net"].groupby(day.to_numpy()).sum(); yr = pd.DatetimeIndex(d.index).year; out = {}
+    for y in sorted(set(yr)):
+        x = d[yr == y]
+        out[int(y)] = {"net_pct": round(float(x.sum()) * 100, 1), "per_year_pct": round(float(x.mean()) * 365 * 100, 1), "days": int(len(x)),
+                       "t": round(float(x.mean() / x.std() * len(x) ** 0.5), 2) if len(x) > 2 and x.std() > 0 else None}
+    return out
+
+
 def setup(cfg_path, campaign="modelc-spot-features"):
     """The walk-forward harness of the model on Hyperliquid, October 2024 to 24 November 2026, and the baseline strategy."""
     c = load_config(cfg_path)
@@ -54,10 +66,7 @@ def main(cfg_path, out):
         if err:
             res[name] = {"error": err}; print(name, "ERROR", err, flush=True); continue
         _, o = P.last; m = o["metrics"]; b = o["ledger"].bars; b = b[b["phase"] == "measure"]
-        yr = pd.to_datetime(b["time"]).dt.year
-        per = {}
-        for y in sorted(yr.unique()):
-            x = b.loc[yr == y, "net"]; per[int(y)] = {"net_pct": round(float(x.sum()) * 100, 1), "t": round(float(x.mean() / x.std() * len(x) ** 0.5), 2) if x.std() > 0 else None, "bars": int(len(x))}
+        per = by_year(b)
         res[name] = {"net": round(float(m["net"]), 1), "t": round(float(m["tstat"]), 2), "sharpe": round(float(m["sharpe"]), 2), "gross": round(float(m["gross"]), 1),
                      "cost": round(float(m["cost"]), 1), "funding": round(float(m["funding"]), 1), "maxdd": round(float(m["maxdd"]), 1), "by_year": per}
         print(name, json.dumps(res[name]), flush=True)

@@ -218,3 +218,15 @@ def test_an_untraded_price_is_not_in_the_universe():
     p = Panel(t, ("a", "b"), "4h", {"close": close, "volume": vol})
     u = U.eligible(p, {})
     assert u[:, 0].all() and u[:17, 1].all() and not u[18:, 1].any()                      # six zero bars (a day) and it is out
+
+
+def test_interval_rows_count_when_known_and_not_before_the_grid():
+    """Audit finding 7: an interval row published after its interval's end lands in the bar where it became known; rows
+    from before the first bar's interval do not pile into the first bar."""
+    H = 3600 * 10**9; times = np.arange(10, 15) * 4 * H; bar = 4 * H
+    df = pd.DataFrame({"time": [9 * 4 * H - H, 10 * 4 * H, 11 * 4 * H, 12 * 4 * H], "avail_time": [9 * 4 * H - H, 10 * 4 * H, 11 * 4 * H + 60 * 10**9, 12 * 4 * H],
+                       "instrument": ["a"] * 4, "v": [100.0, 1.0, 2.0, 4.0]})
+    g = P.sum_on_grid(df, times, ["a"], ["v"], "x", bar)["x.v"][:, 0]
+    assert g[0] == 1.0 and g[1] == 0.0 and g[2] == 6.0                          # 100 (too early) is out; the late row is in the next bar
+    g0 = P.sum_on_grid(df.drop(columns="avail_time"), times, ["a"], ["v"], "x", bar)["x.v"][:, 0]
+    assert list(g0[:3]) == [1.0, 2.0, 4.0]

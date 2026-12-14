@@ -27,7 +27,8 @@ def main(cfg_path, out):
     P.use("4h"); res["panel"] = fill_change(P.sess.panel(P.dk)); print("panel", json.dumps(res["panel"]), flush=True)
     late = copy.deepcopy(P.ex); late["fill"]["delay_bars"] = 1
     dbl = copy.deepcopy(P.ex); dbl["cost_multiplier"] = 2.0
-    for name, ex in (("as_before", P.ex), ("one_bar_late", late), ("costs_doubled", dbl)):
+    reb = copy.deepcopy(P.ex); reb["charge_rebalance"] = True                 # audit finding 15: holding fixed notionals trades each bar's move back
+    for name, ex in (("as_before", P.ex), ("one_bar_late", late), ("costs_doubled", dbl), ("rebalancing_charged", reb)):
         s = copy.deepcopy(base); s["name"] = base["name"] + " / " + name; keep = P.ex; P.ex = ex
         try:
             err = P.check(s)
@@ -36,9 +37,7 @@ def main(cfg_path, out):
         if err:
             res[name] = {"error": err}; print(name, "ERROR", err, flush=True); continue
         _, o = P.last; m = o["metrics"]; b = o["ledger"].bars; b = b[b["phase"] == "measure"]
-        yr = pd.to_datetime(b["time"]).dt.year; per = {}
-        for y in sorted(yr.unique()):
-            x = b.loc[yr == y, "net"]; per[int(y)] = {"net_pct": round(float(x.sum()) * 100, 1), "t": round(float(x.mean() / x.std() * len(x) ** 0.5), 2) if x.std() > 0 else None}
+        per = F.by_year(b)
         res[name] = {"net": round(float(m["net"]), 1), "t": round(float(m["tstat"]), 2), "sharpe": round(float(m["sharpe"]), 2), "gross": round(float(m["gross"]), 1),
                      "cost": round(float(m["cost"]), 1), "funding": round(float(m["funding"]), 1), "maxdd": round(float(m["maxdd"]), 1), "by_year": per}
         print(name, json.dumps(res[name]), flush=True); json.dump(res, open(out, "w"), indent=1)
