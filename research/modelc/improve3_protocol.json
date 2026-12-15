@@ -1,0 +1,21 @@
+{
+ "name": "model C improvement round 3 (15 December 2026): cost and noise, not forecast",
+ "frozen_before_any_run": true,
+ "why": "Round 2 showed that a return gain of ten points a year cannot be told from luck on two years. Costs, funding paid and drawdown are measured far more precisely, so this round tests only changes meant to lower them, and judges each on what it is meant to change.",
+ "book_sets_seeds_costs": "as round 2 (improve2_protocol.json): the reference book, Hyperliquid from 2024-10-01 and Binance restricted to Hyperliquid's universe from 2024-08-01, both to 2026-11-25, 8 seeds, standard costs with rebalancing charged",
+ "changes": {
+  "r1_seeds16": "16 training seeds averaged instead of 8; nothing else",
+  "r2_band": "a no-trade band on the baseline: a held name stays while it ranks within the top (bottom) 10, portfolio keep = 5",
+  "r3_c5_band": "the same band on round 2's c5 (label net of funding + stop on shorts)",
+  "r4_voltarget": "the baseline scaled to 35% annual volatility on a 30-day lookback, scale at most 1.5 (what the council's paper book adds to this model)"
+ },
+ "reported_not_judged": "base and c5_netfund_stop are rerun for reference. c5 gets NO new verdict here: any rule written now would be written after seeing its round-2 numbers.",
+ "adoption_rules": {
+  "r1_seeds16": "net at or above the baseline's on both sets (averaging more seeds has no selection in it; the paired t is reported)",
+  "r2_band": "against base, on both sets: trading costs lower AND net not lower",
+  "r3_c5_band": "against c5_netfund_stop, on both sets: trading costs lower AND net not lower",
+  "r4_voltarget": "against base, on both sets: t higher AND maximum drawdown lower"
+ },
+ "what_adoption_means": "a better backtest on data already read; a candidate for a paper book, which starts only on the user's word",
+ "note": "the council's paper book (tf-11#16) is this same recipe with a different fit, a weight cap that does not bind at 5 names a side, and the volatility target tested as r4; it is not a second model, so no blend is tested"
+}
