@@ -115,7 +115,7 @@ class MechCouncil(Council):
     def parse(self, expr: str, bar: str):
         return E.parse(expr, int(86400 * 10**9 // BAR_NS[bar]))
 
-    def measure(self, preds: list[dict], on: dict | None = None) -> dict:
+    def measure(self, preds: list[dict], on: dict | None = None, detail: bool = False) -> dict:
         """{id: [each variant's result]} for the predictions, on their timeframes' development data, or on other data
         (on: {"data", "from", "to"}: the other exchange, the confirmation window), where a timing test needs fewer trades."""
         P, out = self.P, {}
@@ -167,7 +167,9 @@ class MechCouncil(Council):
                             if p.get("hedge"):                                # each trade against the factor (BTC), sized by the coin's beta at the bar
                                 fi = cx.fi; hg = (np.asarray(cx.get("beta"), float), M.forward(mv["close"][:, fi], fund[:, fi] if fund is not None else None, h))
                             r = M.timing_profile(x, mv["close"], uni, rows, h, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar],
-                                                 min_trades=mt, min_clusters=mc, hedge=hg)
+                                                 min_trades=mt, min_clusters=mc, hedge=hg, detail=detail)
+                            if r and "_ti" in r:                              # detail (timing tests): each trade's entry time, not its row
+                                r["_time"] = mv.times[r.pop("_ti")]
                             res.append({"combo": combo, "hold": h, **(r or {"error": "the hold is longer than the data"})})
                     for r_ in res[n0:]:
                         r_.update(cov)

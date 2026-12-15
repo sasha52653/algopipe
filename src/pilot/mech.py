@@ -244,12 +244,13 @@ def forward(close: np.ndarray, funding, h: int) -> np.ndarray:
 
 
 def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, h: int, cost: float, funding=None,
-                   bars_per_day: float = 24.0, min_trades: int = 50, min_clusters: int = 20, hedge=None) -> dict | None:
+                   bars_per_day: float = 24.0, min_trades: int = 50, min_clusters: int = 20, hedge=None, detail: bool = False) -> dict | None:
     """The sign of x as a position in each coin, held h bars: mean net return per trade (bps) after a round trip's costs and
     funding, with a t clustered by blocks of max(h, one day) bars (trades in a block share their market move). Also the t
     of the same trades before costs (t_gross: what a placebo is judged on, since a trade with no effect loses its costs)
     and of the OPPOSITE positions after their own costs (t_low, net_low: turning a trade round does not hand its costs
-    back). None when the hold is longer than the data."""
+    back). None when the hold is longer than the data. detail: also each trade's entry bar (_ti) and net return as taken
+    (_net) and turned round (_net_low), kept even when the trades are too few for a t."""
     if h >= len(close) - 1:
         return None
     f = forward(close, funding, h); legs = 1.0
@@ -260,19 +261,20 @@ def timing_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.n
     pos = np.sign(np.where(uni & np.isfinite(x), x, 0.0))
     ok = (pos != 0) & np.isfinite(f) & exits_inside(rows, h)[:, None]         # the trade ends inside the window too
     ti, ci = np.nonzero(ok)
-    if len(ti) < min_trades:
-        return {"n": int(len(ti)), "error": f"only {len(ti)} trades (needs {min_trades})"}
     g0 = pos[ti, ci] * f[ti, ci]; paid = 2.0 * cost * (legs[ti, ci] if hedge is not None else 1.0)
+    each = {"_ti": ti, "_net": g0 - paid, "_net_low": -g0 - paid} if detail else {}     # every trade: its entry bar and what it earned each way round
+    if len(ti) < min_trades:
+        return {"n": int(len(ti)), "error": f"only {len(ti)} trades (needs {min_trades})", **each}
     cl = ti // int(max(h, round(bars_per_day)))
     if len(np.unique(cl)) < min_clusters:
-        return {"n": int(len(g0)), "error": f"the trades fall in only {len(np.unique(cl))} separate periods (needs {min_clusters})"}
+        return {"n": int(len(g0)), "error": f"the trades fall in only {len(np.unique(cl))} separate periods (needs {min_clusters})", **each}
 
     def tc(v):
         m = float(v.mean()); g = pd.Series(v - m).groupby(cl).sum(); se = math.sqrt(float((g ** 2).sum())) / len(v)
         return m, (round(m / se, 2) if se > 0 else 0.0)
     (m, t), (_, tg), (ml, tl) = tc(g0 - paid), tc(g0), tc(-g0 - paid)
     return {"n": int(len(g0)), "clusters": int(len(np.unique(cl))), "net": round(m * 1e4, 1), "gross": round(float(g0.mean()) * 1e4, 1),
-            "t": t, "t_gross": tg, "t_low": tl, "net_low": round(ml * 1e4, 1), "coins": int(len(np.unique(ci)))}
+            "t": t, "t_gross": tg, "t_low": tl, "net_low": round(ml * 1e4, 1), "coins": int(len(np.unique(ci))), **each}
 
 
 EXIT_KEYS = ("stop", "target", "trail")
