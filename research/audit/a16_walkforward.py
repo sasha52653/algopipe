@@ -19,7 +19,7 @@ whatever its test. The sealed window is the timeframe's validation window. mode 
 other exchange, so its trades before the sealed window are taken on the tree's replication data (the venue it would
 trade on), not on its own development data.
 This READS THE SEALED MONTHS for claims that never went through a confirmation: it is one more look at that window.
-Usage: a16_walkforward.py CONFIG.json TREE_DIR OUT.json [dev|rep]"""
+Usage: a16_walkforward.py CONFIG.json TREE_DIR OUT.json [dev|rep] [CLAIM_ID: that claim only, or "list" to print the picked ids]"""
 import json, math, os, sys, tempfile
 import numpy as np, pandas as pd
 from pilot.loop import Pilot, load_config, dev_window
@@ -68,7 +68,10 @@ def walk(var, look, t0, t1, need_positive, mins=(15, 8)):
     return np.concatenate(T), np.concatenate(V), W, traded, n_m
 
 
-def main(cfg_path, tree_dir, out, mode="dev"):
+def main(cfg_path, tree_dir, out, mode="dev", only=None):
+    if only == "list":
+        cl = json.load(open(os.path.join(os.path.expanduser(tree_dir), "claims.json")))["claims"]
+        print(" ".join(c["id"] for c in cl.values() if c["status"] in ("coherent", "unreplicated", "unconfirmed", "shot"))); return
     cfg = load_config(cfg_path); tmp = tempfile.mkdtemp(prefix="a16-")
     rep = dict((cfg.get("tree") or {}).get("replicate") or {})
     cfg["out"] = os.path.join(tmp, "out"); cfg["campaign"] = "audit-a16"
@@ -78,7 +81,7 @@ def main(cfg_path, tree_dir, out, mode="dev"):
     rows = []
     for c in claims.values():
         m = next(p for p in c["predictions"].values() if p["kind"] == "main")
-        if c["status"] not in ("coherent", "unreplicated", "unconfirmed", "shot") or m["bar"] not in P.bars or m["expect"] not in ("high", "low"):
+        if (only and c["id"] != only) or c["status"] not in ("coherent", "unreplicated", "unconfirmed", "shot") or m["bar"] not in P.bars or m["expect"] not in ("high", "low"):
             continue
         bar = m["bar"]; p = dict(m, id="x" + "".join(ch for ch in c["id"] if ch.isalnum())[:10])
         P.use(bar); w = P.tcfg["validation"]["windows"][0]; cf = {"data": w["data"], "from": w["from"], "to": w["to"]}
