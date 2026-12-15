@@ -162,7 +162,7 @@ def exits_inside(rows: np.ndarray, h: int) -> np.ndarray:
 
 
 def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, horizons=IC_HORIZONS, cost: float = 0.0,
-               bars_per_year: float = 2190.0, q: float = 0.2, funding: np.ndarray | None = None) -> dict:
+               bars_per_year: float = 2190.0, q: float = 0.2, funding: np.ndarray | None = None, detail: bool = False) -> dict:
     """What the score earns per unit of time at each holding horizon h, after costs: a book long the top and short the
     bottom fifth of the universe by score (gross 1), each sub-book held h bars and staggered. For each h:
     [rank IC with the h-bar return, t of the spread BEFORE trading costs (non-overlapping bars), gross %/yr, cost %/yr,
@@ -175,7 +175,8 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
     better (they are bigger), so the IC rises with h; net per year is what to compare across horizons. rows: bars that
     count; cost: fee + slippage per side, as a fraction of traded notional. funding: the funding rate settled in each bar
     (positive: longs pay), same shape as close; with it every return is net of the funding a long pays over the hold, so a
-    book long high-funding coins is charged what it pays (and the short side credited)."""
+    book long high-funding coins is charged what it pays (and the short side credited). detail: out[("each", h)] also
+    holds each non-overlapping period's first bar and the net return of the long-top and of the long-bottom book."""
     import warnings
     X = np.where(uni & np.isfinite(x), x, np.nan)
     rk = pd.DataFrame(X).rank(axis=1, pct=True).to_numpy()
@@ -210,6 +211,8 @@ def ic_profile(x: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarr
             churn = float(np.nanmean(cr[ci])) if len(ci) else 1.0
             si = idx[::h]; sub = spread[si]; paid = 2 * cr[si] * cost            # what replacing the names costs at each of those bars
             t = tstat(sub); tn = tstat(sub / 2 - paid); tl = tstat(-sub / 2 - paid)
+            if detail:                                                         # each non-overlapping period: its first bar and what each book earned after costs
+                out[("each", h)] = (si, sub / 2 - paid, -sub / 2 - paid)
             gross = float(np.nanmean(spread[idx])) / 2 / h * bars_per_year
             cst = 2 * churn / h * cost * bars_per_year
             rd = lambda v: round(v, 2) if v is not None else None

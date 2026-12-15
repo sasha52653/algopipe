@@ -153,15 +153,19 @@ class MechCouncil(Council):
                         xe = M.exit_of(p, combo); bpd = 86400 * 10**9 / BAR_NS[bar]
                         try:
                             r = M.trade_profile(x, mv["open"], mv["high"], mv["low"], mv["close"], uni, rows, xe, cost, fund, bars_per_day=bpd,
-                                                vol=M.daily_vol(mv["close"], bpd) if xe.get("unit") == "vol" else None, min_trades=mt, min_clusters=mc)
+                                                vol=M.daily_vol(mv["close"], bpd) if xe.get("unit") == "vol" else None, min_trades=mt, min_clusters=mc, detail=detail)
+                            if r and "_ti" in r:
+                                r["_time"] = mv.times[r.pop("_ti")]
                         except Exception as e:                                # noqa: BLE001
                             r = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
                         res.append({"combo": combo, "hold": int(xe["limit"]), **(r or {"error": "the limit is longer than the data"}), **cov}); continue
                     for h in p["hold"]:
                         if p["test"] == "cross":
-                            r = ic_profile(x, mv["close"], cx.universe, rows, horizons=(h,), cost=cost, bars_per_year=bpy, funding=fund).get(h)
+                            pr = ic_profile(x, mv["close"], cx.universe, rows, horizons=(h,), cost=cost, bars_per_year=bpy, funding=fund, detail=detail); r = pr.get(h)
                             res.append({"combo": combo, "hold": h, "t": r[6], "t_gross": r[1], "t_low": r[7], "gross": r[2], "cost": r[3], "net": r[4]} if r and r[6] is not None else
                                        {"combo": combo, "hold": h, "error": "fewer than 10 coins with a value on most bars"})
+                            if ("each", h) in pr:                             # detail (cross tests): each period's first bar and both books' net returns
+                                si, a_, b_ = pr[("each", h)]; res[-1].update(_time=mv.times[si], _net=a_, _net_low=b_)
                         else:
                             hg = None
                             if p.get("hedge"):                                # each trade against the factor (BTC), sized by the coin's beta at the bar

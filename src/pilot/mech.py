@@ -324,7 +324,8 @@ def daily_vol(close: np.ndarray, bars_per_day: float, days: int = 30) -> np.ndar
 
 
 def trade_profile(x: np.ndarray, open_: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.ndarray, uni: np.ndarray, rows: np.ndarray, ex: dict,
-                  cost: float, funding=None, bars_per_day: float = 24.0, vol: np.ndarray | None = None, min_trades: int = 50, min_clusters: int = 20) -> dict | None:
+                  cost: float, funding=None, bars_per_day: float = 24.0, vol: np.ndarray | None = None, min_trades: int = 50, min_clusters: int = 20,
+                  detail: bool = False) -> dict | None:
     """A trade rule with managed exits, one position per coin at a time. The sign of x at a bar's close is the signal
     (> 0 long, < 0 short); the trade is entered at the NEXT bar's open and leaves at the first of:
       stop    an adverse move of ex["stop"] from the entry price
@@ -390,14 +391,15 @@ def trade_profile(x: np.ndarray, open_: np.ndarray, high: np.ndarray, low: np.nd
             keep[ids[i]] = True
             i = int(np.searchsorted(ee, xb[ids[i]], side="right"))
     ci, e, sd, ep, xb, xp, why = ci[keep], e[keep], sd[keep], ep[keep], xb[keep], xp[keep], why[keep]
-    if len(e) < min_trades:
-        return {"n": int(len(e)), "error": f"only {len(e)} trades (needs {min_trades})"}
     g0 = sd * (xp / ep - 1)
     if funding is not None:
         cf = np.cumsum(np.nan_to_num(np.asarray(funding, float)), 0); g0 = g0 - sd * (cf[xb, ci] - cf[e - 1, ci])
+    each = {"_ti": e, "_net": g0 - 2.0 * cost} if detail else {}             # every trade: its entry bar and what it earned
+    if len(e) < min_trades:
+        return {"n": int(len(e)), "error": f"only {len(e)} trades (needs {min_trades})", **each}
     cl = e // int(max(L, round(bars_per_day)))
     if len(np.unique(cl)) < min_clusters:
-        return {"n": int(len(e)), "error": f"the trades fall in only {len(np.unique(cl))} separate periods (needs {min_clusters})"}
+        return {"n": int(len(e)), "error": f"the trades fall in only {len(np.unique(cl))} separate periods (needs {min_clusters})", **each}
 
     def tc(v):
         m = float(v.mean()); g = pd.Series(v - m).groupby(cl).sum(); se = math.sqrt(float((g ** 2).sum())) / len(v)
@@ -406,7 +408,7 @@ def trade_profile(x: np.ndarray, open_: np.ndarray, high: np.ndarray, low: np.nd
     share = lambda w: round(float((why == w).mean()), 2)
     return {"n": int(len(e)), "clusters": int(len(np.unique(cl))), "net": round(m * 1e4, 1), "gross": round(float(g0.mean()) * 1e4, 1), "t": t, "t_gross": tg,
             "coins": int(len(np.unique(ci))), "win": round(float((g0 - 2.0 * cost > 0).mean()), 2), "bars_held": round(float((xb - e + 1).mean()), 1),
-            "ended": {"stop": share(1), "trail": share(2), "target": share(3), "time": share(0)}}
+            "ended": {"stop": share(1), "trail": share(2), "target": share(3), "time": share(0)}, **each}
 
 
 def rank_range_error(expr: str, grid: dict | None = None) -> str | None:
