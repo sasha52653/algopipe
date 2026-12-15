@@ -1,5 +1,6 @@
 """Model C improvement round 3: changes meant to lower cost and noise, each judged on what it is meant to change; rules
-in improve3_protocol.json (frozen before any run). Usage: improve3.py pilots/council_tf_11.json hl|bn|compare OUT_DIR"""
+in improve3_protocol.json (frozen before any run). Usage: improve3.py pilots/council_tf_11.json hl|bn|compare OUT_DIR [NAMES]
+x_c5_seeds16 (after the round, no verdict): the funding-aware version with 16 seeds, the two pieces that came out ahead."""
 import copy, gc, json, os, sys
 import numpy as np, pandas as pd
 import features as F
@@ -13,7 +14,7 @@ KEYS = ("net", "t", "maxdd", "cost", "funding", "gross")
 
 
 def variant(base, name, listed):
-    s = I2.variant(base, "c5_netfund_stop" if name in ("c5_netfund_stop", "r3_c5_band") else "base", listed); s["name"] = base["name"] + " / " + name
+    s = I2.variant(base, "c5_netfund_stop" if name in ("c5_netfund_stop", "r3_c5_band", "x_c5_seeds16") else "base", listed); s["name"] = base["name"] + " / " + name
     if name in ("r2_band", "r3_c5_band"):
         s["portfolio"] = dict(s["portfolio"], keep=5)
     if name == "r4_voltarget":
@@ -21,7 +22,7 @@ def variant(base, name, listed):
     return s
 
 
-def run_set(cfg_path, which, out_dir):
+def run_set(cfg_path, which, out_dir, order=ORDER):
     cfg = I2.config(cfg_path, which); cfg["name"] = cfg["campaign"] = f"modelc-improve3-{which}"
     P = Pilot(cfg, None, log=lambda m: print(m, flush=True)); P.use("4h")
     base = json.load(open("specs/strategies/ref_modelC_top5_council.json"))
@@ -31,12 +32,12 @@ def run_set(cfg_path, which, out_dir):
     mv = P.sess.panel(P.dk); mv = mv.main_view() if hasattr(mv, "main_view") else mv
     mask = I2.hl_mask(P, base, mv) if which == "bn" else None
     refit0 = dict(P.refit, seeds=I2.SEEDS); print("refit", refit0, flush=True)
-    for name in ORDER:
+    for name in order:
         path = os.path.join(out_dir, f"{which}_{name}.json")
         if os.path.exists(path):
             continue
         s = P.ml_fill(variant(base, name, listed))
-        P.refit = dict(refit0, seeds=list(range(16))) if name == "r1_seeds16" else refit0
+        P.refit = dict(refit0, seeds=list(range(16))) if name in ("r1_seeds16", "x_c5_seeds16") else refit0
         P.sess.panels.clear(); P.sess.ctx.clear(); gc.collect()             # a training job builds its own panels: this process holds none meanwhile
         try:
             sig = np.asarray(P.ml_signal(s), float)
@@ -77,4 +78,4 @@ def compare(out_dir):
 
 if __name__ == "__main__":
     cfg, which, out = sys.argv[1:4]; out = os.path.expanduser(out); os.makedirs(out, exist_ok=True)
-    compare(out) if which == "compare" else run_set(cfg, which, out)
+    compare(out) if which == "compare" else run_set(cfg, which, out, tuple(sys.argv[4].split(",")) if len(sys.argv) > 4 else ORDER)
