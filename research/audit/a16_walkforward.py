@@ -68,6 +68,12 @@ def walk(var, look, t0, t1, need_positive, mins=(15, 8)):
     return np.concatenate(T), np.concatenate(V), W, traded, n_m
 
 
+def drop(P):
+    """Forget every panel and feature cache of the session (they are rebuilt when next read)."""
+    import gc
+    P.sess.panels.clear(); P.sess.ctx.clear(); gc.collect()
+
+
 def main(cfg_path, tree_dir, out, mode="dev", only=None):
     if only == "list":
         cl = json.load(open(os.path.join(os.path.expanduser(tree_dir), "claims.json")))["claims"]
@@ -89,7 +95,9 @@ def main(cfg_path, tree_dir, out, mode="dev", only=None):
             continue
         key = "_net_low" if m["expect"] == "low" else "_net"; var = {}
         try:
-            parts = (co.measure([p], rep[bar], detail=True)[p["id"]] if mode == "rep" else co.measure([p], detail=True)[p["id"]], co.measure([p], cf, detail=True)[p["id"]])
+            first = co.measure([p], rep[bar], detail=True)[p["id"]] if mode == "rep" else co.measure([p], detail=True)[p["id"]]
+            drop(P)                                                           # one panel in memory at a time: large panels do not fit side by side
+            parts = (first, co.measure([p], cf, detail=True)[p["id"]]); drop(P)
         except Exception as e:                                                # noqa: BLE001
             rows.append({"claim": c["id"], "name": c["name"][:90], "status": c["status"], "error": f"{type(e).__name__}: {str(e)[:160]}"}); continue
         err = next((r["error"] for part in parts for r in part if r.get("error")), None)
