@@ -108,7 +108,7 @@ def summary(r: dict, times: np.ndarray, to_ns: int) -> dict:
 
 def load(cfg_path, which):
     from pilot.loop import load_config
-    from bt.store import Store
+    from bt.data.store import Store
     from bt.data import panel as PN
     from bt import execution as EX
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modelc"))
