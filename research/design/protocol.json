@@ -1,0 +1,18 @@
+{
+ "name": "model design round 1 (16 December 2026): the council proposes changes to the learned model",
+ "frozen_before_any_proposal": true,
+ "why": "Claim-by-claim search on this data is closed (68 claims held on development, 3 survived). What did help was a design change to the combined model, judged at the portfolio level. Here the council proposes such changes; the number tested is fixed before anything is fitted and each is judged once.",
+ "baseline": "the funding-aware model (round 2's c5): specs/strategies/ref_modelC_top5_council.json with the label net of funding and a 2.5-sigma stop on shorts, 8 seeds, standard costs with rebalancing charged",
+ "members": ["anthropic/claude-sonnet-5.5", "openai/gpt-6.3-astra", "anthropic/claude-opus-5.5"],
+ "what_members_see": "the model's specification, the strategy language and feature reference, the results of improvement rounds 2 and 3 (every variant, both sets), the frozen model's feature importance, this protocol. They cannot query data.",
+ "what_a_candidate_may_change": "added input columns (at most 6: registered features or formulas, from prices, volume, taker flow and funding only, so they exist on both exchanges); dropped input columns; the label's horizon, clip and volatility-bucket demeaning; LightGBM parameters within the harness limits, or a ridge model; the portfolio's names per side (3 to 15), holding period (6 to 42 bars) and weighting. Nothing else: not the universe, costs, seeds, refit schedule, training data or the stop.",
+ "selection_before_any_fit": "each member gives 3 candidates in its own order of preference; the first 2 valid ones of each member are tested (valid: the specification loads and every added column has values on both exchanges; one repair call per member). At most 6 candidates; exact duplicates of an earlier member's candidate are skipped.",
+ "sets": {
+  "bn": "DISCOVERY. Binance, its own 100 most traded perps, trades 2021-06-01 04:00 to 2026-11-25 00:00, trained on Binance rows before each refit, refit every 90 days. The recipe's inputs and parameters were chosen on this exchange up to July 2024, which favours the baseline over a candidate, not the reverse.",
+  "hl": "CONFIRMATION. Hyperliquid, trades 2024-10-01 04:00 to 2026-11-25 00:00, trained on Hyperliquid and Binance (from 2022) rows before each refit, refit every 90 days (as rounds 2 and 3)."
+ },
+ "comparison": "daily net return of the candidate minus the baseline's on the same days; paired t = mean / std x sqrt(days)",
+ "adoption_rule": "adopted only if on Binance the net return is higher with a paired t of at least 2.4 (5% one-sided over 6 candidates), AND on Hyperliquid the net return is not lower than the baseline's",
+ "what_adoption_means": "a candidate for a paper book, started only on the user's word; the Hyperliquid period has been read in earlier rounds, so it confirms a direction, it is not a clean test",
+ "reported_whatever_the_outcome": ["every proposal with its reason, tested or not", "net, t, drawdown, costs, funding and years for every tested candidate on both sets", "paired difference and t on both sets", "the cost of the calls"]
+}
