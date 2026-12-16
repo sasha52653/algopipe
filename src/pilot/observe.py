@@ -15,7 +15,7 @@ from __future__ import annotations
 import math, re
 import numpy as np, pandas as pd
 
-FREE = ("describe", "count", "relate", "papers"); COUNTED = ("sort", "event", "trade")
+FREE = ("describe", "count", "relate", "papers"); COUNTED = ("sort", "event", "trade", "spread")
 DEFAULT = {"steps": 4, "queries": 4, "claims": 2, "papers": 6, "notes": 3}
 
 PROMPT = """WORKING WITH THE DATA. Your turn has a few steps (at most {steps}; each step says how many you have). Before you commit you may put questions to the development data, read the
@@ -39,6 +39,9 @@ COUNTED queries look at later returns, so each one is a test of a pattern you ch
 - {{"kind": "trade", "bar": "<timeframe>", "expr": "<formula whose sign is the entry signal>", "exit": {{"stop": s, "target": g, "trail": r,
   "limit": <bars>, "unit": "pct"|"vol"}}}}: the trade rule of a "trade" test (entered at the next bar's open, one position per coin):
   trades, net and gross per trade, t, the share of winners, bars held and how the trades ended.
+- {{"kind": "spread", "bar": "<timeframe>", "legs": {{"a": [<coins>], "b": [<coins>]}}, "spread": {{"hedge_bars": H, "z_bars": Z, "entry": e,
+  "exit": x, "stop": s, "limit": <bars>, "direction": "revert"|"follow"}}, "expr": "<entry condition, or 1>"}}: the rule of a "spread"
+  test on those legs: trades, net and gross per trade, t, the share of winners and how the trades ended.
 Any data query may carry "coins": [<names>] to look at the named coins only (the list a prediction may name from).
 Every counted query of your turn raises the t your claim's main prediction must then reach: 2.0 with none, 2.28 after one, 2.43
 after two, 2.54 after three. Free queries cost nothing, so learn what you can from them first and spend a counted query only on
@@ -88,6 +91,12 @@ def check(q, bars, parse, spec: dict | None = None) -> str | None:
         from . import mech as M
         from bt.util import BAR_NS
         return M.check_exit(q.get("exit"), {}, 86400e9 / BAR_NS[q["bar"]], spec or M.DEFAULT)
+    if k == "spread":
+        from . import mech as M
+        from bt.util import BAR_NS
+        if q.get("coins") is not None:
+            return "a spread query names its coins in \"legs\""
+        return M.check_spread(q, {}, 86400e9 / BAR_NS[q["bar"]], spec or M.DEFAULT)
     if k in COUNTED:
         h = q.get("hold")
         if not isinstance(h, list) or not 1 <= len(h) <= 3 or any(not isinstance(x, int) or isinstance(x, bool) or x < 1 for x in h):
@@ -261,6 +270,9 @@ def text(q: dict, r) -> str:
     for h, v in r.items():
         if v.get("error"):
             L.append(f"  hold {h}: {v['error']}")
+        elif k == "spread":
+            L.append(f"  {'+'.join(q['legs']['a'])} / {'+'.join(q['legs']['b'])} {q.get('spread')}: {v['n']} trades: {v['gross']:+.1f} bps per trade before costs, {v['net']:+.1f} after costs, "
+                     f"t {v['t']:+.2f} ({v['t_gross']:+.2f} before costs; {v['clusters']} separate periods); {v['win']:.0%} win after costs; ended " + ", ".join(f"{a_} {b_:.0%}" for a_, b_ in v["ended"].items()))
         elif k == "trade":
             e = v["ended"]
             L.append(f"  exit {q.get('exit')}: {v['n']} trades in {v['coins']} coins: {v['gross']:+.1f} bps per trade before costs, {v['net']:+.1f} after costs, t {v['t']:+.2f} "

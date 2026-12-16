@@ -557,3 +557,62 @@ def test_a_reader_checks_formulas_and_the_author_revises_once(idea_cfg, tmp_path
     c2 = gated(idea_cfg, tmp_path / "b"); pl2 = LP.Pilot(c2, None, log=lambda m: None)
     co2 = MC.MechCouncil(pl2, dict(SPEC, members=SPEC["members"][:1], reader={"id": "opus"}), "brief", None); co2.run(max_rounds=1)
     (cl2,) = co2.tree.claims.values(); assert cl2["status"] != "invalid" and "read_back" not in json.loads(open(os.path.join(pl2.out, "claims.jsonl")).read().strip().splitlines()[-1])
+
+
+def _spread_world(seed=0, T=6000, revert=True):
+    rng = np.random.default_rng(seed); w = np.cumsum(rng.normal(0, 0.01, T)); ou = np.zeros(T)
+    for t in range(1, T):
+        ou[t] = (0.97 if revert else 1.0) * ou[t - 1] + rng.normal(0, 0.006)
+    close = np.column_stack([np.exp(3 + w + ou), np.exp(2 + w), np.exp(1 + np.cumsum(rng.normal(0, 0.01, T)))])
+    op = np.vstack([close[:1], close[:-1]])                                   # each bar opens at the previous close
+    return op, close
+
+
+def test_spread_profile_earns_on_a_reverting_pair_and_not_on_a_random_one():
+    sp = {"hedge_bars": 0, "z_bars": 180, "entry": 2.0, "exit": 0.0, "stop": 4.0, "limit": 120, "direction": "revert"}
+    op, close = _spread_world(0); T = len(close); rows = np.ones(T, bool); cond = np.ones(T, bool)
+    r = M.spread_profile(op, close, [0], [1], cond, rows, sp, 0.00104, None, bars_per_day=6, min_trades=20, min_clusters=10, detail=True)
+    assert r["t"] > 4 and r["net"] > 50 and r["ended"].get("revert", 0) > 0.5 and len(r["_ti"]) == r["n"]
+    assert abs(r["gross"] - r["net"] - r["cost"]) < 0.11 and abs(r["cost"] - 20.8) < 0.01
+    f = M.spread_profile(op, close, [0], [1], cond, rows, {**sp, "direction": "follow", "stop": None}, 0.00104, None, bars_per_day=6, min_trades=20, min_clusters=10)
+    assert f["net"] < 0                                                       # following a reverting gap loses
+    ts = []
+    for seed in range(4):
+        op2, c2 = _spread_world(seed, revert=False)
+        q = M.spread_profile(op2, c2, [0], [1], cond, rows, sp, 0.0, None, bars_per_day=6, min_trades=10, min_clusters=5)
+        ts.append(q.get("t_gross", 0.0))
+    assert abs(float(np.mean(ts))) < 2.0                                      # a random-walk gap earns nothing before costs
+
+
+def test_spread_profile_does_not_look_ahead_and_respects_rows_and_condition():
+    sp = {"hedge_bars": 120, "z_bars": 180, "entry": 2.0, "exit": 0.0, "stop": 4.0, "limit": 60}
+    op, close = _spread_world(1); T = len(close); rows = np.ones(T, bool); cond = np.ones(T, bool)
+    a = M.spread_profile(op, close, [0], [1], cond, rows, sp, 0.001, None, bars_per_day=6, min_trades=5, min_clusters=3, detail=True)
+    c2, o2 = close.copy(), op.copy(); c2[4000:] *= 1.5; o2[4001:] *= 1.5       # the future changed: trades that ended before it are the same
+    b = M.spread_profile(o2, c2, [0], [1], cond, rows, sp, 0.001, None, bars_per_day=6, min_trades=5, min_clusters=3, detail=True)
+    early = a["_ti"] < 4000 - 62; assert early.sum() > 5 and np.allclose(a["_net"][early], b["_net"][:early.sum()]) and (a["_ti"][early] == b["_ti"][:early.sum()]).all()
+    half = np.arange(T) < T // 2
+    h = M.spread_profile(op, close, [0], [1], cond, half, sp, 0.001, None, bars_per_day=6, min_trades=5, min_clusters=3, detail=True)
+    assert (h["_ti"] + 60 < T // 2).all()                                     # every trade ends inside the window
+    none = M.spread_profile(op, close, [0], [1], np.zeros(T, bool), rows, sp, 0.001, None, bars_per_day=6, min_trades=5, min_clusters=3)
+    assert none["n"] == 0 and "error" in none
+    fund = np.zeros_like(close); fund[:, 0] = 0.0001                           # leg a pays funding when long: the net of long-a trades falls
+    g = M.spread_profile(op, close, [0], [1], cond, rows, sp, 0.001, fund, bars_per_day=6, min_trades=5, min_clusters=3, detail=True)
+    assert not np.allclose(g["_net"], a["_net"])
+
+
+def test_spread_prediction_is_checked():
+    spec = dict(M.DEFAULT, spread_coins={"ETH", "BTC", "SOL"})
+    ok = {"id": "p1", "kind": "main", "text": "ETH against BTC reverts", "test": "spread", "bar": "4h", "expr": "1", "grid": {"E": [1.5, 2.0]}, "expect": "high",
+          "legs": {"a": ["ETH"], "b": ["BTC"]}, "spread": {"hedge_bars": 0, "z_bars": 180, "entry": "$E", "exit": 0, "stop": 4, "limit": 60}}
+    parse = lambda e, bar: None
+    assert M.check_prediction(ok, ["4h"], spec, parse) is None
+    c = M.clean_prediction(ok); assert c["legs"] == {"a": ["ETH"], "b": ["BTC"]} and c["hold"] == [1] and c["spread"]["entry"] == "$E"
+    assert M.spread_of(c, {"E": 1.5})["entry"] == 1.5 and M.spread_of(c, {"E": 1.5})["direction"] == "revert"
+    for bad, word in (({"legs": {"a": ["ETH"], "b": ["ETH"]}}, "once"), ({"legs": {"a": ["DOGE"], "b": ["BTC"]}}, "not traded"), ({"expect": "low"}, "direction"),
+                      ({"spread": {"z_bars": 180, "entry": 2, "exit": 3, "limit": 60}}, "above exit"), ({"spread": {"z_bars": 180, "entry": 2, "limit": 60, "direction": "follow", "stop": 4}}, "no stop"),
+                      ({"coins": ["BTC"]}, "legs"), ({"spread": {"z_bars": 180, "entry": "$Q", "limit": 60}}, "grid")):
+        e = M.check_prediction({**ok, **bad}, ["4h"], spec, parse); assert e and word in e, (bad, e)
+    assert M.main_bar(M.DEFAULT, 1, 1, c) > M.main_bar(M.DEFAULT, 1, 1, None)  # naming legs is a choice
+    k1 = M.formula_key(c); k2 = M.formula_key({**c, "legs": {"a": ["SOL"], "b": ["BTC"]}}); assert k1 != k2
+    assert "legs ETH / BTC" in M.prediction_line(c)

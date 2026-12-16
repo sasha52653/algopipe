@@ -23,7 +23,7 @@ Answer with one JSON object in the same format, with every key (claim, origin, s
 
 READER = """You check a quantitative researcher's work before it is measured. Below are the reference of a formula language and one CLAIM: its mechanism and its predictions (each a text and the formula that will be measured). For each prediction listed under CHECK, decide whether the formula tests what its text and the mechanism say. Do not judge whether the idea is good; only whether the formula expresses it. Typical faults: the formula reduces to something simpler than the text (two legs that add up to plain momentum); a condition that almost every coin-bar passes, or none; a threshold in the wrong units; the wrong sign; an element of the text that is missing (a hedge, a volatility scaling, a floor at zero); a zero where a missing value was meant, so that excluded bars still enter an average or a correlation; a ranking restricted to a subset when the text says the whole universe; a lookback or holding period that is not the one in the text; text and mechanism that contradict each other.
 
-The tests: "cross" ranks all coins by the formula each bar, long the top fifth and short the bottom fifth, held `hold` bars. "timing" takes the SIGN of the formula as a position in each coin (0/0 = no position), held `hold` bars; "hedge": true hedges each trade with BTC. "trade" enters on the sign at the next bar's open and leaves by the "exit" rules. "expect": "low" means the opposite positions are predicted to earn; "none" that nothing is. Lookbacks are in BARS of the stated timeframe; $NAME values come from the grid.
+The tests: "cross" ranks all coins by the formula each bar, long the top fifth and short the bottom fifth, held `hold` bars. "timing" takes the SIGN of the formula as a position in each coin (0/0 = no position), held `hold` bars; "hedge": true hedges each trade with BTC. "trade" enters on the sign at the next bar's open and leaves by the "exit" rules. "spread" trades the gap between leg a and leg b (z-score of log A - beta x log B) by its "spread" numbers, reverting to the mean or following the gap; its formula is only the CONDITION for entering. "expect": "low" means the opposite positions are predicted to earn; "none" that nothing is. Lookbacks are in BARS of the stated timeframe; $NAME values come from the grid.
 
 Answer with one JSON object and nothing else:
 {"predictions": [{"id": "<id>", "verdict": "faithful|minor|changes_the_test", "issues": ["<each concrete difference, in one sentence>"]}]}
@@ -149,6 +149,17 @@ class MechCouncil(Council):
                     um = uni & rows[:, None]; sel = um & np.isfinite(x) & ((x != 0) | (p["test"] == "cross"))
                     cov = {"cover": round(float(sel.sum() / max(um.sum(), 1)), 5), "cover_coins": int(sel.any(0).sum())}
                     n0 = len(res)
+                    if p["test"] == "spread":
+                        sp = M.spread_of(p, combo); bpd = 86400 * 10**9 / BAR_NS[bar]
+                        try:
+                            ia, ib = M.leg_columns(mv.instruments, p["legs"]); cond = np.isfinite(x[:, ia[0]]) & (x[:, ia[0]] > 0)
+                            r = M.spread_profile(mv["open"], mv["close"], ia, ib, cond, rows, sp, cost, fund, bars_per_day=bpd, min_trades=mt, min_clusters=mc, detail=detail)
+                            if r and "_ti" in r:
+                                r["_time"] = mv.times[r.pop("_ti")]
+                            cov = {"cover": round(float(cond[rows].mean()), 5) if rows.any() else 0.0, "cover_coins": len(ia) + len(ib)}
+                        except Exception as e:                                # noqa: BLE001
+                            r = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
+                        res.append({"combo": combo, "hold": int(sp["limit"]), **(r or {"error": "the limit is longer than the data"}), **cov}); continue
                     if p["test"] == "trade":
                         xe = M.exit_of(p, combo); bpd = 86400 * 10**9 / BAR_NS[bar]
                         try:
@@ -310,6 +321,12 @@ class MechCouncil(Council):
                                     "result": r if q["kind"] != "papers" else [x["id"] for x in r] if isinstance(r, list) else r, "seconds": round(time.time() - t0, 1)}, default=float) + "\n")
         return out, counted, note
 
+    def coin_names(self) -> set:
+        """The coins of the development data (what a spread's legs may name)."""
+        from bt.data.panel import asset_of
+        P = self.P; P.use(P.bars[0])
+        return {asset_of(i, {}).upper() for i in P.sess.context(P.dk, {"universe": dict(self.ms["universe"])}).panel.instruments}
+
     def query(self, q: dict):
         """One data query on the timeframe's development window (or the other exchange's, venue binance)."""
         P = self.P; bar = q["bar"]; P.use(bar)
@@ -341,6 +358,11 @@ class MechCouncil(Council):
                 return OB.sort(x, mv["close"], uni, rows, q["hold"], cost, 365 * 86400 * 10**9 / BAR_NS[bar], fund)
             if k == "trade":
                 return OB.trade(x, mv["open"], mv["high"], mv["low"], mv["close"], uni, rows, q["exit"], cost, 86400 * 10**9 / BAR_NS[bar], fund)
+            if k == "spread":
+                ia, ib = M.leg_columns(mv.instruments, q["legs"]); cond = np.isfinite(x[:, ia[0]]) & (x[:, ia[0]] > 0)
+                sp = {**q["spread"], "direction": q["spread"].get("direction", "revert")}
+                return {int(sp["limit"]): M.spread_profile(mv["open"], mv["close"], ia, ib, cond, rows, sp, cost, fund, bars_per_day=86400 * 10**9 / BAR_NS[bar], min_trades=15, min_clusters=8)
+                        or {"error": "the limit is longer than the data"}}
             return OB.event(x, mv["close"], uni, rows, q["hold"], cost, bpd, fund)
         finally:
             for kk in [kk for kk in cx.cache if kk not in keep]:
@@ -422,7 +444,7 @@ class MechCouncil(Council):
         ps = [p for p in ans["predictions"] if only is None or p.get("id") in only]
         mech = ans.get("mechanism"); mech = mech if isinstance(mech, str) else json.dumps(mech)
         line = lambda p: (f"- {p.get('id')} [{p.get('kind')}, {p.get('test')} on {p.get('bar')}, expect {p.get('expect')}" + (", hedged with BTC" if p.get("hedge") else "") + f"]\n  TEXT: {p.get('text', '')}\n  FORMULA: {p.get('expr')}"
-                          f"\n  GRID: {json.dumps(p.get('grid') or {})}" + (f"\n  EXIT: {json.dumps(p.get('exit'))}" if p.get("test") == "trade" else f"\n  HOLD (bars): {p.get('hold')}")
+                          f"\n  GRID: {json.dumps(p.get('grid') or {})}" + (f"\n  EXIT: {json.dumps(p.get('exit'))}" if p.get("test") == "trade" else f"\n  LEGS: {json.dumps(p.get('legs'))}\n  SPREAD: {json.dumps(p.get('spread'))}" if p.get("test") == "spread" else f"\n  HOLD (bars): {p.get('hold')}")
                           + (f"\n  COINS: {p.get('coins')}" if p.get("coins") else "") + (f"\n  COMPARED WITH: {p.get('vs')}" if p.get("vs") else ""))
         user = (f"THE FORMULA LANGUAGE\n{CT.reference(None)}\n\nINPUTS:\n{CT.features()}\n\nTHE CLAIM: {ans.get('claim')}\nMECHANISM: {str(mech)[:3000]}\n\nCHECK:\n" + "\n".join(line(p) for p in ps))
         c = self.chat(self.reader, "reader", "read-back", READER, user)
@@ -458,6 +480,8 @@ class MechCouncil(Council):
                 ans["origin"] = "data"; ans["source"] = mv["anomaly"]["formula"]
             if old is None:
                 ans["_parent"] = mv.get("parent"); ans["_looks"] = int(a.get("looks") or 0)
+            if "spread_coins" not in self.ms and any(isinstance(p, dict) and p.get("test") == "spread" for p in (ans.get("predictions") or [])):
+                self.ms["spread_coins"] = self.coin_names()
             err = M.check_claim(ans, self.P.bars, self.ms, self.parse)
             mt = (self.P.cfg.get("tree") or {}).get("main_test")               # a campaign about one kind of test: the main prediction must be of it
             if err is None and old is None and mt and next(p for p in ans["predictions"] if p["kind"] == "main")["test"] not in mt:
@@ -469,7 +493,7 @@ class MechCouncil(Council):
                     err = ("the main prediction must use at least one of this campaign's new tables: " + ", ".join(f"ext(name='{x}', ...)" for x in needs))
             if err is None and old is None and not t.find(ans["claim"]):
                 m = next(p for p in ans["predictions"] if p["kind"] == "main")
-                dup = self.closed.get((m["bar"], m["test"], OB.norm_formula(m["expr"])))
+                dup = self.closed.get((m["bar"], m["test"], M.formula_key(m)))
                 if dup:
                     err = (f"the main formula is the one of \"{dup['name']}\", which was already closed by a check on later data ({dup['status']}); "
                            "another lookback or threshold is the same claim: propose a different one")
@@ -477,8 +501,10 @@ class MechCouncil(Council):
                 x = t.find(ans["claim"]); err = f"a claim named \"{x['name']}\" is already in the tree ({x['id']}, {x['status']}): propose a different claim"
             if err is None and old is not None:
                 same = [p["id"] for p in ans["predictions"] if p["id"] in old["predictions"] and p["id"] in ans["_new"]
-                        and (p["expr"], p.get("grid") or {}, [1] if p["test"] == "trade" else p["hold"], p["bar"], p["test"], p.get("exit"), [str(c).upper() for c in p.get("coins") or []])
-                        == tuple((old["predictions"][p["id"]].get(k) or ({} if k == "grid" else [] if k == "coins" else None)) for k in ("expr", "grid", "hold", "bar", "test", "exit", "coins"))]
+                        and (p["expr"], p.get("grid") or {}, [1] if p["test"] in ("trade", "spread") else p["hold"], p["bar"], p["test"], p.get("exit"), [str(c).upper() for c in p.get("coins") or []],
+                            json.dumps(p.get("legs"), sort_keys=True).upper(), json.dumps(p.get("spread"), sort_keys=True))
+                        == tuple((old["predictions"][p["id"]].get(k) or ({} if k == "grid" else [] if k == "coins" else None)) for k in ("expr", "grid", "hold", "bar", "test", "exit", "coins"))
+                        + (json.dumps(old["predictions"][p["id"]].get("legs"), sort_keys=True).upper(), json.dumps(old["predictions"][p["id"]].get("spread"), sort_keys=True))]
                 if same:
                     err = f"prediction {same[0]} is unchanged: a new measurement needs a different formula, timeframe or test"
             return ans, err

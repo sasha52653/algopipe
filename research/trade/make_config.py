@@ -77,6 +77,42 @@ YOU CAN WORK WITH THE DATA (see WORKING WITH THE DATA in your instructions). Bef
 
 
 
+STAT_FOCI = [
+    {"name": "same_driver", "text": "SAME DRIVER, TEMPORARY GAP: two coins (or a coin and a basket of its peers) that the same holders, the same sector flows or the same collateral tie "
+                                    "together; say what ties them, who pushes one away from the other and who brings it back, and trade the gap's return"},
+    {"name": "leader_laggard", "text": "THE GAP THAT KEEPS GOING: one leg breaks away from the other and continues (rotation between sectors, a repricing the other leg has not had, "
+                                       "relative strength); say who is still to trade, and FOLLOW the gap (\"direction\": \"follow\")"},
+    {"name": "regime", "text": "THE SAME SPREAD IN ANOTHER MARKET STATE: a gap that closes in a quiet market and runs in a trending or stressed one (or the reverse); the entry CONDITION "
+                               "is the claim: say which state, why it changes who trades, and test the same spread with and without it"},
+    {"name": "funding_crowding", "text": "ONE LEG IS CROWDED: funding or a one-sided run says one leg is held by leveraged, paying positions and the other is not; say what happens to the "
+                                         "spread when the crowded side is unwound, and use funding as the entry condition"},
+    {"name": "coin_vs_basket", "text": "A COIN AGAINST ITS PEERS: one coin against an equal-weight basket of up to six of its kind (large layer-1s, memecoins, DeFi tokens); the basket "
+                                       "takes out the sector's move, so the gap is the coin's own; say why that part reverts or persists"},
+    {"name": "after_a_shock", "text": "AFTER A MARKET-WIDE SHOCK: a fast move in BTC drags some coins more than their usual share; say which, why the excess is forced selling or "
+                                      "buying and not news, and trade the spread back (or onward) once the shock has passed"},
+]
+
+STAT_BRIEF = """Find STATISTICAL-ARBITRAGE RULES ON HYPERLIQUID PERPETUALS: a position in the SPREAD between two legs (a coin against a coin, or a coin against a basket of its peers), entered when the spread is stretched and left by rule. Each rule is built on an explicit economic CLAIM: what ties the two legs together or drives them apart, who is forced or biased into trading one of them, who takes the other side, and why the gap has not been traded away.
+
+WHAT IS ALREADY KNOWN (two mechanical screens, run before this campaign; build on them, do not repeat them):
+1. PAIRS CHOSEN BY STATISTICS ALONE LOSE. Every 30 days the 20 most mean-reverting pairs among the 50 most traded coins (cointegration on the trailing 180 days), traded at 2 deviations: -13 %/yr on Hyperliquid 2023-2026 (t -3.4) and -8 %/yr on Binance 2021-2026 (t -2.5), ALREADY NEGATIVE BEFORE COSTS, and worse than pairs chosen at random. Only a quarter of the trades reverted; 40% hit the stop because the gap kept widening.
+2. REVERSION OF EACH COIN AGAINST THE MARKET'S STATISTICAL FACTORS (the standard residual method) earns nothing before costs on 4-hour or 1-hour bars on Hyperliquid, and loses before costs on Binance.
+So a gap between two coins, picked only because it looked stationary, tends to KEEP GOING in this market. A rule that works here needs a reason the statistics do not supply: legs that are tied by something real, or a market state in which the gap closes, or the opposite trade (following the gap) where the reason says it persists. A rule with no such reason is the screen again.
+
+THE TEST. Your main prediction is a "spread" test on 1-hour bars; see CLAIMS AND PREDICTIONS for its fields (legs, hedge_bars, z_bars, entry, exit, stop, limit, direction, and the formula as the entry condition). Lookbacks are in BARS: 24 = a day, 168 = a week. Side predictions and placebos may be any test, and should include the SAME rule on legs your story says are NOT tied (expect none), and the same legs without your condition.
+The coins you may name (the 60 most traded here, most traded first): {COINS}. A leg may name any of them; a coin listed late has a short history, so a rule on it has few trades.
+
+THE DATA (1-hour bars, Hyperliquid). Prices, volume and hourly funding from mid 2023: px(field='high') and so on, dollar_volume, funding_ann. From September 2023: ext(name='hl_minute', field=...) with rv2 (realised variance inside the hour) and rv2_down, oi_down and oi_up; ext(name='hl_oiflow', field=...) with oi_lu, oi_su, oi_sc, oi_ll (open interest rising or falling with the price rising or falling); ext(name='hl_prem', field=...) with prem_sum and n (the premium over the oracle: its mean is prem_sum / n). From 25 May 2025 only: liq(bars=, side=), open_flow(bars=), close_flow(bars=). These serve as entry CONDITIONS (read on leg a's first coin; market-wide formulas such as mkt(bars=24), mkt_volr() and disp() are the same for every coin). DESCRIBE a field with a free query before you build on it.
+
+THE CHECKS OF A CLAIM. (1) DEVELOPMENT: Hyperliquid, July 2023 to 20 March 2026. The MEDIAN variant of your small grid is judged: the main prediction needs a median t that is HIGH (naming legs is a choice among many, and the bar also rises with the number of claims this tree has tested; it is stated in your task), at least 50 trades in at least 20 separate periods, AND a gain per trade before costs of at least twice its costs; the placebos must show nothing and half of the side predictions must hold. (2) REPLICATION, where it is possible: the same rule, unchanged, on the SAME COINS on BINANCE from September 2020 to April 2023 (data you cannot query). A rule whose coins did not trade there then, or whose condition uses Hyperliquid's own tables, cannot be replicated; it goes on, and must pass the next check at twice the bar. (3) CONFIRMATION: the main prediction, unchanged, ONCE on Hyperliquid from 21 March to 24 November 2026. You learn only passed or failed; a rule that fails, or that made too few trades there to be measured, is closed for good.
+
+COSTS. A spread trades two legs: a round trip costs about 21 bps of the pair's notional plus each leg's funding, and the gain per trade before costs must be at least twice that. A spread's deviation over a week is often 2 to 5 percent, so an entry at 2 deviations can clear costs only if the gap really closes; many small trades do not.
+
+HOW THE CAMPAIGN WORKS. The search is a TREE rooted in claims (THE TREE below). Each round a scheduler gives you ONE MOVE on one node; do that move and nothing else. NEW CLAIM: the mechanism and 3 to 6 predictions - the spread rule itself, side predictions that must also be true if the story is right, and a placebo that must show nothing. MEASURE AGAIN: a claim that came close can be measured another way; each new measurement raises the bar, and after three without coherence it is refuted. A claim that passes all three checks is reported; nothing is traded by this campaign.
+
+YOU CAN WORK WITH THE DATA (see WORKING WITH THE DATA in your instructions). A counted "spread" query measures one spread rule on development; each one raises the bar of your claim, so use it for the one rule your mechanism predicts, not to search pairs. RESEARCH NOTES at the top of the tree are facts earlier turns established; build on them and leave notes. A literature task starts with your own arXiv search (pairs trading in cryptocurrencies, cointegration breakdown, lead-lag between coins, sector rotation, relative-value and basis trades, funding-rate arbitrage)."""
+
+
 def main(base, out, *rest):
     kv = dict(x.split("=", 1) for x in rest)
     name = kv.get("name", "council-trade-1"); snap = kv["snapshot"]
@@ -112,6 +148,18 @@ def main(base, out, *rest):
         c["scout"]["data"] = ("Hyperliquid perpetuals on 1-hour bars: prices, volume, funding; liquidations by side and taker flow opening and closing positions (from May 2025); open-interest "
                               "changes and realised variance inside the hour, and the premium over the oracle (from September 2023). Wanted: liquidation cascades and what follows them, forced "
                               "deleveraging, open interest and subsequent returns, order-flow imbalance and reversal, price impact of forced trades, perp premium dynamics.")
+    if kv.get("statarb"):                                                    # spreads between two legs: the main prediction is a "spread" test; nothing is implemented
+        c["tree"].update(rep_required=False, main_test=["spread"], foci=STAT_FOCI, max_impl=0)
+        c["tree"]["replicate"]["1h"]["inputs"] = "prices, volume and funding of the same coins (a rule whose coins did not trade there, or whose condition uses Hyperliquid's own tables, is not replicated and must pass confirmation at twice the bar)"
+        c["brief"] = STAT_BRIEF.replace("{COINS}", kv.get("coins", "BTC, ETH, SOL"))
+        c["scout"]["data"] = ("Hyperliquid perpetuals on 1-hour bars: prices, volume, funding, open-interest changes, the premium over the oracle. Wanted: pairs trading and statistical "
+                              "arbitrage in cryptocurrencies, cointegration and its breakdown, lead-lag and rotation between coins and sectors, relative-value trades, funding-rate "
+                              "arbitrage, conditions under which spreads revert or trend.")
+    for role in ("refiner", "contrarian"):                                    # another model in that seat
+        if kv.get(role):
+            for m in c["council"]["members"]:
+                if m["role"] == role:
+                    m["id"] = kv[role]
     if kv.get("tree"):                                                       # a fresh tree (a comparison of council line-ups starts both arms from nothing)
         c["tree"]["path"] = "~/algopipe-runs/tree/" + kv["tree"]
     if kv.get("reader"):                                                     # an outside reader compares every formula with its text before it is measured

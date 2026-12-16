@@ -136,6 +136,17 @@ could reasonably differ, and one to three holding periods "hold" in bars. Three 
   and funding) or "none". Use it for breakouts, trend entries with a trailing stop, mean reversion with a target: claims whose
   edge is in the EXIT, which a fixed holding period cannot test. With "coins" it runs on the named coins only; without, on every
   coin of the universe. Use the finest timeframe available, so that the exits are checked inside the move.
+- "test": "spread": A SPREAD BETWEEN TWO LEGS, one position at a time. "legs": {{"a": ["ETH"], "b": ["BTC"]}} names the coins (each leg
+  one coin or an equal-weight basket of up to 6; any coin of this exchange). "spread": {{"hedge_bars": H, "z_bars": Z, "entry": e,
+  "exit": x, "stop": s, "limit": <bars>, "direction": "revert"|"follow"}}. At each close: s = log A - beta x log B with beta the
+  least-squares slope over the last H bars (H = 0: equal dollars on each leg), z = how many deviations s is from its mean over the
+  last Z bars. "revert": when |z| >= e, buy the cheap leg and sell the dear one; leave when z is back at x (default 0), at
+  |z| >= s (the stop: the relation broke), or after the limit. "follow": trade WITH the gap (buy the leg that is ahead), leave
+  when |z| has faded to x or after the limit; no stop. Entered and left at the NEXT bar's open; both legs pay costs (about 21 bps
+  of the notional per round trip) and funding. The formula "expr" is the CONDITION for entering (true where > 0, read on leg a's
+  first coin; market-wide conditions such as mkt(bars=..) or mkt_volr() are the same for every coin): "1" for no condition. No
+  "hold". "expect": "high" or "none". Any number in "spread" may be a "$NAME" from the grid. Naming legs is a choice, so such a
+  main prediction must clear a higher t.
 A prediction may instead compare itself with another: "vs": "<id>" means its effect is LARGER than that prediction's (same kind
 of test): the way to state "stronger when open interest fell more".
 COSTS DECIDE. Every test is after trading costs (about 10 bps a side) and funding. A cross book that replaces most of its names
@@ -154,9 +165,9 @@ Answer with one JSON object and nothing else:
 {{"claim": "<short stable name>", "origin": "venue|literature|knowledge|data", "source": "<M<n>, arXiv:<id>, or the anomaly's formula; else omit>",
  "mechanism": {{"forced": "<who is forced or biased into trading, and when>", "counterparty": "<who takes the other side and earns>",
                "persists": "<why the price has not adjusted>"}},
- "predictions": [{{"id": "p1", "kind": "main|side|falsifier", "text": "<the prediction in plain words>", "test": "cross|timing|trade",
+ "predictions": [{{"id": "p1", "kind": "main|side|falsifier", "text": "<the prediction in plain words>", "test": "cross|timing|trade|spread",
                   "bar": "<timeframe>", "expr": "<formula, may hold $NAME>", "grid": {{"<NAME>": [<values>]}}, "hold": [<bars>],
-                  "expect": "high|low|none", "vs": "<id, optional>", "coins": [<optional names>], "exit": {{<for a trade test>}}}}, ...]}}"""
+                  "expect": "high|low|none", "vs": "<id, optional>", "coins": [<optional names>], "exit": {{<for a trade test>}}, "legs": {{<for a spread test>}}, "spread": {{<for a spread test>}}}}, ...]}}"""
 
 REMEASURE = """This round you MEASURE AGAIN an existing claim whose predictions did not all hold. Keep the claim and its mechanism; give new
 formulas only for the predictions you change (same "id"), and you may add a side prediction or a placebo. Change the measurement,
@@ -220,7 +231,7 @@ def luck_bar(trials: int) -> float:
 def main_bar(spec: dict, trials: int, tries: int = 1, pred: dict | None = None) -> float:
     """The t a main prediction needs: its own tries (z_needed), and with tree.trial_bar the tree's luck bar if higher.
     A prediction that names its coins chose them: every name on the list it chose from counts as a try."""
-    if pred is not None and pred.get("coins"):
+    if pred is not None and (pred.get("coins") or pred.get("legs")):
         tries += len(spec["majors"])
     z = z_needed(tries, spec["base_p"])
     return max(z, luck_bar(trials)) if spec.get("trial_bar") else z
@@ -411,6 +422,159 @@ def trade_profile(x: np.ndarray, open_: np.ndarray, high: np.ndarray, low: np.nd
             "ended": {"stop": share(1), "trail": share(2), "target": share(3), "time": share(0)}, **each}
 
 
+SPREAD_KEYS = ("hedge_bars", "z_bars", "entry", "exit", "stop", "limit")
+
+
+def spread_of(p: dict, combo: dict) -> dict:
+    """A spread test's numbers with this variant's grid values in place."""
+    sp = p["spread"]; val = lambda v: combo[v[1:]] if isinstance(v, str) and v.startswith("$") else v
+    return {**{k: val(sp[k]) for k in SPREAD_KEYS if sp.get(k) is not None}, "direction": sp.get("direction", "revert")}
+
+
+def check_spread(p: dict, grid: dict, bars_per_day: float, spec: dict) -> str | None:
+    """The shape of a spread test's "legs" and "spread"."""
+    lg = p.get("legs")
+    if not isinstance(lg, dict) or set(lg) != {"a", "b"}:
+        return "a spread test needs \"legs\": {\"a\": [<coins>], \"b\": [<coins>]}"
+    names = []
+    for k in ("a", "b"):
+        v = lg[k]
+        if not isinstance(v, list) or not 1 <= len(v) <= 6 or any(not isinstance(c, str) or not re.fullmatch(r"[A-Za-z0-9]{1,12}", c) for c in v):
+            return f"leg {k}: 1 to 6 coin names"
+        names += [c.upper() for c in v]
+    if len(set(names)) != len(names):
+        return "a coin may appear once, in one leg"
+    known = spec.get("spread_coins")
+    if known:
+        miss = [c for c in names if c not in known]
+        if miss:
+            return f"not traded here: {', '.join(miss)} (a leg names coins of this exchange, e.g. {', '.join(sorted(known)[:12])}, ...)"
+    sp = p.get("spread")
+    if not isinstance(sp, dict) or set(sp) - set(SPREAD_KEYS) - {"direction"}:
+        return f"\"spread\" takes {', '.join(SPREAD_KEYS)} and \"direction\""
+    if sp.get("direction", "revert") not in ("revert", "follow"):
+        return "\"direction\" is \"revert\" or \"follow\""
+    lim = {"hedge_bars": (0, 365 * bars_per_day), "z_bars": (10, 365 * bars_per_day), "entry": (0.5, 6.0), "exit": (-1.0, 3.0), "stop": (1.0, 12.0), "limit": (1, int(float(spec["max_limit_days"]) * bars_per_day))}
+    out = {}
+    for k in SPREAD_KEYS:
+        v = sp.get(k)
+        if v is None:
+            if k in ("z_bars", "entry", "limit"):
+                return f"\"spread\" needs {k}"
+            continue
+        vals = grid.get(v[1:]) if isinstance(v, str) and v.startswith("$") else [v]
+        if vals is None:
+            return f"{k}: {v} is not in the grid"
+        for x in vals:
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not lim[k][0] <= x <= lim[k][1]:
+                return f"{k}: a number from {lim[k][0]:g} to {lim[k][1]:g}"
+            if k in ("hedge_bars", "z_bars", "limit") and int(x) != x:
+                return f"{k}: a whole number of bars"
+        out[k] = vals
+    if any(0 < h < 20 for h in out.get("hedge_bars", [0])):
+        return "hedge_bars: 0 (equal dollars on each leg) or at least 20 bars"
+    if sp.get("direction", "revert") == "follow" and sp.get("stop") is not None:
+        return "a \"follow\" spread has no stop (it leaves when the gap fades to \"exit\", or at the limit)"
+    if min(out["entry"]) <= max(out.get("exit", [0.0])):
+        return "entry must be above exit"
+    if out.get("stop") and min(out["stop"]) <= max(out["entry"]):
+        return "stop must be above entry"
+    return None
+
+
+def leg_columns(instruments, legs: dict) -> tuple[list, list]:
+    """The panel columns of each leg's coins; raises when one is not in this data."""
+    from bt.data.panel import asset_of
+    at = {}
+    for i, n in enumerate(instruments):
+        at.setdefault(asset_of(n, {}).upper(), i)
+    out = []
+    for k in ("a", "b"):
+        miss = [c for c in legs[k] if c.upper() not in at]
+        if miss:
+            raise KeyError(f"{', '.join(miss)} not in this data")
+        out.append([at[c.upper()] for c in legs[k]])
+    return out[0], out[1]
+
+
+def spread_profile(open_: np.ndarray, close: np.ndarray, ia: list, ib: list, cond: np.ndarray, rows: np.ndarray, sp: dict, cost: float, funding=None,
+                   bars_per_day: float = 24.0, min_trades: int = 50, min_clusters: int = 20, detail: bool = False) -> dict | None:
+    """A spread between two legs (each one coin or an equal-weight basket), one position at a time.
+    Signal, at each bar's close, from data up to that close: s = log A - beta x log B with beta the least-squares slope
+    over the last hedge_bars bars (1 when hedge_bars is 0), z = (s - its mean) / its deviation over the last z_bars bars
+    at that beta. "revert": when |z| >= entry (and < stop) and the condition holds, buy the cheap leg and sell the dear
+    one; leave when z has come back to `exit` (default 0), at |z| >= stop, or after `limit` bars. "follow": trade WITH
+    the gap (buy the leg that is ahead) and leave when |z| has faded to `exit` or after `limit` bars.
+    Entered and left at the NEXT bar's open; weights 1/(1+beta) and beta/(1+beta) of the notional, quantities fixed while
+    held; costs on both legs at entry and exit (2 x cost of the notional) and each leg's funding. Trades must begin and
+    end inside `rows`. The t is clustered by the period of entry (the larger of a day and the limit)."""
+    T = close.shape[0]; L = int(sp["limit"]); Z = int(sp["z_bars"]); H = int(sp.get("hedge_bars") or 0)
+    if L + 2 >= T:
+        return None
+    with np.errstate(all="ignore"):
+        la = pd.Series(np.log(close[:, ia]).mean(1)); lb = pd.Series(np.log(close[:, ib]).mean(1))
+    if H:
+        beta = (la.rolling(H, min_periods=H).cov(lb) / lb.rolling(H, min_periods=H).var()).to_numpy()
+        beta = np.where((beta > 0) & np.isfinite(beta), np.clip(beta, 0.2, 5.0), np.nan)
+    else:
+        beta = np.ones(T)
+    ma, mb = la.rolling(Z, min_periods=Z).mean().to_numpy(), lb.rolling(Z, min_periods=Z).mean().to_numpy()
+    va, vb, cab = la.rolling(Z, min_periods=Z).var().to_numpy(), lb.rolling(Z, min_periods=Z).var().to_numpy(), la.rolling(Z, min_periods=Z).cov(lb).to_numpy()
+    with np.errstate(all="ignore"):
+        var = va - 2 * beta * cab + beta * beta * vb
+        z = (la.to_numpy() - beta * lb.to_numpy() - (ma - beta * mb)) / np.sqrt(np.where(var > 0, var, np.nan))
+    cf = np.cumsum(np.nan_to_num(np.asarray(funding, float)), 0) if funding is not None else None
+    follow = sp.get("direction", "revert") == "follow"; ent = float(sp["entry"]); ext = float(sp.get("exit") or 0.0); stop = sp.get("stop")
+    okp = lambda t: bool(np.isfinite(open_[t, ia]).all() and np.isfinite(open_[t, ib]).all() and (open_[t, ia] > 0).all() and (open_[t, ib] > 0).all())
+    E_, G_, why = [], [], []; pos = 0; t = 0
+    while t < T - 1:
+        if not pos:
+            zt = z[t]
+            if (rows[t] and np.isfinite(zt) and abs(zt) >= ent and (stop is None or abs(zt) < float(stop)) and bool(cond[t]) and t + 1 + L < T and rows[t + 1 + L] and okp(t + 1)):
+                pos = (1 if zt > 0 else -1) if follow else (-1 if zt > 0 else 1); e = t + 1; b = float(beta[t])
+                wa, wb = pos / (1 + b), -pos * b / (1 + b); pa, pb = open_[e, ia].copy(), open_[e, ib].copy()
+            t += 1; continue
+        zt = z[t]; sz = pos * zt                                               # held since the open of bar e: look at this bar's close
+        if not np.isfinite(zt):
+            w = "gone"
+        elif follow:
+            w = "fade" if sz <= ext else None
+        else:
+            w = "stop" if stop is not None and sz <= -float(stop) else "revert" if sz >= -ext else None
+        if w is None and t - e + 1 >= L:
+            w = "time"
+        if w is None:
+            t += 1; continue
+        if okp(t + 1):
+            xa, xb, last = open_[t + 1, ia], open_[t + 1, ib], t
+        else:                                                                 # a leg stopped trading: out at the last close that has every price
+            k = t
+            while k > e and not (np.isfinite(close[k, ia]).all() and np.isfinite(close[k, ib]).all()):
+                k -= 1
+            xa, xb, last = close[k, ia], close[k, ib], k
+            if not (np.isfinite(xa).all() and np.isfinite(xb).all()):
+                xa, xb = pa, pb
+        g = wa * float((xa / pa - 1).mean()) + wb * float((xb / pb - 1).mean())
+        if cf is not None:
+            g -= wa * float((cf[last, ia] - cf[e - 1, ia]).mean()) + wb * float((cf[last, ib] - cf[e - 1, ib]).mean())
+        E_.append(e); G_.append(g); why.append(w); pos = 0; t += 1
+    e = np.array(E_, int); g0 = np.array(G_, float)
+    each = {"_ti": e, "_net": g0 - 2.0 * cost} if detail else {}
+    if len(e) < min_trades:
+        return {"n": int(len(e)), "error": f"only {len(e)} trades (needs {min_trades})", **each}
+    cl = e // int(max(L, round(bars_per_day)))
+    if len(np.unique(cl)) < min_clusters:
+        return {"n": int(len(e)), "error": f"the trades fall in only {len(np.unique(cl))} separate periods (needs {min_clusters})", **each}
+
+    def ct(v):
+        m = float(v.mean()); s = pd.Series(v - m).groupby(cl).sum().to_numpy(); se = float(np.sqrt((s ** 2).sum())) / len(v)
+        return m, (round(m / se, 2) if se > 0 else 0.0)
+    net = g0 - 2.0 * cost; mn, t_ = ct(net); mg, tg = ct(g0); wy = pd.Series(why)
+    return {"n": int(len(e)), "clusters": int(len(np.unique(cl))), "net": round(mn * 1e4, 1), "gross": round(mg * 1e4, 1), "cost": round(2.0 * cost * 1e4, 1), "t": t_, "t_gross": tg,
+            "win": round(float((net > 0).mean()), 3), "coins": len(ia) + len(ib),
+            "ended": {k: round(float((wy == k).mean()), 3) for k in ("revert", "fade", "stop", "time", "gone") if (wy == k).any()}, **each}
+
+
 def rank_range_error(expr: str, grid: dict | None = None) -> str | None:
     """rank(x) and xr(...) run from -0.5 (lowest) to +0.5 (highest), not from 0 to 1. A comparison with a constant of 0.5
     or more in size is always true or always false ("rank(x) < 0.5" keeps every coin): refused, with the fix."""
@@ -443,9 +607,13 @@ def check_prediction(p, bars, spec: dict, parse) -> str | None:
         return "each prediction needs a short \"id\" (letters and digits)"
     if p.get("kind") not in KINDS:
         return f"prediction {pid}: \"kind\" must be one of {', '.join(KINDS)}"
-    if p.get("test") not in ("cross", "timing", "trade"):
-        return f"prediction {pid}: \"test\" must be \"cross\", \"timing\" or \"trade\""
-    trade = p["test"] == "trade"
+    if p.get("test") not in ("cross", "timing", "trade", "spread"):
+        return f"prediction {pid}: \"test\" must be \"cross\", \"timing\", \"trade\" or \"spread\""
+    spread = p["test"] == "spread"; trade = p["test"] == "trade" or spread          # a spread, like a trade rule, has its own exits and no "hold"
+    if spread and p.get("coins") is not None:
+        return f"prediction {pid}: a spread names its coins in \"legs\", not \"coins\""
+    if (p.get("legs") is not None or p.get("spread") is not None) and not spread:
+        return f"prediction {pid}: \"legs\" and \"spread\" belong to a \"spread\" test"
     if p.get("bar") not in bars:
         return f"prediction {pid}: \"bar\" must be one of {', '.join(bars)}"
     if p.get("expect") not in ("high", "low", "none"):
@@ -454,8 +622,10 @@ def check_prediction(p, bars, spec: dict, parse) -> str | None:
         return f"prediction {pid}: a falsifier is a placebo, \"expect\": \"none\" (state a comparison as a side prediction with \"vs\")"
     if p["kind"] == "main" and (p["expect"] == "none" or p.get("vs")):
         return f"prediction {pid}: the main prediction states an effect (\"high\" or \"low\"), without \"vs\""
-    if trade and p["expect"] == "low":
+    if trade and not spread and p["expect"] == "low":
         return f"prediction {pid}: a trade rule is stated in the direction it earns (\"expect\": \"high\"); for the opposite trades turn the formula's sign"
+    if spread and p["expect"] == "low":
+        return f"prediction {pid}: a spread is stated in the direction it earns (\"expect\": \"high\"); the opposite trades are \"direction\": \"follow\" or \"revert\""
     cn = p.get("coins")
     if cn is not None:
         if p["test"] == "cross":
@@ -486,10 +656,10 @@ def check_prediction(p, bars, spec: dict, parse) -> str | None:
         if not isinstance(g, dict):
             return f"prediction {pid}: \"grid\" must be an object"
         from bt.util import BAR_NS
-        err = check_exit(p.get("exit"), g, 86400e9 / BAR_NS[p["bar"]], spec)
+        err = check_spread(p, g, 86400e9 / BAR_NS[p["bar"]], spec) if spread else check_exit(p.get("exit"), g, 86400e9 / BAR_NS[p["bar"]], spec)
         if err:
             return f"prediction {pid}: {err}"
-        used = used | {v[1:] for v in p["exit"].values() if isinstance(v, str) and v.startswith("$")}
+        used = used | {v[1:] for v in p["spread" if spread else "exit"].values() if isinstance(v, str) and v.startswith("$")}
     if used - set(g):
         return f"prediction {pid}: the formula uses parameters the grid does not define: {', '.join('$' + x for x in sorted(used - set(g)))}"
     if set(g) - used:
@@ -659,19 +829,29 @@ class Tree:
         for c in self.claims.values():
             if c["status"] in ("shot", "unconfirmed", "unreplicated"):
                 m = next(p for p in c["predictions"].values() if p["kind"] == "main")
-                out[(m["bar"], m["test"], norm_formula(m["expr"]))] = c
+                out[(m["bar"], m["test"], formula_key(m))] = c
         return out
 
     def explained(self, formula: str) -> bool:
         return any(formula in (p.get("expr") or "") or formula == c.get("source") for c in self.claims.values() for p in c["predictions"].values())
 
 
+def formula_key(m: dict) -> str:
+    """What makes a main prediction the same one: its formula with numbers blanked; for a spread also its legs and direction."""
+    from .observe import norm_formula
+    k = norm_formula(m["expr"])
+    if m.get("test") == "spread":
+        k += "|" + ",".join(sorted(m["legs"]["a"])) + "/" + ",".join(sorted(m["legs"]["b"])) + "|" + str((m.get("spread") or {}).get("direction", "revert"))
+    return k
+
+
 def clean_prediction(p: dict) -> dict:
     return {"id": p["id"], "kind": p["kind"], "text": p["text"].strip()[:400], "test": p["test"], "bar": p["bar"], "expr": p["expr"], "grid": p.get("grid") or {},
-            "hold": [1] if p["test"] == "trade" else list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {}),
+            "hold": [1] if p["test"] in ("trade", "spread") else list(p["hold"]), "expect": p["expect"], **({"vs": p["vs"]} if p.get("vs") else {}),
             **({"hedge": True} if p.get("hedge") and p["test"] == "timing" else {}),
             **({"coins": [str(c).upper() for c in p["coins"]]} if p.get("coins") and p["test"] != "cross" else {}),
-            **({"exit": dict(p["exit"])} if p["test"] == "trade" else {})}
+            **({"exit": dict(p["exit"])} if p["test"] == "trade" else {}),
+            **({"legs": {k: [str(c).upper() for c in p["legs"][k]] for k in ("a", "b")}, "spread": dict(p["spread"])} if p["test"] == "spread" else {})}
 
 
 def tested_book(c: dict, venue: str, universe: dict, min_variants: int = 4, max_variants: int = 16, book: dict | None = None) -> dict | None:
@@ -744,7 +924,7 @@ def next_move(c: dict) -> str:
 def prediction_line(p: dict) -> str:
     r = p.get("result") or {}
     head = f"  - {p['id']} [{p['kind']}, {p['test']} on {p['bar']}, expect {p['expect']}" + (f", larger than {p['vs']}" if p.get("vs") else "") + f"] {p['text'][:220]}"
-    f = f"\n      formula: {p['expr']}" + (f" grid {json.dumps(p['grid'])}" if p.get("grid") else "") + (f" exit {json.dumps(p['exit'])}" if p["test"] == "trade" else f" hold {p['hold']}") + (f" coins {', '.join(p['coins'])}" if p.get("coins") else "")
+    f = f"\n      formula: {p['expr']}" + (f" grid {json.dumps(p['grid'])}" if p.get("grid") else "") + (f" exit {json.dumps(p['exit'])}" if p["test"] == "trade" else f" legs {'+'.join(p['legs']['a'])} / {'+'.join(p['legs']['b'])} spread {json.dumps(p['spread'])}" if p["test"] == "spread" else f" hold {p['hold']}") + (f" coins {', '.join(p['coins'])}" if p.get("coins") else "")
     if not r:
         return head + f + "\n      result: not measured"
     res = f"\n      result: {r.get('state', '?').upper()}"
