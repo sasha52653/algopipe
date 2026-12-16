@@ -1,0 +1,10 @@
+{
+ "name": "intraday stage 1b (16 December 2026): trade only the strongest signals",
+ "frozen_before_any_run": true,
+ "why": "Stage 1 found a real signal on 5m and 15m bars worth 0.9 to 1.9 bps per side traded, below the 3 bps bar. Its book replaced a tranche at EVERY bar. This variant was named in the stage-1 report before any number of it was seen: trade a tranche only when the signal is unusually strong. Same scores (the stage-1 model's cached predictions; nothing is refitted), same names per side, same holds.",
+ "rule": "strength of a bar = mean score of its 5 highest names minus mean score of its 5 lowest. A tranche is opened at a bar's close only if that bar's strength is at or above the Q-th percentile of the strengths of the trailing 30 days (bars before it only). Q = 90 is the main run. A tranche is the stage-1 tranche (5 long, 5 short, equal weights, 1/H of the book, held H bars); bars that do not qualify open nothing, so most of the book is idle.",
+ "main": "bn_15m, hold 8 bars (2 hours), Q = 90",
+ "reported_choosing_nothing": ["Q = 80 and 95", "holds 4 and 16 (15m)", "bn_5m at holds 3, 6, 12", "share of bars that trade, mean gross exposure, return per year on the whole book and per unit traded, net at 1.5 / 4.5 / 10.4 bps a side, by half-year"],
+ "verdict": "MAKER WORTH STUDYING if on the main run the return before costs is positive with t >= 3 on daily returns AND the break-even cost is at least 3 bps a side. TAKER if net at 10.4 bps a side is positive with t >= 2. Otherwise the intraday line is closed at these horizons on bar data.",
+ "caveat": "this is a second look at the same period with the same scores; a pass is a reason for stage 2 (real fills), not evidence of a tradable edge"
+}

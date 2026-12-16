@@ -1,5 +1,6 @@
 """Intraday stage 1: a walk-forward model on 5m / 15m bars with flow inputs, read before costs (protocol.json, frozen
-before any run). Usage: stage1.py pilots/council_tf_10.json pilots/council_tf_11.json bn_5m|bn_15m OUT.json"""
+before any run). Usage: stage1.py pilots/council_tf_10.json pilots/council_tf_11.json bn_5m|bn_15m OUT.json [selective]
+selective: stage 1b (selective_protocol.json): the same cached scores, a tranche only at bars of unusual strength."""
 import copy, gc, json, math, os, sys
 import numpy as np, pandas as pd
 from pilot.loop import Pilot, load_config
@@ -31,10 +32,26 @@ def tstat(d):
     return round(float(d.mean() / d.std() * math.sqrt(len(d))), 2) if len(d) > 2 and d.std() > 0 else None
 
 
-def book(sig, close, fund, times, rows, H):
-    """The staggered top/bottom book's bar returns before costs, funding and notional traded."""
-    T, N = sig.shape; tgt = np.zeros((T, N))
+def strength(sig, rows):
+    """Each bar's mean score of its 5 highest names minus that of its 5 lowest (NaN where too few names)."""
+    out = np.full(len(sig), np.nan)
     for t in np.flatnonzero(rows):
+        v = sig[t][np.isfinite(sig[t])]
+        if len(v) >= MIN_NAMES:
+            v = np.sort(v); out[t] = v[-N_SIDE:].mean() - v[:N_SIDE].mean()
+    return out
+
+
+def qualifies(st, q, window):
+    """Bars whose strength is at or above the q-th percentile of the strengths of the `window` bars BEFORE them."""
+    thr = pd.Series(st).rolling(window, min_periods=window // 2).quantile(q / 100.0).shift(1).to_numpy()
+    return np.isfinite(st) & np.isfinite(thr) & (st >= thr)
+
+
+def book(sig, close, fund, times, rows, H, only=None):
+    """The staggered top/bottom book's bar returns before costs, funding and notional traded. only: the bars that may open a tranche."""
+    T, N = sig.shape; tgt = np.zeros((T, N))
+    for t in np.flatnonzero(rows if only is None else rows & only):
         s = sig[t]; ok = np.flatnonzero(np.isfinite(s))
         if len(ok) < MIN_NAMES:
             continue
@@ -44,6 +61,7 @@ def book(sig, close, fund, times, rows, H):
         r = close[1:] / close[:-1] - 1.0
     r = np.where(np.isfinite(r), r, 0.0); g = np.zeros(T); f = np.zeros(T); tr = np.zeros(T)
     g[1:] = (w[:-1] * r).sum(1); f[1:] = -(w[:-1] * np.nan_to_num(fund[1:])).sum(1); tr[1:] = np.abs(np.diff(w, axis=0)).sum(1); tr[0] = np.abs(w[0]).sum()
+    book.exposure = float(np.abs(w[rows]).sum(1).mean())
     return g, f, tr
 
 
@@ -73,7 +91,7 @@ def ic(sig, close, times, rows, H):
     return {"mean": round(float(s.mean()), 4), "t_daily": tstat(d), "periods": int(len(s))}
 
 
-def main(c10, c11, which, out):
+def main(c10, c11, which, out, selective=None):
     S = SETS[which]; cfg = config(c10, c11, S); P = Pilot(cfg, None, log=lambda m: print(m, flush=True)); P.use(S["bar"])
     base = json.load(open("specs/strategies/ref_modelC_top5_council.json"))
     s = copy.deepcopy(base); s["bar"] = S["bar"]; s["name"] = "intraday stage 1 " + which
@@ -87,6 +105,18 @@ def main(c10, c11, which, out):
     pn = P.sess.panel(P.dk); pn = pn.main_view() if hasattr(pn, "main_view") else pn
     close = np.asarray(pn["close"], float); fund = np.asarray(pn["funding"], float) if "funding" in pn.fields else np.zeros_like(close); times = np.asarray(pn.times)
     rows = (times >= to_ns(S["trade_from"])) & (times < to_ns(END)) & np.isfinite(sig).any(1)
+    if selective:
+        res = {"set": which, "protocol": "research/intraday/selective_protocol.json", "bar": S["bar"], "runs": {}}; st = strength(sig, rows); bpd = int(86400e9 // BAR_NS[S["bar"]])
+        for q in (90, 80, 95):
+            on = qualifies(st, q, 30 * bpd)
+            for H in S["holds"]:
+                g, f, tr = book(sig, close, fund, times, rows, H, on); r = summ(g, f, tr, times, rows)
+                r.update(share_of_bars_trading=round(float(on[rows].mean()), 3), mean_gross_exposure=round(book.exposure, 3)); res["runs"][f"Q{q}_hold{H}"] = r
+                print(f"Q{q} hold {H}", {k: r[k] for k in ("before_costs_pct_yr", "t_before_costs", "turnover_per_day", "break_even_cost_bps_a_side", "share_of_bars_trading", "mean_gross_exposure")}, {k: r[k] for k in r if k.startswith("net_")}, flush=True)
+        m = res["runs"][f"Q90_hold{S['H']}"]
+        res["verdict"] = {"maker_worth_studying": bool(m["before_costs_pct_yr"] > 0 and (m["t_before_costs"] or 0) >= 3 and (m["break_even_cost_bps_a_side"] or 0) >= 3.0),
+                          "taker": bool(m["net_taker_10.4"]["pct_yr"] > 0 and (m["net_taker_10.4"]["t"] or 0) >= 2)}
+        json.dump(res, open(out, "w"), indent=1, default=str); print("VERDICT", res["verdict"], "DONE", flush=True); return
     res = {"set": which, "protocol": "research/intraday/protocol.json", "bar": S["bar"], "label_bars": S["H"], "refit": P.refit, "coins_in_panel": int(close.shape[1]),
            "names_scored_per_bar": float(np.isfinite(sig[rows]).sum(1).mean()), "first": str(pd.Timestamp(times[rows][0], unit="ns")), "last": str(pd.Timestamp(times[rows][-1], unit="ns")),
            "bars_per_day": int(86400e9 // BAR_NS[S["bar"]]), "holds": {}}
