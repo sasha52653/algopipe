@@ -1,0 +1,21 @@
+{
+ "name": "intraday stage 1 (16 December 2026): is there a signal on 5 and 15 minute bars before costs?",
+ "frozen_before_any_run": true,
+ "why": "The clearest effect measured so far is short-horizon reversal against the index, and flow information decays within minutes to hours. An earlier council campaign (tf-10) tried single rules on 5m and 15m Binance bars at taker costs and all lost. Not yet tried: a learned model with flow inputs, retrained on a moving window, read BEFORE costs against what each way of trading costs.",
+ "method": "the pipeline's own walk-forward harness: the 64 portable inputs with their look-backs counted in bars of the timeframe (so 1, 3, 6, 18, 42, 84 bars: 5 minutes to 7 hours on 5m bars), taker-buy imbalance, trade count and trade size among them; the market-neutral label (return over H bars net of betas to BTC and the alt index, volatility-scaled, demeaned within 5 volatility buckets, clipped at 4, not net of funding); LightGBM with the reference model's parameters; 3 seeds",
+ "sets": {
+  "bn_5m": "Binance perpetuals, 5m bars, the liquid list of the earlier intraday campaign, the 30 most traded at each bar; label H = 6 bars (30 minutes); trained on the trailing 60 days, refit every 7 days; trades from 2025-03-01",
+  "bn_15m": "the same on 15m bars; label H = 8 bars (2 hours); trained on the trailing 120 days, refit every 14 days; trades from 2024-01-01"
+ },
+ "book": "at each bar's close the 5 highest scores long and the 5 lowest short, equal weights, each tranche held H bars (staggered, so 1/H of the book is replaced per bar); gross 1; funding included",
+ "reported": ["rank correlation of the score with the next H-bar return net of the average coin, and its t on daily means", "the book's return before costs, per year and per unit traded, with t on daily returns", "turnover per day",
+              "BREAK-EVEN COST: return before costs divided by notional traded, in bps per side", "net at 1.5 bps a side (maker fee, every order assumed filled at the bar's close: an upper bound, adverse selection not modelled), at 4.5 (taker fee only) and at 10.4 (taker fee and slippage)",
+              "the same signal held 3 and 12 bars (5m) or 4 and 16 bars (15m), choosing nothing", "by half-year"],
+ "verdict": {
+  "signal": "on a set: return before costs positive with t >= 3 on daily returns",
+  "taker": "net at 10.4 bps a side positive with t >= 2",
+  "maker_worth_studying": "signal holds AND the break-even cost is at least 3 bps a side (twice the maker fee) on the main holding period",
+  "reading": "taker: a candidate for paper trading. Maker worth studying on both sets: stage 2 (fills against real trades on Hyperliquid, which needs the flow tables rebuilt at 5 minutes). Otherwise the line is closed at these horizons."
+ },
+ "not_covered": "Hyperliquid at these bars (its flow tables exist at 1h and 4h only), order-book inputs, whether a limit order would have been filled"
+}
