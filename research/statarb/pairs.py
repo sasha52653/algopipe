@@ -57,7 +57,11 @@ def run(close: np.ndarray, dv: np.ndarray, fund: np.ndarray, times: np.ndarray, 
     rng = np.random.default_rng(seed); fund = np.nan_to_num(fund)
     for t0 in range(F, T - 1, R):
         w = close[t0 - F:t0]; ok = np.isfinite(w).all(0) & (w > 0).all(0)
-        adv = np.nanmean(dv[t0 - 30 * BPD:t0], 0); cand = np.flatnonzero(ok & np.isfinite(adv))
+        with np.errstate(all="ignore"):
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning); adv = np.nanmean(dv[t0 - 30 * BPD:t0], 0)
+        cand = np.flatnonzero(ok & np.isfinite(adv) & (adv > 0))
         cand = cand[np.argsort(-adv[cand])][:p["top"]]
         if len(cand) < p["min_coins"]:
             continue
@@ -116,9 +120,13 @@ def load(cfg_path, which):
     c = load_config(cfg_path); d = c["data"]["hl_dev" if which == "hl" else "bn_dev"]
     spec = {k: v for k, v in d.items() if k not in ("extra", "flow_from")}
     spec.update(snapshot=F.SNAP, tables=["bars", "funding"], to="2026-12-01 00:00", precision="float32"); spec["from"] = "2023-06-01 00:00" if which == "hl" else "2020-12-01 00:00"
+    if which == "hl":
+        spec["sources"] = ["hyperliquid_api", "hyperliquid_s3"]              # the exchange's archive too: its API alone starts in August 2024
     pn = PN.build(Store(c["store"]), spec); ex = json.load(open("specs/exec/hl_measured.json"))
     fee, slip = EX.cost_rates(ex, list(pn.instruments)); cost = float(np.median(fee + slip))
-    close = np.asarray(pn["close"], float); vol = np.asarray(pn["quote_volume"] if "quote_volume" in pn.fields else pn["volume"] * pn["close"], float)
+    close = np.asarray(pn["close"], float); vol = np.asarray(pn["volume"], float) * close                # dollar volume (Hyperliquid's quote_volume field is empty)
+    if "quote_volume" in pn.fields:
+        q = np.asarray(pn["quote_volume"], float); vol = np.where(np.isfinite(q) & (q > 0), q, vol)
     return close, vol, np.asarray(pn["funding"], float), np.asarray(pn.times), cost, list(pn.instruments)
 
 
