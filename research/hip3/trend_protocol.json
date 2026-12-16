@@ -1,0 +1,15 @@
+{
+ "name": "cross-asset trend following (16 December 2026)",
+ "frozen_before_any_run": true,
+ "why": "Every test so far was inside crypto, on at most five years. Time-series momentum across asset classes is one of the best documented effects in finance, trades slowly (so costs matter little), should be unrelated to the crypto ranking model, and the markets now trade as perps on Hyperliquid (the xyz venue). Twenty years of the underlyings are on the server.",
+ "markets": {
+  "main": "the macro markets with a liquid perp there: SP500, XYZ100 (Nasdaq-100), EWY (Korea), EWT (Taiwan), EWZ (Brazil), GOLD, SILVER, CL (WTI), BRENTOIL, EUR, plus BTC and ETH (daily closes from the same public source)",
+  "also_reported": "the same rule on the 17 single stocks with a perp and at least 5 years of history"
+ },
+ "rule": "the standard one (Moskowitz, Ooi, Pedersen 2012), nothing tuned: on the last trading day of each month, a market's position for the next month is the SIGN of its return over the past 12 months, sized to 10% annual volatility from the last 60 daily returns (at most 2x notional). The book is the equal-weight average of the markets that have 12 months of history.",
+ "costs": "7.5 bps a side on every change of position (the fee assumed for the xyz venue: to verify before trading). The 20-year test has no financing term: index and futures returns stand in for the perp's; a perp's funding is measured separately below.",
+ "reported_choosing_nothing": ["look-backs of 1, 3 and 6 months and the average of 1, 3, 6, 12", "the same sizing held LONG ONLY (what trend adds beyond owning the markets)", "by market, by asset class, by 5-year period, the worst drawdown", "without the two oil markets (their continuous futures series carry roll jumps, and WTI's negative price in April 2020 is skipped)", "costs doubled",
+                              "ON THE PERPS since listing (May 2026): the same positions on the perps' own prices with the funding actually paid; seven months, so it measures tracking and funding, not the edge", "correlation of monthly returns with BTC and with the crypto ranking model's Binance backtest"],
+ "verdict": "HOLDS if the main book over the whole record has a net Sharpe of at least 0.5 with t >= 2.5 on monthly returns, is positive in both halves of the record, and beats the long-only book's Sharpe. WORTH A PAPER BOOK if it holds and the perps' funding and tracking since listing cost less than a third of the 20-year return. Otherwise closed.",
+ "limits": "futures series are front-month closes spliced at the roll; stock indices are price indices; currencies carry no interest differential; nothing here measures the perps' liquidity for size"
+}
