@@ -80,6 +80,7 @@ def main(c10, c11, which, out):
     s["universe"] = dict(s["universe"], venue="binance", top_n_by_adv=30)
     s["signal"]["model_spec"]["label"] = dict(s["signal"]["model_spec"]["label"], bars=S["H"])
     s["portfolio"] = dict(s["portfolio"], hold_bars=S["H"])
+    P.refit = dict(P.refit, train_window=S["refit"]["train_window"])           # the harness's refit keeps only every/from/seeds: the moving window is set here
     s = P.ml_fill(s); print("refit", P.refit, "| label", s["signal"]["model_spec"]["label"], "| columns", len(s["signal"]["model_spec"]["features"]["columns"]), flush=True)
     P.sess.panels.clear(); P.sess.ctx.clear(); gc.collect()
     sig = np.asarray(P.ml_signal(s), float)
