@@ -1,0 +1,25 @@
+{
+ "name": "residual reversion against statistical factors (Avellaneda-Lee), 16 December 2026",
+ "frozen_before_any_run": true,
+ "why": "Pairs chosen by cointegration lost on both exchanges. The other standard form of statistical arbitrage removes each coin's exposure to the market's main factors and trades the reversion of what is left. The question is twofold: does it earn after our costs, and is there an effect BEFORE costs that cheaper (maker) execution could reach.",
+ "procedure": {
+  "universe": "at each daily re-estimation, the 50 most traded perps (mean dollar volume over the last 30 days) with a close on every bar of the window; fewer than 20: nothing is estimated that day and open positions are closed",
+  "factors": "principal components of the correlation matrix of the universe's bar returns over the trailing window of W = 180 bars; the first 3; each factor's return is the return of its eigenportfolio (eigenvector weights divided by each coin's volatility)",
+  "residual": "each coin's bar returns regressed (with intercept) on the 3 factor returns over the same window; the cumulative sum of the residuals is fitted as a first-order autoregression X[n+1] = a + b X[n] + noise; a coin is traded only if 0 < b and its reversion time -1/ln(b) is at most W/2 bars",
+  "s_score": "s = (X - m) / sigma_eq with m = a/(1-b) less the average m of the tradable coins, sigma_eq = sqrt(var(noise)/(1-b^2)). Factors, betas and the autoregression are re-estimated once a day; between re-estimations X is carried forward each bar with the coin's return less its betas times the factor returns",
+  "rules": "the thresholds of the original paper: open long when s < -1.25, open short when s > +1.25, close a long when s > -0.50, close a short when s < +0.75; a coin that leaves the universe or stops being tradable is closed. Decided at each bar's close and traded at that close.",
+  "position": "each open coin position is 1/20 of the book in the coin, hedged by the opposite position in the 3 eigenportfolios in proportion to its betas (so the book holds the coin's residual, not the coin)",
+  "costs": "4.5 bps fee + 5.9 bps slippage on every change of every coin's weight, hedges included, and the funding paid or received on every weight"
+ },
+ "sets": {
+  "hl_4h": "Hyperliquid, 4h bars, data from June 2023 to 2026-11-25",
+  "bn_4h": "Binance perpetuals, 4h bars, data from December 2020 to 2026-11-25",
+  "hl_1h": "Hyperliquid, 1h bars, data from May 2023 to 2026-11-25 (W = 180 bars is then 7.5 days; re-estimation once a day)"
+ },
+ "reported_beside_the_main_run_choosing_nothing": ["before costs and funding", "costs doubled", "W = 60 and W = 360 bars", "1 factor and 5 factors", "entry at 2.0 instead of 1.25", "turnover, mean gross exposure, positions open, by year"],
+ "verdict": {
+  "holds": "on a set: the main run's net return positive with t >= 2 on daily returns",
+  "effect_before_costs": "on a set: the main run's return before costs and funding positive with t >= 3",
+  "reading": "HOLDS on Hyperliquid 4h and Binance 4h: worth a paper book. Does not hold but an effect before costs on Binance 4h and on at least one Hyperliquid set: worth a maker-execution study, nothing else. Otherwise the line is closed as tested."
+ }
+}
