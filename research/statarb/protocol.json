@@ -1,0 +1,22 @@
+{
+ "name": "pairs trading screen (16 December 2026)",
+ "frozen_before_any_run": true,
+ "why": "The council's test formats could not express a spread between two coins, so statistical arbitrage of the pairs kind was never tested. Pair selection is a search problem with a clean split built in, so it is run as a mechanical walk-forward screen with every number fixed here in advance (the usual values of the literature), not as a council campaign.",
+ "procedure": {
+  "bars": "4h closes and funding",
+  "walk_forward": "every 30 days: pairs are formed on the trailing 180 days and traded for the next 30 days; nothing from a trading period is used to choose its pairs or their parameters",
+  "universe": "at each formation date, the 50 most traded perps (mean dollar volume over the last 30 days of the formation window) with a close on every bar of the formation window; a period with fewer than 20 such coins is skipped",
+  "pair_model": "log price of the more traded coin = a + b x log price of the other, by least squares on the formation window; the spread is the residual",
+  "selection": "pairs with 0.3 <= b <= 3 and a half-life of the spread between 1 and 30 days, ranked by the t statistic of the spread's mean reversion (regression of its change on its level, most negative first); the best 20 are traded, a coin in at most 2 of them",
+  "trading": "z = spread / its formation standard deviation (formation a, b and standard deviation are kept for the whole trading period). Enter at a close where |z| >= 2 (and < 4): long the cheap leg and short the dear one with weights 1/(1+b) and b/(1+b) of the pair's notional. Exit at the first close where z has crossed zero, or where |z| >= 4 (the pair is then not traded again in that period), or at the period's last close. Coin quantities are fixed from entry to exit.",
+  "capital": "each of the 20 pair slots gets 1/20 of the book; an unused or flat slot earns nothing",
+  "costs": "4.5 bps fee + 5.9 bps slippage on each leg's notional at entry and at exit (20.8 bps of the pair's notional per round trip), and the funding each leg pays or receives while held"
+ },
+ "sets": {
+  "hl": "Hyperliquid, data from June 2023, trading periods from the first one with enough coins to 2026-11-25",
+  "bn": "Binance perpetuals, data from December 2020, trading periods from June 2021 to 2026-11-25"
+ },
+ "reported_beside_the_main_run_choosing_nothing": ["before costs and funding", "costs doubled", "entry at 1.5 and at 2.5", "formation 90 days", "the 30 most traded coins", "PLACEBO: the same trading on 20 random eligible pairs per period (10 draws), no selection by mean reversion", "by year, trades, net per trade, exits by kind, share of slots in use"],
+ "verdict": "pairs trading HOLDS on a set if the main run's net return is positive with t >= 2 on daily returns. It is worth building further (a spread test for the council, maker execution, peer baskets) only if it holds on BOTH sets and beats the placebo's mean on both. Otherwise the line is closed as tested.",
+ "not_covered": "a coin against a basket of its peers, cross-exchange price gaps, intraday bars, maker execution"
+}
