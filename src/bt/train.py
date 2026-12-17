@@ -15,7 +15,9 @@ from .features import Context
 from .features.library import SETS
 from . import labels as LB
 
-MODEL_TYPES = {"lightgbm", "ridge"}
+MODEL_TYPES = {"lightgbm", "ridge", "mlp"}
+OBJECTIVES = {"regression", "rank", "tails"}                  # lightgbm only: the value of the label; its order within each bar (LambdaRank); top or bottom fifth of the bar
+MLP_PARAMS = {"hidden", "epochs", "lr", "weight_decay", "dropout", "batch"}
 RIDGE_PARAMS = {"alpha"}
 DEFAULT_LGB = dict(n_estimators=300, learning_rate=0.03, num_leaves=15, max_depth=4, min_child_samples=500,
                    subsample=0.7, subsample_freq=1, colsample_bytree=0.7, reg_lambda=10.0, verbose=-1, n_jobs=1)
@@ -33,6 +35,8 @@ def check_model(ms: dict) -> None:
     bad = SEED_KEYS & set(ms.get("params") or {})
     if bad:
         raise ValueError(f"model params {sorted(bad)}: seeds are set by the seeds list (one model per seed), not in params")
+    if ms.get("objective", "regression") not in OBJECTIVES or (ms.get("objective", "regression") != "regression" and ms.get("type", "lightgbm") != "lightgbm"):
+        raise ValueError(f"model objective is one of {sorted(OBJECTIVES)}, and rank / tails are for lightgbm")
 
 
 def code_fingerprint() -> str:
@@ -189,8 +193,49 @@ def blocks(start_ns: int, end_ns: int, every_ns: int) -> list[tuple[int, int]]:
     return out
 
 
-def _fit(model: dict, Xtr, ytr, seeds) -> tuple[list, list[str]]:
-    """Fitted models (one per seed; one for ridge, which has no randomness) and their texts (saved with each fit)."""
+def _bar_groups(t: np.ndarray):
+    """Rows ordered by bar, and each bar's row count (LightGBM's ranking groups)."""
+    o = np.argsort(t, kind="stable"); _, counts = np.unique(t[o], return_counts=True)
+    return o, counts
+
+
+def _bar_quantile(t: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Each row's position of its label within its bar, in (0, 1]."""
+    return pd.Series(y).groupby(t).rank(pct=True).to_numpy()
+
+
+def _fit_mlp(model: dict, Xtr, ytr, seeds) -> tuple[list, list[str]]:
+    """A small fully connected network on standardised inputs (a missing value is the training mean; inputs clipped at
+    5 deviations), Huber loss on the label. Stored as plain lists; predicted with numpy."""
+    import torch
+    extra = set(model.get("params", {})) - MLP_PARAMS
+    if extra:
+        raise ValueError(f"mlp takes only {sorted(MLP_PARAMS)}, not {sorted(extra)}")
+    pr = {"hidden": [64, 32], "epochs": 5, "lr": 1e-3, "weight_decay": 1e-4, "dropout": 0.1, "batch": 4096, **model.get("params", {})}
+    X = np.asarray(Xtr, np.float32); y = np.asarray(ytr, np.float32)
+    mu = np.nanmean(X, axis=0); sd = np.nanstd(X, axis=0); mu = np.where(np.isfinite(mu), mu, 0.0).astype(np.float32); sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0).astype(np.float32)
+    Z = torch.from_numpy(np.clip(np.nan_to_num((X - mu) / sd, nan=0.0), -5, 5)); Y = torch.from_numpy(y); ms, texts = [], []
+    torch.set_num_threads(2)
+    for seed in seeds:
+        torch.manual_seed(int(seed)); g = torch.Generator().manual_seed(int(seed)); dims = [Z.shape[1], *pr["hidden"], 1]; layers = []
+        for a, b in zip(dims[:-1], dims[1:]):
+            layers.append(torch.nn.Linear(a, b))
+            if b != 1:
+                layers += [torch.nn.ReLU(), torch.nn.Dropout(pr["dropout"])]
+        net = torch.nn.Sequential(*layers); opt = torch.optim.AdamW(net.parameters(), lr=pr["lr"], weight_decay=pr["weight_decay"]); loss = torch.nn.HuberLoss()
+        for _ in range(int(pr["epochs"])):
+            net.train(); perm = torch.randperm(len(Z), generator=g)
+            for i in range(0, len(Z), int(pr["batch"])):
+                j = perm[i:i + int(pr["batch"])]; opt.zero_grad(); loss(net(Z[j]).squeeze(1), Y[j]).backward(); opt.step()
+        lin = [l for l in net if isinstance(l, torch.nn.Linear)]
+        m = {"type": "mlp", "mean": mu.tolist(), "std": sd.tolist(), "layers": [[l.weight.detach().numpy().round(6).tolist(), l.bias.detach().numpy().round(6).tolist()] for l in lin]}
+        ms.append(m); texts.append(json.dumps(m))
+    return ms, texts
+
+
+def _fit(model: dict, Xtr, ytr, seeds, t=None) -> tuple[list, list[str]]:
+    """Fitted models (one per seed; one for ridge, which has no randomness) and their texts (saved with each fit).
+    t: each training row's bar time, needed by the objectives that read a label's place within its bar."""
     bad = SEED_KEYS & set(model.get("params", {}))
     if bad:
         raise ValueError(f"model params {sorted(bad)}: seeds are set by the seeds list (one model per seed), not in params")
@@ -207,25 +252,46 @@ def _fit(model: dict, Xtr, ytr, seeds) -> tuple[list, list[str]]:
         b0 = float(y.mean()); coef = np.linalg.solve(Z.T @ Z + alpha * np.eye(Z.shape[1]), Z.T @ (y - b0))
         m = {"type": "ridge", "mean": mu.tolist(), "std": sd.tolist(), "coef": coef.tolist(), "intercept": b0, "alpha": alpha / len(Z)}
         return [m], [json.dumps(m)]
+    if model.get("type", "lightgbm") == "mlp":
+        return _fit_mlp(model, Xtr, ytr, seeds)
     import lightgbm as lgb
-    params = dict(DEFAULT_LGB, **model.get("params", {}))
-    ms = [lgb.LGBMRegressor(random_state=s, **params).fit(Xtr, ytr) for s in seeds]
+    params = dict(DEFAULT_LGB, **model.get("params", {})); obj = model.get("objective", "regression")
+    if obj == "regression":
+        ms = [lgb.LGBMRegressor(random_state=s, **params).fit(Xtr, ytr) for s in seeds]
+    else:
+        if t is None:
+            raise ValueError(f"objective {obj!r} needs the bar time of each training row")
+        t = np.asarray(t); q = _bar_quantile(t, np.asarray(ytr, float))
+        if obj == "rank":                                         # LambdaRank on each bar: relevance = the tenth of the bar the label falls in (0 worst .. 9 best)
+            o, counts = _bar_groups(t); rel = np.minimum((q * 10).astype(int), 9)
+            ms = [lgb.LGBMRanker(objective="lambdarank", label_gain=list(range(10)), lambdarank_truncation_level=20, random_state=s, **params).fit(Xtr[o], rel[o], group=counts) for s in seeds]
+        else:                                                     # three classes: bottom fifth, middle, top fifth of the bar; the score is P(top) - P(bottom)
+            cls = np.where(q > 0.8, 2, np.where(q <= 0.2, 0, 1))
+            ms = [lgb.LGBMClassifier(objective="multiclass", num_class=3, random_state=s, **params).fit(Xtr, cls) for s in seeds]
     return ms, [m.booster_.model_to_string() for m in ms]
 
 
 def _predict(models: list, Xte) -> np.ndarray:
     out = np.zeros(len(Xte))
     for m in models:
-        if isinstance(m, dict):
+        if isinstance(m, dict) and m.get("type") == "mlp":
+            h = np.clip(np.nan_to_num((np.asarray(Xte, float) - np.array(m["mean"])) / np.array(m["std"]), nan=0.0), -5, 5)
+            for i, (W, b) in enumerate(m["layers"]):
+                h = h @ np.array(W).T + np.array(b)
+                if i < len(m["layers"]) - 1:
+                    h = np.maximum(h, 0.0)
+            out += h[:, 0]
+        elif isinstance(m, dict):
             Z = np.nan_to_num((np.asarray(Xte, float) - np.array(m["mean"])) / np.array(m["std"]), nan=0.0)
             out += Z @ np.array(m["coef"]) + m["intercept"]
         else:
-            out += m.predict(Xte)
+            p = m.booster_.predict(Xte)                            # the raw model: a value, a ranking score, or class probabilities
+            out += p[:, -1] - p[:, 0] if p.ndim == 2 else p
     return out / len(models)
 
 
-def _fit_predict(model: dict, Xtr, ytr, Xte, seeds) -> tuple[np.ndarray, list[str]]:
-    ms, texts = _fit(model, Xtr, ytr, seeds)
+def _fit_predict(model: dict, Xtr, ytr, Xte, seeds, t=None) -> tuple[np.ndarray, list[str]]:
+    ms, texts = _fit(model, Xtr, ytr, seeds, t)
     return _predict(ms, Xte), texts
 
 
@@ -262,7 +328,7 @@ def walk_forward(store, model: dict, train: dict, test: dict, blk: list, purge_n
             if log:
                 log(f"  block {k + 1}/{len(blk)} {pd.Timestamp(s, tz='UTC').date()}: training rows unchanged, previous fit reused")
             continue
-        ms, texts = _fit(model, train["X"][tr], train["y"][tr], seeds)
+        ms, texts = _fit(model, train["X"][tr], train["y"][tr], seeds, train["t"][tr])
         pred[te] = _predict(ms, test["X"][te])
         fit_id = None
         if save_fits:

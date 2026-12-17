@@ -1,0 +1,15 @@
+{
+ "name": "model design round 3 (17 December 2026): the model class",
+ "frozen_before_any_run": true,
+ "why": "Nine changes to inputs, label shaping and the book did not beat the funding-aware model. Not yet tried: the way the model learns. The book uses only the five highest and five lowest scores of each bar, while the model is trained to predict every coin's return value.",
+ "baseline": "the funding-aware model (label net of funding, stop on shorts), LightGBM regression, 8 seeds; refitted here, since the training code changed",
+ "candidates": {
+  "rank": "the same trees trained with LambdaRank on each bar: the relevance of a coin is the tenth of the bar its label falls in, truncation at 20; same parameters, inputs, label and seeds",
+  "tails": "the same trees as a three-class classifier (bottom fifth, middle, top fifth of the bar's labels); the score is P(top) - P(bottom)",
+  "blend": "the baseline's score and a small neural network's score (64 inputs standardised, layers 64 and 32, dropout 0.1, Huber loss, 5 epochs, 8 seeds, same label), each turned into a z-score within the bar and averaged"
+ },
+ "reported_not_judged": "the network alone",
+ "sets_and_comparison": "as round 1: Binance on its own 100 most traded perps, trades June 2021 to November 2026, trained on Binance rows before each refit (discovery); Hyperliquid, trades October 2024 to November 2026, trained on Hyperliquid and Binance rows (confirmation); refit every 90 days; daily net return of the candidate minus the baseline's, paired t",
+ "adoption_rule": "adopted only if on Binance the net return is higher with a paired t of at least 2.13 (5% one-sided over 3 candidates), AND on Hyperliquid the net return is not lower than the baseline's",
+ "what_adoption_means": "a candidate for a paper book, started only on the user's word"
+}
