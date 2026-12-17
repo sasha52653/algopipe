@@ -29,6 +29,7 @@ def on_grid(p: pd.DataFrame, times: np.ndarray):
         import warnings
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning); cs = np.nanmedian(a, axis=1)
+    cs = np.where(np.isfinite(cs), cs, np.nanmedian(V))                        # a bar with no snapshot of any coin: the table's median
     v = np.where(np.isfinite(a), a, np.where(np.isfinite(b), b, cs[:, None])); src = np.where(np.isfinite(a), 0, np.where(np.isfinite(b), 1, 2))
     return v, src
 
@@ -50,12 +51,14 @@ def depth_tables(store_root, times, instruments):
 def recost(fills: pd.DataFrame, bars: pd.DataFrame, T: dict, src, times, instruments) -> dict:
     """The book's results at each size with every fill priced from its coin's spread and depth."""
     ft = ns(fills["time"]); ti = pd.Index(np.asarray(times, np.int64)).get_indexer(ft); ci = pd.Index(instruments).get_indexer(fills["instrument"].to_numpy()); ok = (ti >= 0) & (ci >= 0)
-    f = fills[ok].copy(); ft = ft[ok]; ti, ci = ti[ok], ci[ok]; ntl = (f["qty"].abs() * f["price"]).to_numpy(float)          # in units of book capital
+    f = fills[ok].copy(); ft = ft[ok]; ti, ci = ti[ok], ci[ok]; ntl = f["qty"].abs().to_numpy(float)                          # a fill's qty is its notional as a share of book capital
     spr, den, dep, sc = T["spr"][ti, ci], T["den"][ti, ci], T["dep"][ti, ci], src[ti, ci]
     m = bars[bars["phase"] == "measure"].copy(); mt = ns(m["time"]); m["day"] = pd.to_datetime(mt - 1, unit="ns").floor("D")
     meas = np.isin(ft, mt); fday = pd.to_datetime(ft - 1, unit="ns").floor("D").to_numpy()
     base = m.groupby("day")[["gross", "funding"]].sum(); n = len(base); yr = 365 * 100
-    flat_cost = pd.Series(ntl[meas] * FLAT, index=fday[meas]).groupby(level=0).sum().reindex(base.index).fillna(0)
+    fills_day = pd.Series(ntl[meas], index=fday[meas]).groupby(level=0).sum().reindex(base.index).fillna(0); turn_day = m.groupby("day")["turnover"].sum()
+    up = (turn_day / fills_day.where(fills_day > 0)).fillna(1.0).clip(lower=1.0)   # the engine also charges the trades that hold weights at target (no fill rows): priced like that day's fills
+    flat_cost = turn_day * FLAT
 
     def stats(cost_day):
         x = base["gross"] + base["funding"] - cost_day; eq = x.cumsum()
@@ -63,13 +66,13 @@ def recost(fills: pd.DataFrame, bars: pd.DataFrame, T: dict, src, times, instrum
         return {"net_pct_yr": round(float(x.mean()) * yr, 1), "t": round(float(x.mean() / x.std() * math.sqrt(n)), 2), "maxdd_pct": round(float((eq.cummax() - eq).max()) * 100, 1),
                 "cost_pct_yr": round(float(cost_day.mean()) * yr, 1), "by_year_net_pct": by}
     out = {"days": n, "before_costs_pct_yr": round(float(base["gross"].mean()) * yr, 1), "funding_pct_yr": round(float(base["funding"].mean()) * yr, 1),
-           "traded_notional_per_day": round(float(ntl[meas].sum() / n), 3), "fills": int(meas.sum()), "flat_10.4bps": stats(flat_cost),
+           "traded_notional_per_day": round(float(turn_day.sum() / n), 3), "of_which_in_fill_rows": round(float(ntl[meas].sum() / turn_day.sum()), 3), "fills": int(meas.sum()), "flat_10.4bps": stats(flat_cost),
            "priced_from": {"fresh_snapshot": round(float((ntl[meas] * (sc[meas] == 0)).sum() / ntl[meas].sum()), 3), "own_30d_median": round(float((ntl[meas] * (sc[meas] == 1)).sum() / ntl[meas].sum()), 3),
                            "cross_section": round(float((ntl[meas] * (sc[meas] == 2)).sum() / ntl[meas].sum()), 3)},
            "median_spread_bps_of_traded": round(float(np.nanmedian(spr[meas])), 2), "sizes": {}}
     for C in SIZES:
         usd = ntl * C; imp = usd / (2 * den) * 1e-4; half = spr / 2 * 1e-4; per = FEE + half + imp
-        cd = pd.Series((ntl * per)[meas], index=fday[meas]).groupby(level=0).sum().reindex(base.index).fillna(0); w = ntl[meas] / ntl[meas].sum()
+        cd = pd.Series((ntl * per)[meas], index=fday[meas]).groupby(level=0).sum().reindex(base.index).fillna(0) * up; w = ntl[meas] / ntl[meas].sum()
         s = stats(cd); s.update(cost_bps_a_side=round(float((per[meas] * w).sum()) * 1e4, 2), half_spread_bps=round(float((half[meas] * w).sum()) * 1e4, 2), impact_bps=round(float((imp[meas] * w).sum()) * 1e4, 2),
                                 share_of_notional_beyond_20_levels=round(float((w * (usd[meas] > dep[meas])).sum()), 3), median_order_usd=round(float(np.median(usd[meas])), 0))
         if C == 1e6:
