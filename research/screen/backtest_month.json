@@ -1,0 +1,15 @@
+{
+ "name": "Backtest of the retail-expansion composite (the last-month screen's candidate that held in October and in the unseen weeks)",
+ "frozen": "2026-12-18, before any backtest of it",
+ "signals": {
+   "composite3": "-(rank(delta(log(ext(name='hl_conc', field='holders')), 42)) + rank(ext(name='hl_conc', field='top10_short')) + rank(sum(ext(name='spotflow', field='sp_tb'), 84) / sum(ext(name='spotflow', field='sp_qv'), 84)))",
+   "composite2": "-(rank(delta(log(ext(name='hl_conc', field='holders')), 42)) + rank(ext(name='hl_conc', field='top10_short')))"
+ },
+ "signals_note": "composite3 is the council's input as screened, sign flipped so that a high value is a long; composite2 drops its spot taker-buy leg, whose family reversed in the unseen weeks. Both demeaned within 5 volatility buckets, as the ranking model's signal.",
+ "book": "Hyperliquid perps, the ranking model's universe (top 100 by ADV); long the top N, short the bottom N, equal weight, gross 1, held H bars, staggered; no stop; costs from specs/exec/hl_measured.json with rebalancing charged; funding. Variants N in {5, 10} x H in {6, 18}.",
+ "walk_forward": "at each calendar month's start, the variant with the highest t of daily net over the trailing 182 days (at least 60 days) trades that month, separately for each signal",
+ "windows": {"before": ["2025-06-01 00:00", "2025-11-25 00:00"], "year": ["2025-11-25 00:00", "2026-11-25 00:00"], "screen_month": ["2026-10-25 00:00", "2026-11-24 00:00"], "unseen": ["2026-11-24 00:00", "2026-12-15 00:00"]},
+ "windows_note": "the composite was proposed by the council after it saw screen 1's results over 'year' (in-sample there); it passed screen 2 on 'screen_month' (in-sample); 'before' precedes both and 'unseen' follows both (the account tables start 25 May 2025, so 'before' starts in June). Only 'unseen' and 'before' are out of sample, and both are short.",
+ "measure_from": "2025-06-01 00:00",
+ "data_note": "first run on snapshot research-20261218-fresh (account tables to 8 December, so the composites have no values after that); re-run on research-20261219-fresh2 (account tables to 17 December) when it exists"
+}
