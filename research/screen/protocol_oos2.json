@@ -1,0 +1,111 @@
+{
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "horizons": [
+  1,
+  6,
+  18
+ ],
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "label_note": "the ranking model's label (residual return after two factors, net of funding, scaled by volatility, demeaned within 5 volatility buckets, clipped at 4), at 1, 6 and 18 bars",
+ "cost_per_side": 0.00065,
+ "data": {
+  "schema": "data/1",
+  "snapshot": "research-20261219-fresh2",
+  "venue": "hyperliquid",
+  "bar": "4h",
+  "tables": [
+   "bars",
+   "funding",
+   "asset_ctx",
+   "hl_flow",
+   "unlocks",
+   "ext:spot",
+   "ext:spotflow",
+   "ext:cb",
+   "ext:cbflow",
+   "ext:hl_depth",
+   "ext:hl_minute",
+   "ext:hl_oiflow",
+   "ext:hl_prem",
+   "ext:hl_book",
+   "ext:hl_acct",
+   "ext:hl_aflow",
+   "ext:hl_cflow",
+   "ext:hl_cnet",
+   "ext:hl_conc"
+  ],
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-18 00:00",
+  "factor": "hl:perp:BTC",
+  "flow_from": "bn",
+  "funding_time_round": "none",
+  "extra": [
+   {
+    "venue": "binance",
+    "kind": "perp",
+    "tables": [
+     "bars",
+     "funding",
+     "positioning"
+    ],
+    "join": "asset",
+    "as": "bn",
+    "trade": true
+   }
+  ],
+  "sources": [
+   "hyperliquid_api",
+   "hyperliquid_s3"
+  ],
+  "precision": "float32"
+ },
+ "name": "IC screen 2, out-of-sample check, account inputs re-run",
+ "frozen": "2026-12-18, after the first run of the check (protocol_oos.json), whose store's account tables ended on 8-9 December",
+ "question": "Did the inputs that passed the last-month screen (25 Oct to 24 Nov 2026) keep their sign over the weeks after it, which the screen never saw?",
+ "set": "every (input, horizon) pair that passed IC screen 2 (its judge.json: 35 pairs over 27 inputs), at the horizon it passed",
+ "windows": {
+  "main": [
+   "2026-11-24 00:00",
+   "2026-12-15 00:00"
+  ],
+  "screen_month": [
+   "2026-10-25 00:00",
+   "2026-11-24 00:00"
+  ],
+  "early": [
+   "2026-11-24 00:00",
+   "2026-12-05 00:00"
+  ],
+  "late": [
+   "2026-12-05 00:00",
+   "2026-12-15 00:00"
+  ]
+ },
+ "windows_note": "main is the unseen period: from the screen month's end to the last bar whose 3-day label (net of funding) the refreshed store completes. The 1-minute tables (hl_minute, hl_oiflow, hl_prem, hl_book) and the book depth end on 2 December 2026 (the S3 archive stops), so inputs reading them have values on part of the period only and are reported as such.",
+ "score": "ic",
+ "stability": [
+  "early",
+  "late"
+ ],
+ "report": "for each pair: IC mean and Newey-West t over main, and in early and late; whether the sign of main equals the sign it passed with; coverage. Summary: the share of pairs whose sign held (about one half if the passes were luck), and the result of each of the five inputs that had also held in October (spot taker imbalance 3d and 14d, the retail-expansion composite, the worst-timed accounts' net position, 1-day realized volatility). No bar: this is a check of inputs chosen before, not a search.",
+ "model": "not used: the ranking model's cached predictions end on 1 December 2026, so no partial IC is reported",
+ "addendum": "The first run's account tables (hl_acct, hl_aflow, hl_conc, hl_cnet, hl_cflow) ended on 8-9 December because the account download stopped on its cumulative spending cap and the cohort replay took at most 48 cohorts a pass. This re-run reads the same inputs, pairs and windows from a snapshot whose account tables reach 17 December; only the inputs reading account tables are re-run."
+}
