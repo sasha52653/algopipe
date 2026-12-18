@@ -23,5 +23,6 @@
  "pass": "an input at a horizon passes when: |partial IC t| over the main window >= the bar; the partial IC's mean has the same sign in last6 and in last3; and the input has values on at least 30% of the main window's universe coin-bars",
  "also_reported": "raw IC (an input whose raw IC clears the bar but whose partial IC does not is already in the model); the before window (context, not a condition); months of the main window with the partial IC's sign; the book's gross, churn, break-even cost and net at 6.5 bps",
  "council_rounds": "inputs the council proposes after seeing a round's results are screened identically; their tests join the count, the bar is recomputed over all tests of all rounds, and it applies to every input including the first round's",
+ "addendum_1": "2026-12-18, after a 6-input smoke run that checked the code, before the full run: the report also marks which passing inputs' quintile book has a break-even cost of at least 13 bps a side (twice the cost), so a short-horizon effect that cannot pay its trading is visible as such. Information only: the pass rule is unchanged.",
  "after": "a passing input is a candidate only: it then needs a mechanism whose side predictions hold, a strategy tuned walk-forward through the latest data with measured costs, and a paper period with a pass rule fixed before launch"
 }

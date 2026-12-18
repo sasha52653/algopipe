@@ -5,10 +5,11 @@ Modes:
   run CFG CATALOG.json OUT_DIR TAG  every catalog input through the screen -> OUT_DIR/TAG.json, OUT_DIR/TAG_pic.npz
   judge OUT_DIR TAG [TAG ...]       the bar over every test of the rounds named, and the verdicts -> OUT_DIR/judge.json
 CFG: pilots/council_tf_11.json (the store, and the model's configuration)."""
-import json, math, os, sys, time
+import json, math, os, sys, time, warnings
 from statistics import NormalDist
 import numpy as np, pandas as pd
 
+warnings.simplefilter("ignore", RuntimeWarning)                               # all-NaN bars and windows: NaN by design
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROT = json.load(open(os.path.join(HERE, "protocol.json")))
 HS = tuple(PROT["horizons"]); COST = float(PROT["cost_per_side"]); MIN_COINS = 20; BPY = 2190.0
@@ -163,9 +164,12 @@ def judge(out_dir, tags):
         p = r["pic"]; s = sg(p["main"])
         r["passes"] = bool(abs(p["t"]) >= bar and s != 0 and sg(p["last6"]) == s and sg(p["last3"]) == s and r["coverage"] >= 0.3)
         r["in_model"] = bool((r["ic"]["t"] is not None and abs(r["ic"]["t"]) >= bar) and abs(p["t"]) < bar)
+        be = (r.get("book") or {}).get("breakeven_bps")
+        r["pays_costs_alone"] = bool(be is not None and be >= 2 * COST * 1e4)  # information only (addendum): not part of the pass rule
     tested.sort(key=lambda r: -abs(r["pic"]["t"]))
     res = {"tests": len(tested), "effective_tests": round(M, 1), "bar": round(bar, 2), "bar_on_raw_count": round(bar_n, 2), "rounds": tags,
-           "passes": [r for r in tested if r["passes"]], "in_model": [r for r in tested if r["in_model"]][:40], "top": tested[:60]}
+           "passes": [r for r in tested if r["passes"]], "passes_paying_costs_alone": [r for r in tested if r["passes"] and r["pays_costs_alone"]],
+           "in_model": [r for r in tested if r["in_model"]][:40], "top": tested[:60]}
     json.dump(res, open(os.path.join(out_dir, "judge.json"), "w"), indent=1)
     log(f"tests {len(tested)}, effective {M:.1f}, bar {bar:.2f} (raw count {bar_n:.2f}); passes {len(res['passes'])}")
     for r in tested[:25]:
