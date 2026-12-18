@@ -1,0 +1,350 @@
+[
+{
+"group": "cohorts",
+"name": "cnet_runover_makers",
+"expr": "ext(name='hl_cnet', field='runover_makers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_fragile_short_books",
+"expr": "ext(name='hl_cnet', field='fragile_short_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_anti_timing_taker",
+"expr": "ext(name='hl_cnet', field='anti_timing_taker')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_sharp_makers",
+"expr": "ext(name='hl_cnet', field='sharp_makers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_basket_rebalancers",
+"expr": "ext(name='hl_cnet', field='basket_rebalancers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_anti_worst_mark",
+"expr": "ext(name='hl_cnet', field='anti_worst_mark')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mega_single",
+"expr": "ext(name='hl_cnet', field='mega_single')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_young_size_takers",
+"expr": "ext(name='hl_cnet', field='young_size_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_overlev_liq",
+"expr": "ext(name='hl_cnet', field='overlev_liq')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_profit_overhang",
+"expr": "ext(name='hl_cnet', field='profit_overhang')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_open_profit_harvest",
+"expr": "ext(name='hl_cnet', field='open_profit_harvest')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_skill_lowpnl",
+"expr": "ext(name='hl_cnet', field='skill_lowpnl')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_retail_underwater",
+"expr": "ext(name='hl_cnet', field='retail_underwater')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_size_without_timing",
+"expr": "ext(name='hl_cnet', field='size_without_timing')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_concentrated",
+"expr": "ext(name='hl_cnet', field='mk_concentrated')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_lucky_not_skilled",
+"expr": "ext(name='hl_cnet', field='lucky_not_skilled')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_liq_reentry_takers",
+"expr": "ext(name='hl_cnet', field='liq_reentry_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_diversified",
+"expr": "ext(name='hl_cnet', field='mk_diversified')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_dormant_books",
+"expr": "ext(name='hl_cnet', field='dormant_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_flat_aggressors",
+"expr": "ext(name='hl_cnet', field='flat_aggressors')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_top10_mark",
+"expr": "ext(name='hl_cnet', field='ts_top10_mark')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_squeeze_fuel_shorts",
+"expr": "ext(name='hl_cnet', field='squeeze_fuel_shorts')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_winning_short_books",
+"expr": "ext(name='hl_cnet', field='winning_short_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_top40_mark",
+"expr": "ext(name='hl_cnet', field='ts_top40_mark')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_average_down_longs",
+"expr": "ext(name='hl_cnet', field='average_down_longs')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_small_wins_big_losses",
+"expr": "ext(name='hl_cnet', field='small_wins_big_losses')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_top150_mark",
+"expr": "ext(name='hl_cnet', field='ts_top150_mark')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_liq_ratio_relevered",
+"expr": "ext(name='hl_cnet', field='liq_ratio_relevered')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_low_hit_payoff",
+"expr": "ext(name='hl_cnet', field='low_hit_payoff')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_taker_elite20",
+"expr": "ext(name='hl_cnet', field='ts_taker_elite20')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_stubborn_underwater",
+"expr": "ext(name='hl_cnet', field='stubborn_underwater')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mixed_exec_builders",
+"expr": "ext(name='hl_cnet', field='mixed_exec_builders')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_taker_edge_small",
+"expr": "ext(name='hl_cnet', field='ts_taker_edge_small')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_carry_harvesters",
+"expr": "ext(name='hl_cnet', field='carry_harvesters')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_compact_spread_books",
+"expr": "ext(name='hl_cnet', field='compact_spread_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_maker_timing20",
+"expr": "ext(name='hl_cnet', field='ts_maker_timing20')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mega_dir_takers",
+"expr": "ext(name='hl_cnet', field='mega_dir_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_broad_inventory_reset",
+"expr": "ext(name='hl_cnet', field='broad_inventory_reset')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_maker_runover10",
+"expr": "ext(name='hl_cnet', field='ts_maker_runover10')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mega_passive_books",
+"expr": "ext(name='hl_cnet', field='mega_passive_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_survivor_deleveragers",
+"expr": "ext(name='hl_cnet', field='survivor_deleveragers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_big_skill_holders",
+"expr": "ext(name='hl_cnet', field='ts_big_skill_holders')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_slow_timing_holders",
+"expr": "ext(name='hl_cnet', field='slow_timing_holders')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_timing_turnarounds",
+"expr": "ext(name='hl_cnet', field='timing_turnarounds')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_big_noskill_holders",
+"expr": "ext(name='hl_cnet', field='ts_big_noskill_holders')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_fresh_concentrated",
+"expr": "ext(name='hl_cnet', field='fresh_concentrated')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_legacy_edge_decay",
+"expr": "ext(name='hl_cnet', field='legacy_edge_decay')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_consistent_winners",
+"expr": "ext(name='hl_cnet', field='ts_consistent_winners')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_bad_mark_scalpers",
+"expr": "ext(name='hl_cnet', field='bad_mark_scalpers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_broad_long_rotators",
+"expr": "ext(name='hl_cnet', field='broad_long_rotators')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_skill_underwater",
+"expr": "ext(name='hl_cnet', field='ts_skill_underwater')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_short_side_winners",
+"expr": "ext(name='hl_cnet', field='short_side_winners')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_core_with_hedges",
+"expr": "ext(name='hl_cnet', field='core_with_hedges')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_anti_skill_flow",
+"expr": "ext(name='hl_cnet', field='ts_anti_skill_flow')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_churn_loser_books",
+"expr": "ext(name='hl_cnet', field='churn_loser_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_flat_passive_supply",
+"expr": "ext(name='hl_cnet', field='flat_passive_supply')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_ts_young_skill",
+"expr": "ext(name='hl_cnet', field='ts_young_skill')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_absorber_never_liq",
+"expr": "ext(name='hl_cnet', field='absorber_never_liq')",
+"why": "cohort's net position / OI"
+}
+]

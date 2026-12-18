@@ -1,0 +1,350 @@
+[
+{
+"group": "cohorts",
+"name": "cflow_runover_makers_1d",
+"expr": "sum(ext(name='hl_cflow', field='runover_makers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_fragile_short_books_1d",
+"expr": "sum(ext(name='hl_cflow', field='fragile_short_books'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_anti_timing_taker_1d",
+"expr": "sum(ext(name='hl_cflow', field='anti_timing_taker'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_sharp_makers_1d",
+"expr": "sum(ext(name='hl_cflow', field='sharp_makers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_basket_rebalancers_1d",
+"expr": "sum(ext(name='hl_cflow', field='basket_rebalancers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_anti_worst_mark_1d",
+"expr": "sum(ext(name='hl_cflow', field='anti_worst_mark'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_mega_single_1d",
+"expr": "sum(ext(name='hl_cflow', field='mega_single'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_young_size_takers_1d",
+"expr": "sum(ext(name='hl_cflow', field='young_size_takers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_overlev_liq_1d",
+"expr": "sum(ext(name='hl_cflow', field='overlev_liq'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_profit_overhang_1d",
+"expr": "sum(ext(name='hl_cflow', field='profit_overhang'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_open_profit_harvest_1d",
+"expr": "sum(ext(name='hl_cflow', field='open_profit_harvest'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_skill_lowpnl_1d",
+"expr": "sum(ext(name='hl_cflow', field='skill_lowpnl'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_retail_underwater_1d",
+"expr": "sum(ext(name='hl_cflow', field='retail_underwater'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_size_without_timing_1d",
+"expr": "sum(ext(name='hl_cflow', field='size_without_timing'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_concentrated_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_concentrated'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_lucky_not_skilled_1d",
+"expr": "sum(ext(name='hl_cflow', field='lucky_not_skilled'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_liq_reentry_takers_1d",
+"expr": "sum(ext(name='hl_cflow', field='liq_reentry_takers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_diversified_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_diversified'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_dormant_books_1d",
+"expr": "sum(ext(name='hl_cflow', field='dormant_books'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_flat_aggressors_1d",
+"expr": "sum(ext(name='hl_cflow', field='flat_aggressors'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_top10_mark_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_top10_mark'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_squeeze_fuel_shorts_1d",
+"expr": "sum(ext(name='hl_cflow', field='squeeze_fuel_shorts'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_winning_short_books_1d",
+"expr": "sum(ext(name='hl_cflow', field='winning_short_books'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_top40_mark_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_top40_mark'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_average_down_longs_1d",
+"expr": "sum(ext(name='hl_cflow', field='average_down_longs'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_small_wins_big_losses_1d",
+"expr": "sum(ext(name='hl_cflow', field='small_wins_big_losses'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_top150_mark_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_top150_mark'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_liq_ratio_relevered_1d",
+"expr": "sum(ext(name='hl_cflow', field='liq_ratio_relevered'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_low_hit_payoff_1d",
+"expr": "sum(ext(name='hl_cflow', field='low_hit_payoff'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_taker_elite20_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_taker_elite20'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_stubborn_underwater_1d",
+"expr": "sum(ext(name='hl_cflow', field='stubborn_underwater'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_mixed_exec_builders_1d",
+"expr": "sum(ext(name='hl_cflow', field='mixed_exec_builders'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_taker_edge_small_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_taker_edge_small'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_carry_harvesters_1d",
+"expr": "sum(ext(name='hl_cflow', field='carry_harvesters'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_compact_spread_books_1d",
+"expr": "sum(ext(name='hl_cflow', field='compact_spread_books'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_maker_timing20_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_maker_timing20'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_mega_dir_takers_1d",
+"expr": "sum(ext(name='hl_cflow', field='mega_dir_takers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_broad_inventory_reset_1d",
+"expr": "sum(ext(name='hl_cflow', field='broad_inventory_reset'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_maker_runover10_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_maker_runover10'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_mega_passive_books_1d",
+"expr": "sum(ext(name='hl_cflow', field='mega_passive_books'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_survivor_deleveragers_1d",
+"expr": "sum(ext(name='hl_cflow', field='survivor_deleveragers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_big_skill_holders_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_big_skill_holders'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_slow_timing_holders_1d",
+"expr": "sum(ext(name='hl_cflow', field='slow_timing_holders'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_timing_turnarounds_1d",
+"expr": "sum(ext(name='hl_cflow', field='timing_turnarounds'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_big_noskill_holders_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_big_noskill_holders'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_fresh_concentrated_1d",
+"expr": "sum(ext(name='hl_cflow', field='fresh_concentrated'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_legacy_edge_decay_1d",
+"expr": "sum(ext(name='hl_cflow', field='legacy_edge_decay'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_consistent_winners_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_consistent_winners'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_bad_mark_scalpers_1d",
+"expr": "sum(ext(name='hl_cflow', field='bad_mark_scalpers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_broad_long_rotators_1d",
+"expr": "sum(ext(name='hl_cflow', field='broad_long_rotators'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_skill_underwater_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_skill_underwater'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_short_side_winners_1d",
+"expr": "sum(ext(name='hl_cflow', field='short_side_winners'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_core_with_hedges_1d",
+"expr": "sum(ext(name='hl_cflow', field='core_with_hedges'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_anti_skill_flow_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_anti_skill_flow'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_churn_loser_books_1d",
+"expr": "sum(ext(name='hl_cflow', field='churn_loser_books'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_flat_passive_supply_1d",
+"expr": "sum(ext(name='hl_cflow', field='flat_passive_supply'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_ts_young_skill_1d",
+"expr": "sum(ext(name='hl_cflow', field='ts_young_skill'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cflow_absorber_never_liq_1d",
+"expr": "sum(ext(name='hl_cflow', field='absorber_never_liq'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+}
+]
