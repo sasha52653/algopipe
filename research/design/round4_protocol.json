@@ -1,0 +1,15 @@
+{
+ "name": "model design round 4 (18 December 2026): supply inputs and a delisting filter",
+ "frozen_before_any_run": true,
+ "why": "Three rounds varied the model's inputs from price, volume, flow and funding, its label and its class; none beat the funding-aware model. Its inputs are all technical. Two kinds of information about each token are already in the data snapshot and have never been given to it: scheduled token unlocks (DefiLlama) and Binance's delisting notices. An earlier event study found coins fell 3.0% against the market in the 14 days before unlocks of at least 1% of supply (t -3.9, July 2023 to December 2025) but did not confirm on 2026 (mean -0.5%, median -3.2%).",
+ "baseline": "the funding-aware model (label net of funding, stop on shorts), LightGBM regression, 8 seeds, as refitted in round 3 (same code, data and spec; its predictions are read from the cache)",
+ "candidates": {
+  "supply": "the baseline plus four inputs: unlock_size(days=14) and unlock_size(days=30), the share of supply due to unlock within 14 and 30 days (0 when none is due, missing when the token has no documented schedule); unlock_days(min_size=0.01), days until the next unlock of at least 1% of supply; delay(unlock_size(days=30), 180), the share of supply that unlocked over the past 30 days. Everything else unchanged; refitted.",
+  "delist_filter": "the baseline's scores, unchanged, but a coin may not be newly bought or sold from the publication of a Binance notice that delists its token from spot, delists its perpetual, or adds it to the monitoring tag, until 30 days after (pair-only delistings are ignored). Positions already held run out normally. Nothing is refitted."
+ },
+ "sets_and_comparison": "as rounds 1 and 3: Binance on its own 100 most traded perps, trades June 2021 to November 2026, trained on Binance rows before each refit (discovery); Hyperliquid, trades October 2024 to November 2026, trained on Hyperliquid and Binance rows (confirmation); refit every 90 days; daily net return of the candidate minus the baseline's, paired t",
+ "adoption_rule": "adopted only if on Binance the net return is higher with a paired t of at least 1.96 (5% one-sided over 2 candidates), AND on Hyperliquid the net return is not lower than the baseline's",
+ "reported": ["for supply: the share of the universe's coin-bars with a documented schedule and with an unlock of at least 1% due within 30 days; the share of the last fit's gain that goes to the four new inputs", "for delist_filter: how many coin-bars of the universe were under notice and how many position-bars of the baseline book were in coins under notice", "net, t, drawdown, costs, funding and years for both on both sets"],
+ "caveats": ["DefiLlama's schedules are today's view: history may hold unlocks announced or resized only after the fact, which favours the supply candidate on both sets", "delisting notices are few (fewer than 50 perpetual delistings since 2022), so the filter can only bind rarely and its test has little power"],
+ "what_adoption_means": "a candidate for a paper book, started only on the user's word"
+}
