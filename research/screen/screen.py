@@ -164,7 +164,7 @@ def run(cfg_path, cat_path, out_dir, tag):
 # ------------------------------------------------------------------------------------------------ the verdicts
 def m_eff(series: dict) -> float:
     """Li and Ji (2005): the effective number of independent tests from the eigenvalues of their correlation matrix."""
-    C = pd.DataFrame(series).corr(min_periods=200).fillna(0.0).to_numpy(); np.fill_diagonal(C, 1.0)
+    C = np.array(pd.DataFrame(series).corr(min_periods=200).fillna(0.0).to_numpy(), dtype=float, copy=True); np.fill_diagonal(C, 1.0)
     lam = np.clip(np.linalg.eigvalsh(C), 0, None)
     return float(sum((1.0 if v >= 1 else 0.0) + (v - math.floor(v)) for v in lam))
 
