@@ -15,19 +15,30 @@ from bt.data.store import Store
 log = lambda *a: print(*a, flush=True)
 
 
+def safe(fn):
+    """One symbol's failure (a listing with a non-ASCII ticker, a timeout) leaves that symbol out instead of the run."""
+    def f(*a):
+        try:
+            return fn(*a)
+        except Exception as e:                                                # noqa: BLE001
+            log("skipped", a[:2], type(e).__name__, str(e)[:120]); return pd.DataFrame()
+    return f
+
+
 def binance(root, d0, d1):
     from bt.data.adapters import binance_archive as BA, binance_api as BAPI
     st = Store(root); days = [d.strftime("%Y-%m-%d") for d in pd.date_range(d0, d1, freq="D")]
+    kl, fu = safe(BA.klines_daily), safe(BAPI.funding)
     for kind, table in (("perp", "bars"), ("spot", "spot")):
-        syms = BA.list_symbols(kind); log(kind, len(syms), "symbols")
+        syms = [s for s in BA.list_symbols(kind) if s.isascii()]; log(kind, len(syms), "symbols")
         for day in days:
             with cf.ThreadPoolExecutor(16) as ex:
-                parts = [d for d in ex.map(lambda s: BA.klines_daily(kind, s, "4h", day), syms) if len(d)]
+                parts = [d for d in ex.map(lambda s: kl(kind, s, "4h", day), syms) if len(d)]
             r = st.write("binance_archive", table, "4h", pd.concat(parts, ignore_index=True)) if parts else None
             log(kind, day, len(parts), "symbols", r)
-    syms = BA.list_symbols("perp"); t0 = pd.Timestamp(d0).value // 10**6; t1 = (pd.Timestamp(d1) + pd.Timedelta(days=1)).value // 10**6
+    syms = [s for s in BA.list_symbols("perp") if s.isascii()]; t0 = pd.Timestamp(d0).value // 10**6; t1 = (pd.Timestamp(d1) + pd.Timedelta(days=1)).value // 10**6
     with cf.ThreadPoolExecutor(4) as ex:
-        parts = [p for p in ex.map(lambda s: BAPI.funding(s, t0, t1), syms) if len(p)]
+        parts = [p for p in ex.map(lambda s: fu(s, t0, t1), syms) if len(p)]
     log("funding", len(parts), "symbols", st.write("binance_api", "funding", None, pd.concat(parts, ignore_index=True)) if parts else None)
 
 
