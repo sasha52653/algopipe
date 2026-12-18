@@ -1,0 +1,38 @@
+[
+{
+"group": "price",
+"name": "mom_1d",
+"expr": "mom(bars=6)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "depth",
+"name": "dep_imb",
+"expr": "(ext(name='hl_depth', field='dep_b') - ext(name='hl_depth', field='dep_a')) / (ext(name='hl_depth', field='dep_b') + ext(name='hl_depth', field='dep_a'))",
+"why": "bid minus ask depth, best 20 levels"
+},
+{
+"group": "oiflow",
+"name": "open_long_net_1d",
+"expr": "(sum(ext(name='hl_oiflow', field='oi_lu'), 6) - sum(ext(name='hl_oiflow', field='oi_su'), 6)) / ((sum(ext(name='hl_oiflow', field='oi_lu'), 6) + sum(ext(name='hl_oiflow', field='oi_su'), 6)) + (sum(ext(name='hl_oiflow', field='oi_sc'), 6) + sum(ext(name='hl_oiflow', field='oi_ll'), 6)))",
+"why": "longs opening minus shorts opening, 1 day"
+},
+{
+"group": "accounts",
+"name": "net_smart",
+"expr": "ext(name='hl_acct', field='net_smart')",
+"why": "skilled accounts' net position / OI"
+},
+{
+"group": "liquidations",
+"name": "liq_net_1d",
+"expr": "liq(bars=6, side='net')",
+"why": "longs minus shorts liquidated / volume"
+},
+{
+"group": "supply",
+"name": "unlock_30d",
+"expr": "unlock_size(days=30)",
+"why": "share of supply unlocking in 30 days"
+}
+]

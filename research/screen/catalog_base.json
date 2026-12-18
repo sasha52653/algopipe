@@ -1,0 +1,1052 @@
+[
+{
+"group": "price",
+"name": "mom_4h",
+"expr": "mom(bars=1)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "price",
+"name": "res_4h",
+"expr": "res(bars=1)",
+"why": "return over the period after the market factor, scaled by volatility"
+},
+{
+"group": "price",
+"name": "mom_12h",
+"expr": "mom(bars=3)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "price",
+"name": "res_12h",
+"expr": "res(bars=3)",
+"why": "return over the period after the market factor, scaled by volatility"
+},
+{
+"group": "price",
+"name": "mom_1d",
+"expr": "mom(bars=6)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "price",
+"name": "res_1d",
+"expr": "res(bars=6)",
+"why": "return over the period after the market factor, scaled by volatility"
+},
+{
+"group": "price",
+"name": "mom_3d",
+"expr": "mom(bars=18)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "price",
+"name": "res_3d",
+"expr": "res(bars=18)",
+"why": "return over the period after the market factor, scaled by volatility"
+},
+{
+"group": "price",
+"name": "mom_7d",
+"expr": "mom(bars=42)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "price",
+"name": "res_7d",
+"expr": "res(bars=42)",
+"why": "return over the period after the market factor, scaled by volatility"
+},
+{
+"group": "price",
+"name": "mom_14d",
+"expr": "mom(bars=84)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "price",
+"name": "res_14d",
+"expr": "res(bars=84)",
+"why": "return over the period after the market factor, scaled by volatility"
+},
+{
+"group": "price",
+"name": "mom_30d",
+"expr": "mom(bars=180)",
+"why": "return over the period, scaled by volatility"
+},
+{
+"group": "price",
+"name": "res_30d",
+"expr": "res(bars=180)",
+"why": "return over the period after the market factor, scaled by volatility"
+},
+{
+"group": "price",
+"name": "volr",
+"expr": "volr",
+"why": "2-day over 14-day volatility"
+},
+{
+"group": "price",
+"name": "vsurge",
+"expr": "vsurge",
+"why": "1-day over 7-day dollar volume"
+},
+{
+"group": "price",
+"name": "pvcorr",
+"expr": "pvcorr",
+"why": "price-volume correlation, 7 days"
+},
+{
+"group": "price",
+"name": "range",
+"expr": "range",
+"why": "mean high-low range over volatility"
+},
+{
+"group": "price",
+"name": "beta",
+"expr": "beta",
+"why": "beta to BTC"
+},
+{
+"group": "price",
+"name": "logadv_rel",
+"expr": "logadv_rel",
+"why": "log ADV against the universe median"
+},
+{
+"group": "price",
+"name": "logsig",
+"expr": "logsig",
+"why": "log volatility"
+},
+{
+"group": "price",
+"name": "cloc_1d",
+"expr": "cloc(bars=6)",
+"why": "where the close sits in the period's high-low range"
+},
+{
+"group": "price",
+"name": "cloc_7d",
+"expr": "cloc(bars=42)",
+"why": "where the close sits in the period's high-low range"
+},
+{
+"group": "price",
+"name": "cloc_30d",
+"expr": "cloc(bars=180)",
+"why": "where the close sits in the period's high-low range"
+},
+{
+"group": "price",
+"name": "max_4h_7d",
+"expr": "ts_max(mom(bars=1), 42)",
+"why": "largest 4-hour move of the week (lottery)"
+},
+{
+"group": "price",
+"name": "min_4h_7d",
+"expr": "ts_min(mom(bars=1), 42)",
+"why": "largest 4-hour fall of the week"
+},
+{
+"group": "price",
+"name": "listing_age",
+"expr": "listing_age_days",
+"why": "days since listing"
+},
+{
+"group": "flow",
+"name": "tbi_4h",
+"expr": "tbi(bars=1)",
+"why": "taker buy minus sell share"
+},
+{
+"group": "flow",
+"name": "tbi_1d",
+"expr": "tbi(bars=6)",
+"why": "taker buy minus sell share"
+},
+{
+"group": "flow",
+"name": "tbi_3d",
+"expr": "tbi(bars=18)",
+"why": "taker buy minus sell share"
+},
+{
+"group": "flow",
+"name": "tbi_7d",
+"expr": "tbi(bars=42)",
+"why": "taker buy minus sell share"
+},
+{
+"group": "flow",
+"name": "tbi_chg",
+"expr": "tbi_chg",
+"why": "1-day minus 7-day taker imbalance"
+},
+{
+"group": "flow",
+"name": "cnt_z",
+"expr": "cnt_z",
+"why": "trade count against its week"
+},
+{
+"group": "flow",
+"name": "size_z",
+"expr": "size_z",
+"why": "trade size against its week"
+},
+{
+"group": "funding",
+"name": "fund_1d",
+"expr": "funding_ann(bars=6)",
+"why": "annualized funding, 1 day"
+},
+{
+"group": "funding",
+"name": "fund_7d",
+"expr": "funding_ann(bars=42)",
+"why": "annualized funding, 7 days"
+},
+{
+"group": "funding",
+"name": "fund_rel_7d",
+"expr": "funding_ann(bars=42) - xs_median(funding_ann(bars=42))",
+"why": "funding against the market's median"
+},
+{
+"group": "funding",
+"name": "fund_chg",
+"expr": "funding_ann(bars=6) - funding_ann(bars=42)",
+"why": "funding rising or falling"
+},
+{
+"group": "funding",
+"name": "fund_gap_1d",
+"expr": "fund_gap(bars=6)",
+"why": "funding here minus on Binance, 1 day"
+},
+{
+"group": "funding",
+"name": "fund_gap_7d",
+"expr": "fund_gap(bars=42)",
+"why": "funding here minus on Binance, 7 days"
+},
+{
+"group": "funding",
+"name": "px_gap",
+"expr": "px_gap",
+"why": "price here against Binance"
+},
+{
+"group": "oi",
+"name": "oi_chg_1d",
+"expr": "oi_chg(bars=6)",
+"why": "change in open interest (coins)"
+},
+{
+"group": "oi",
+"name": "oi_chg_3d",
+"expr": "oi_chg(bars=18)",
+"why": "change in open interest (coins)"
+},
+{
+"group": "oi",
+"name": "oi_chg_7d",
+"expr": "oi_chg(bars=42)",
+"why": "change in open interest (coins)"
+},
+{
+"group": "oi",
+"name": "oi_turn",
+"expr": "oi_turn",
+"why": "open interest per day of volume"
+},
+{
+"group": "oi",
+"name": "oi_with_trend_3d",
+"expr": "oi_chg(bars=18) * sign(mom(bars=18))",
+"why": "open interest building with the 3-day move (> 0) or against it"
+},
+{
+"group": "liquidity",
+"name": "spread_1d",
+"expr": "spread(bars=6)",
+"why": "impact spread"
+},
+{
+"group": "liquidity",
+"name": "spread_chg",
+"expr": "spread_chg(bars=6, long=42)",
+"why": "impact spread against its week"
+},
+{
+"group": "premium",
+"name": "prem_1d",
+"expr": "prem(bars=6)",
+"why": "perp premium over the oracle, 1 day"
+},
+{
+"group": "premium",
+"name": "prem_7d",
+"expr": "prem(bars=42)",
+"why": "perp premium over the oracle, 7 days"
+},
+{
+"group": "positioning",
+"name": "ls_accounts",
+"expr": "ls_ratio(kind='accounts')",
+"why": "Binance long/short ratio, all accounts"
+},
+{
+"group": "positioning",
+"name": "ls_top_positions",
+"expr": "ls_ratio(kind='top_positions')",
+"why": "Binance long/short ratio, top traders by size"
+},
+{
+"group": "positioning",
+"name": "ls_chg_1d",
+"expr": "ls_chg(bars=6)",
+"why": "long/short ratio change, 1 day"
+},
+{
+"group": "positioning",
+"name": "ls_chg_7d",
+"expr": "ls_chg(bars=42)",
+"why": "long/short ratio change, 7 days"
+},
+{
+"group": "positioning",
+"name": "ls_top_chg_1d",
+"expr": "ls_chg(bars=6, kind='top_positions')",
+"why": "top traders' ratio change, 1 day"
+},
+{
+"group": "positioning",
+"name": "taker_ls_1d",
+"expr": "taker_ls(bars=6)",
+"why": "Binance taker buy/sell ratio, 1 day"
+},
+{
+"group": "positioning",
+"name": "taker_ls_7d",
+"expr": "taker_ls(bars=42)",
+"why": "Binance taker buy/sell ratio, 7 days"
+},
+{
+"group": "spot",
+"name": "sp_share_3d",
+"expr": "sum(ext(name='spotflow', field='sp_qv'), 18) / (sum(ext(name='spotflow', field='sp_qv'), 18) + sum(ext(name='spotflow', field='pf_qv'), 18))",
+"why": "share of Binance trading done in spot, 3 days"
+},
+{
+"group": "spot",
+"name": "sp_share_14d",
+"expr": "sum(ext(name='spotflow', field='sp_qv'), 84) / (sum(ext(name='spotflow', field='sp_qv'), 84) + sum(ext(name='spotflow', field='pf_qv'), 84))",
+"why": "share of Binance trading done in spot, 14 days"
+},
+{
+"group": "spot",
+"name": "sp_share_chg",
+"expr": "sum(ext(name='spotflow', field='sp_qv'), 18) / (sum(ext(name='spotflow', field='sp_qv'), 18) + sum(ext(name='spotflow', field='pf_qv'), 18)) - sum(ext(name='spotflow', field='sp_qv'), 84) / (sum(ext(name='spotflow', field='sp_qv'), 84) + sum(ext(name='spotflow', field='pf_qv'), 84))",
+"why": "spot share rising or falling"
+},
+{
+"group": "spot",
+"name": "sp_imb_1d",
+"expr": "(2 * sum(ext(name='spotflow', field='sp_tb'), 6) - sum(ext(name='spotflow', field='sp_qv'), 6)) / sum(ext(name='spotflow', field='sp_qv'), 6)",
+"why": "spot taker imbalance, 1 day"
+},
+{
+"group": "spot",
+"name": "sp_imb_3d",
+"expr": "(2 * sum(ext(name='spotflow', field='sp_tb'), 18) - sum(ext(name='spotflow', field='sp_qv'), 18)) / sum(ext(name='spotflow', field='sp_qv'), 18)",
+"why": "spot taker imbalance, 3 days"
+},
+{
+"group": "spot",
+"name": "sp_imb_14d",
+"expr": "(2 * sum(ext(name='spotflow', field='sp_tb'), 84) - sum(ext(name='spotflow', field='sp_qv'), 84)) / sum(ext(name='spotflow', field='sp_qv'), 84)",
+"why": "spot taker imbalance, 14 days"
+},
+{
+"group": "spot",
+"name": "pf_imb_1d",
+"expr": "(2 * sum(ext(name='spotflow', field='pf_tb'), 6) - sum(ext(name='spotflow', field='pf_qv'), 6)) / sum(ext(name='spotflow', field='pf_qv'), 6)",
+"why": "Binance perp taker imbalance, 1 day"
+},
+{
+"group": "spot",
+"name": "pf_imb_3d",
+"expr": "(2 * sum(ext(name='spotflow', field='pf_tb'), 18) - sum(ext(name='spotflow', field='pf_qv'), 18)) / sum(ext(name='spotflow', field='pf_qv'), 18)",
+"why": "Binance perp taker imbalance, 3 days"
+},
+{
+"group": "spot",
+"name": "basis",
+"expr": "ext(name='spot', field='basis')",
+"why": "Binance perp premium over spot"
+},
+{
+"group": "spot",
+"name": "basis_7d",
+"expr": "mean(ext(name='spot', field='basis'), 42)",
+"why": "basis, 7-day mean"
+},
+{
+"group": "spot",
+"name": "basis_chg",
+"expr": "ext(name='spot', field='basis') - mean(ext(name='spot', field='basis'), 42)",
+"why": "basis against its week"
+},
+{
+"group": "spot",
+"name": "kr_prem",
+"expr": "ext(name='spot', field='kr_prem')",
+"why": "Upbit premium"
+},
+{
+"group": "spot",
+"name": "kr_prem_chg",
+"expr": "ext(name='spot', field='kr_prem') - mean(ext(name='spot', field='kr_prem'), 42)",
+"why": "Upbit premium against its week"
+},
+{
+"group": "spot",
+"name": "kr_share_3d",
+"expr": "sum(ext(name='spotflow', field='kr_qv'), 18) / (sum(ext(name='spotflow', field='kr_qv'), 18) + sum(ext(name='spotflow', field='sp_qv'), 18))",
+"why": "Upbit's share of spot trading"
+},
+{
+"group": "spot",
+"name": "cb_prem",
+"expr": "ext(name='cb', field='cb_prem')",
+"why": "Coinbase premium"
+},
+{
+"group": "spot",
+"name": "cb_prem_chg",
+"expr": "ext(name='cb', field='cb_prem') - mean(ext(name='cb', field='cb_prem'), 42)",
+"why": "Coinbase premium against its week"
+},
+{
+"group": "spot",
+"name": "cb_share_7d",
+"expr": "sum(ext(name='cbflow', field='cb_qv'), 42) / sum(dollar_volume, 42)",
+"why": "Coinbase volume against Hyperliquid volume"
+},
+{
+"group": "depth",
+"name": "spr_bps",
+"expr": "ext(name='hl_depth', field='spr')",
+"why": "quoted spread"
+},
+{
+"group": "depth",
+"name": "log_den",
+"expr": "log(ext(name='hl_depth', field='den'))",
+"why": "dollars per bp of price"
+},
+{
+"group": "depth",
+"name": "dep_imb",
+"expr": "(ext(name='hl_depth', field='dep_b') - ext(name='hl_depth', field='dep_a')) / (ext(name='hl_depth', field='dep_b') + ext(name='hl_depth', field='dep_a'))",
+"why": "bid minus ask depth, best 20 levels"
+},
+{
+"group": "depth",
+"name": "dep_imb_7d",
+"expr": "mean((ext(name='hl_depth', field='dep_b') - ext(name='hl_depth', field='dep_a')) / (ext(name='hl_depth', field='dep_b') + ext(name='hl_depth', field='dep_a')), 42)",
+"why": "depth imbalance, 7-day mean"
+},
+{
+"group": "depth",
+"name": "top_imb",
+"expr": "(ext(name='hl_depth', field='top_b') - ext(name='hl_depth', field='top_a')) / (ext(name='hl_depth', field='top_b') + ext(name='hl_depth', field='top_a'))",
+"why": "imbalance at the best bid and ask"
+},
+{
+"group": "depth",
+"name": "book_tilt",
+"expr": "ext(name='hl_depth', field='imb')",
+"why": "the book's tilt"
+},
+{
+"group": "depth",
+"name": "depth_to_vol",
+"expr": "log((ext(name='hl_depth', field='dep_b') + ext(name='hl_depth', field='dep_a')) / mean(dollar_volume, 6))",
+"why": "resting depth per bar of volume"
+},
+{
+"group": "depth",
+"name": "spr_chg",
+"expr": "log(ext(name='hl_depth', field='spr')) - log(mean(ext(name='hl_depth', field='spr'), 42))",
+"why": "spread against its week"
+},
+{
+"group": "intrabar",
+"name": "rv_1d",
+"expr": "log(sum(ext(name='hl_minute', field='rv2'), 6))",
+"why": "realized variance, 1 day"
+},
+{
+"group": "intrabar",
+"name": "rv_ratio",
+"expr": "log(sum(ext(name='hl_minute', field='rv2'), 6) / sum(ext(name='hl_minute', field='rv2'), 42))",
+"why": "realized variance against its week"
+},
+{
+"group": "intrabar",
+"name": "down_share_1d",
+"expr": "sum(ext(name='hl_minute', field='rv2_down'), 6) / sum(ext(name='hl_minute', field='rv2'), 6)",
+"why": "downside share of variance, 1 day"
+},
+{
+"group": "intrabar",
+"name": "down_share_7d",
+"expr": "sum(ext(name='hl_minute', field='rv2_down'), 42) / sum(ext(name='hl_minute', field='rv2'), 42)",
+"why": "downside share of variance, 7 days"
+},
+{
+"group": "intrabar",
+"name": "oi_up_share_1d",
+"expr": "sum(ext(name='hl_minute', field='oi_up'), 6) / (sum(ext(name='hl_minute', field='oi_up'), 6) + sum(ext(name='hl_minute', field='oi_down'), 6))",
+"why": "share of open-interest moves that were rises"
+},
+{
+"group": "intrabar",
+"name": "oi_churn_1d",
+"expr": "log((sum(ext(name='hl_minute', field='oi_up'), 6) + sum(ext(name='hl_minute', field='oi_down'), 6)) / (6 * mean(ext(name='hl_minute', field='oi_up') + ext(name='hl_minute', field='oi_down'), 42)))",
+"why": "open-interest churn against its week"
+},
+{
+"group": "oiflow",
+"name": "open_long_net_1d",
+"expr": "(sum(ext(name='hl_oiflow', field='oi_lu'), 6) - sum(ext(name='hl_oiflow', field='oi_su'), 6)) / ((sum(ext(name='hl_oiflow', field='oi_lu'), 6) + sum(ext(name='hl_oiflow', field='oi_su'), 6)) + (sum(ext(name='hl_oiflow', field='oi_sc'), 6) + sum(ext(name='hl_oiflow', field='oi_ll'), 6)))",
+"why": "longs opening minus shorts opening, 1 day"
+},
+{
+"group": "oiflow",
+"name": "open_long_net_3d",
+"expr": "(sum(ext(name='hl_oiflow', field='oi_lu'), 18) - sum(ext(name='hl_oiflow', field='oi_su'), 18)) / ((sum(ext(name='hl_oiflow', field='oi_lu'), 18) + sum(ext(name='hl_oiflow', field='oi_su'), 18)) + (sum(ext(name='hl_oiflow', field='oi_sc'), 18) + sum(ext(name='hl_oiflow', field='oi_ll'), 18)))",
+"why": "longs opening minus shorts opening, 3 days"
+},
+{
+"group": "oiflow",
+"name": "close_net_1d",
+"expr": "(sum(ext(name='hl_oiflow', field='oi_sc'), 6) - sum(ext(name='hl_oiflow', field='oi_ll'), 6)) / ((sum(ext(name='hl_oiflow', field='oi_lu'), 6) + sum(ext(name='hl_oiflow', field='oi_su'), 6)) + (sum(ext(name='hl_oiflow', field='oi_sc'), 6) + sum(ext(name='hl_oiflow', field='oi_ll'), 6)))",
+"why": "shorts closing minus longs closing, 1 day"
+},
+{
+"group": "oiflow",
+"name": "open_share_1d",
+"expr": "(sum(ext(name='hl_oiflow', field='oi_lu'), 6) + sum(ext(name='hl_oiflow', field='oi_su'), 6)) / ((sum(ext(name='hl_oiflow', field='oi_lu'), 6) + sum(ext(name='hl_oiflow', field='oi_su'), 6)) + (sum(ext(name='hl_oiflow', field='oi_sc'), 6) + sum(ext(name='hl_oiflow', field='oi_ll'), 6)))",
+"why": "opening share of open-interest flow"
+},
+{
+"group": "premium",
+"name": "prem_mean_1d",
+"expr": "sum(ext(name='hl_prem', field='prem_sum'), 6) / sum(ext(name='hl_prem', field='n'), 6)",
+"why": "mean premium, 1 day (minute snapshots)"
+},
+{
+"group": "premium",
+"name": "prem_mean_7d",
+"expr": "sum(ext(name='hl_prem', field='prem_sum'), 42) / sum(ext(name='hl_prem', field='n'), 42)",
+"why": "mean premium, 7 days"
+},
+{
+"group": "premium",
+"name": "prem_sq_1d",
+"expr": "sum(ext(name='hl_prem', field='prem2_sum'), 6) / sum(ext(name='hl_prem', field='n'), 6)",
+"why": "mean squared premium, 1 day"
+},
+{
+"group": "book",
+"name": "book_imb_1d",
+"expr": "sum(ext(name='hl_book', field='imb_sum'), 6) / sum(abs(ext(name='hl_book', field='imb_sum')), 6)",
+"why": "book tilt, 1 day"
+},
+{
+"group": "book",
+"name": "book_skew_7d",
+"expr": "sum(ext(name='hl_book', field='r3'), 42) / (sum(ext(name='hl_minute', field='rv2'), 42) * sqrt(sum(ext(name='hl_minute', field='rv2'), 42)))",
+"why": "skew of price steps, 7 days"
+},
+{
+"group": "accounts",
+"name": "net_smart",
+"expr": "ext(name='hl_acct', field='net_smart')",
+"why": "skilled accounts' net position / OI"
+},
+{
+"group": "accounts",
+"name": "net_dumb",
+"expr": "ext(name='hl_acct', field='net_dumb')",
+"why": "unskilled accounts' net position / OI"
+},
+{
+"group": "accounts",
+"name": "net_whale",
+"expr": "ext(name='hl_acct', field='net_whale')",
+"why": "largest accounts' net / OI"
+},
+{
+"group": "accounts",
+"name": "net_small",
+"expr": "ext(name='hl_acct', field='net_small')",
+"why": "small accounts' net / OI"
+},
+{
+"group": "accounts",
+"name": "net_maker",
+"expr": "ext(name='hl_acct', field='net_maker')",
+"why": "makers' net / OI"
+},
+{
+"group": "accounts",
+"name": "net_new",
+"expr": "ext(name='hl_acct', field='net_new')",
+"why": "new accounts' net / OI"
+},
+{
+"group": "accounts",
+"name": "basis_long",
+"expr": "ext(name='hl_acct', field='basis_long')",
+"why": "open longs' average entry against the price"
+},
+{
+"group": "accounts",
+"name": "basis_short",
+"expr": "ext(name='hl_acct', field='basis_short')",
+"why": "open shorts' average entry against the price"
+},
+{
+"group": "accounts",
+"name": "heads",
+"expr": "ext(name='hl_acct', field='heads')",
+"why": "crowd by headcount"
+},
+{
+"group": "accounts",
+"name": "size_tilt",
+"expr": "ext(name='hl_acct', field='size_tilt')",
+"why": "size tilt of positions"
+},
+{
+"group": "accounts",
+"name": "flow_smart_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_smart'), 6)",
+"why": "change in smart accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_smart_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_smart'), 18)",
+"why": "change in smart accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_dumb_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_dumb'), 6)",
+"why": "change in dumb accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_dumb_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_dumb'), 18)",
+"why": "change in dumb accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_whale_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_whale'), 6)",
+"why": "change in whale accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_whale_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_whale'), 18)",
+"why": "change in whale accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_small_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_small'), 6)",
+"why": "change in small accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_small_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_small'), 18)",
+"why": "change in small accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_maker_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_maker'), 6)",
+"why": "change in maker accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_maker_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_maker'), 18)",
+"why": "change in maker accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_new_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_new'), 6)",
+"why": "change in new accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_new_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_new'), 18)",
+"why": "change in new accounts' net position / OI, 3d"
+},
+{
+"group": "cohorts",
+"name": "cnet_fast_timing_takers",
+"expr": "ext(name='hl_cnet', field='fast_timing_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_fast_timing_takers_1d",
+"expr": "sum(ext(name='hl_cflow', field='fast_timing_takers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_top5_taker",
+"expr": "ext(name='hl_cnet', field='mk_top5_taker')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_top5_taker_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_top5_taker'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_liq_chronic",
+"expr": "ext(name='hl_cnet', field='liq_chronic')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_liq_chronic_1d",
+"expr": "sum(ext(name='hl_cflow', field='liq_chronic'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_good_timing_bad_pnl",
+"expr": "ext(name='hl_cnet', field='good_timing_bad_pnl')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_good_timing_bad_pnl_1d",
+"expr": "sum(ext(name='hl_cflow', field='good_timing_bad_pnl'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_top20_taker",
+"expr": "ext(name='hl_cnet', field='mk_top20_taker')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_top20_taker_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_top20_taker'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_forced_underwater",
+"expr": "ext(name='hl_cnet', field='forced_underwater')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_forced_underwater_1d",
+"expr": "sum(ext(name='hl_cflow', field='forced_underwater'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_patient_specialists",
+"expr": "ext(name='hl_cnet', field='patient_specialists')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_patient_specialists_1d",
+"expr": "sum(ext(name='hl_cflow', field='patient_specialists'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_top100_taker",
+"expr": "ext(name='hl_cnet', field='mk_top100_taker')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_top100_taker_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_top100_taker'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_bleeding_whales",
+"expr": "ext(name='hl_cnet', field='bleeding_whales')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_bleeding_whales_1d",
+"expr": "sum(ext(name='hl_cflow', field='bleeding_whales'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_runover_passives",
+"expr": "ext(name='hl_cnet', field='runover_passives')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_runover_passives_1d",
+"expr": "sum(ext(name='hl_cflow', field='runover_passives'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_maker_top20",
+"expr": "ext(name='hl_cnet', field='mk_maker_top20')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_maker_top20_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_maker_top20'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_fresh_chase",
+"expr": "ext(name='hl_cnet', field='fresh_chase')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_fresh_chase_1d",
+"expr": "sum(ext(name='hl_cflow', field='fresh_chase'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_selective_passives",
+"expr": "ext(name='hl_cnet', field='selective_passives')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_selective_passives_1d",
+"expr": "sum(ext(name='hl_cflow', field='selective_passives'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_small_skill",
+"expr": "ext(name='hl_cnet', field='mk_small_skill')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_small_skill_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_small_skill'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_toxic_takers",
+"expr": "ext(name='hl_cnet', field='toxic_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_toxic_takers_1d",
+"expr": "sum(ext(name='hl_cflow', field='toxic_takers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_late_aggressive_flow",
+"expr": "ext(name='hl_cnet', field='late_aggressive_flow')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_late_aggressive_flow_1d",
+"expr": "sum(ext(name='hl_cflow', field='late_aggressive_flow'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_big_skill_pos",
+"expr": "ext(name='hl_cnet', field='mk_big_skill_pos')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_big_skill_pos_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_big_skill_pos'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_sharp_takers",
+"expr": "ext(name='hl_cnet', field='sharp_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_sharp_takers_1d",
+"expr": "sum(ext(name='hl_cflow', field='sharp_takers'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_fragile_long_books",
+"expr": "ext(name='hl_cnet', field='fragile_long_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_fragile_long_books_1d",
+"expr": "sum(ext(name='hl_cflow', field='fragile_long_books'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_fresh_hot",
+"expr": "ext(name='hl_cnet', field='mk_fresh_hot')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cflow_mk_fresh_hot_1d",
+"expr": "sum(ext(name='hl_cflow', field='mk_fresh_hot'), 6)",
+"why": "cohort's change in net position / OI, 1 day"
+},
+{
+"group": "concentration",
+"name": "top10_long",
+"expr": "ext(name='hl_conc', field='top10_long')",
+"why": "share of long OI held by the ten largest"
+},
+{
+"group": "concentration",
+"name": "top10_short",
+"expr": "ext(name='hl_conc', field='top10_short')",
+"why": "share of short OI held by the ten largest"
+},
+{
+"group": "concentration",
+"name": "top10_tilt",
+"expr": "ext(name='hl_conc', field='top10_long') - ext(name='hl_conc', field='top10_short')",
+"why": "concentration of longs minus shorts"
+},
+{
+"group": "concentration",
+"name": "holders_chg_7d",
+"expr": "log(ext(name='hl_conc', field='holders')) - log(delay(ext(name='hl_conc', field='holders'), 42))",
+"why": "change in the number of holders, 7 days"
+},
+{
+"group": "liquidations",
+"name": "liq_net_1d",
+"expr": "liq(bars=6, side='net')",
+"why": "longs minus shorts liquidated / volume"
+},
+{
+"group": "liquidations",
+"name": "open_flow_1d",
+"expr": "open_flow(bars=6)",
+"why": "aggressive new longs minus new shorts / volume"
+},
+{
+"group": "liquidations",
+"name": "close_flow_1d",
+"expr": "close_flow(bars=6)",
+"why": "aggressive short covering minus long closing / volume"
+},
+{
+"group": "liquidations",
+"name": "liq_net_3d",
+"expr": "liq(bars=18, side='net')",
+"why": "longs minus shorts liquidated / volume"
+},
+{
+"group": "liquidations",
+"name": "open_flow_3d",
+"expr": "open_flow(bars=18)",
+"why": "aggressive new longs minus new shorts / volume"
+},
+{
+"group": "liquidations",
+"name": "close_flow_3d",
+"expr": "close_flow(bars=18)",
+"why": "aggressive short covering minus long closing / volume"
+},
+{
+"group": "liquidations",
+"name": "liq_long_1d",
+"expr": "liq(bars=6, side='long')",
+"why": "longs liquidated / volume"
+},
+{
+"group": "liquidations",
+"name": "liq_short_1d",
+"expr": "liq(bars=6, side='short')",
+"why": "shorts liquidated / volume"
+},
+{
+"group": "supply",
+"name": "unlock_14d",
+"expr": "unlock_size(days=14)",
+"why": "share of supply unlocking in 14 days"
+},
+{
+"group": "supply",
+"name": "unlock_30d",
+"expr": "unlock_size(days=30)",
+"why": "share of supply unlocking in 30 days"
+},
+{
+"group": "supply",
+"name": "unlock_days",
+"expr": "unlock_days(min_size=0.01)",
+"why": "days to the next unlock of 1% or more"
+},
+{
+"group": "supply",
+"name": "unlock_since",
+"expr": "unlock_since(min_size=0.01)",
+"why": "days since the last unlock of 1% or more"
+}
+]
