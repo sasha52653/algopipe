@@ -1,0 +1,122 @@
+[
+{
+"group": "cohorts",
+"name": "cnet_fast_timing_takers",
+"expr": "ext(name='hl_cnet', field='fast_timing_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_top5_taker",
+"expr": "ext(name='hl_cnet', field='mk_top5_taker')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_liq_chronic",
+"expr": "ext(name='hl_cnet', field='liq_chronic')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_good_timing_bad_pnl",
+"expr": "ext(name='hl_cnet', field='good_timing_bad_pnl')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_top20_taker",
+"expr": "ext(name='hl_cnet', field='mk_top20_taker')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_forced_underwater",
+"expr": "ext(name='hl_cnet', field='forced_underwater')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_patient_specialists",
+"expr": "ext(name='hl_cnet', field='patient_specialists')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_top100_taker",
+"expr": "ext(name='hl_cnet', field='mk_top100_taker')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_bleeding_whales",
+"expr": "ext(name='hl_cnet', field='bleeding_whales')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_runover_passives",
+"expr": "ext(name='hl_cnet', field='runover_passives')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_maker_top20",
+"expr": "ext(name='hl_cnet', field='mk_maker_top20')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_fresh_chase",
+"expr": "ext(name='hl_cnet', field='fresh_chase')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_selective_passives",
+"expr": "ext(name='hl_cnet', field='selective_passives')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_small_skill",
+"expr": "ext(name='hl_cnet', field='mk_small_skill')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_toxic_takers",
+"expr": "ext(name='hl_cnet', field='toxic_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_late_aggressive_flow",
+"expr": "ext(name='hl_cnet', field='late_aggressive_flow')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_big_skill_pos",
+"expr": "ext(name='hl_cnet', field='mk_big_skill_pos')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_sharp_takers",
+"expr": "ext(name='hl_cnet', field='sharp_takers')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_fragile_long_books",
+"expr": "ext(name='hl_cnet', field='fragile_long_books')",
+"why": "cohort's net position / OI"
+},
+{
+"group": "cohorts",
+"name": "cnet_mk_fresh_hot",
+"expr": "ext(name='hl_cnet', field='mk_fresh_hot')",
+"why": "cohort's net position / OI"
+}
+]

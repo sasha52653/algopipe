@@ -1,0 +1,158 @@
+[
+{
+"group": "accounts",
+"name": "net_smart",
+"expr": "ext(name='hl_acct', field='net_smart')",
+"why": "skilled accounts' net position / OI"
+},
+{
+"group": "accounts",
+"name": "net_dumb",
+"expr": "ext(name='hl_acct', field='net_dumb')",
+"why": "unskilled accounts' net position / OI"
+},
+{
+"group": "accounts",
+"name": "net_whale",
+"expr": "ext(name='hl_acct', field='net_whale')",
+"why": "largest accounts' net / OI"
+},
+{
+"group": "accounts",
+"name": "net_small",
+"expr": "ext(name='hl_acct', field='net_small')",
+"why": "small accounts' net / OI"
+},
+{
+"group": "accounts",
+"name": "net_maker",
+"expr": "ext(name='hl_acct', field='net_maker')",
+"why": "makers' net / OI"
+},
+{
+"group": "accounts",
+"name": "net_new",
+"expr": "ext(name='hl_acct', field='net_new')",
+"why": "new accounts' net / OI"
+},
+{
+"group": "accounts",
+"name": "basis_long",
+"expr": "ext(name='hl_acct', field='basis_long')",
+"why": "open longs' average entry against the price"
+},
+{
+"group": "accounts",
+"name": "basis_short",
+"expr": "ext(name='hl_acct', field='basis_short')",
+"why": "open shorts' average entry against the price"
+},
+{
+"group": "accounts",
+"name": "heads",
+"expr": "ext(name='hl_acct', field='heads')",
+"why": "crowd by headcount"
+},
+{
+"group": "accounts",
+"name": "size_tilt",
+"expr": "ext(name='hl_acct', field='size_tilt')",
+"why": "size tilt of positions"
+},
+{
+"group": "accounts",
+"name": "flow_smart_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_smart'), 6)",
+"why": "change in smart accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_smart_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_smart'), 18)",
+"why": "change in smart accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_dumb_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_dumb'), 6)",
+"why": "change in dumb accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_dumb_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_dumb'), 18)",
+"why": "change in dumb accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_whale_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_whale'), 6)",
+"why": "change in whale accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_whale_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_whale'), 18)",
+"why": "change in whale accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_small_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_small'), 6)",
+"why": "change in small accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_small_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_small'), 18)",
+"why": "change in small accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_maker_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_maker'), 6)",
+"why": "change in maker accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_maker_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_maker'), 18)",
+"why": "change in maker accounts' net position / OI, 3d"
+},
+{
+"group": "accounts",
+"name": "flow_new_1d",
+"expr": "sum(ext(name='hl_aflow', field='flow_new'), 6)",
+"why": "change in new accounts' net position / OI, 1d"
+},
+{
+"group": "accounts",
+"name": "flow_new_3d",
+"expr": "sum(ext(name='hl_aflow', field='flow_new'), 18)",
+"why": "change in new accounts' net position / OI, 3d"
+},
+{
+"group": "concentration",
+"name": "top10_long",
+"expr": "ext(name='hl_conc', field='top10_long')",
+"why": "share of long OI held by the ten largest"
+},
+{
+"group": "concentration",
+"name": "top10_short",
+"expr": "ext(name='hl_conc', field='top10_short')",
+"why": "share of short OI held by the ten largest"
+},
+{
+"group": "concentration",
+"name": "top10_tilt",
+"expr": "ext(name='hl_conc', field='top10_long') - ext(name='hl_conc', field='top10_short')",
+"why": "concentration of longs minus shorts"
+},
+{
+"group": "concentration",
+"name": "holders_chg_7d",
+"expr": "log(ext(name='hl_conc', field='holders')) - log(delay(ext(name='hl_conc', field='holders'), 42))",
+"why": "change in the number of holders, 7 days"
+}
+]

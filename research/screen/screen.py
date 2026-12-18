@@ -84,19 +84,37 @@ def summary(s, times, h):
 
 
 # ------------------------------------------------------------------------------------------------ the screen
-def context(cfg_path):
+def tables_for(cat):
+    """The protocol's tables a catalog's formulas read (bars, funding and the Binance join always): a pass loads only
+    those, so the panel of 2 years x 235 coins fits in memory. Universe, labels and windows do not depend on them."""
+    import re
+    need = {"bars", "funding"}
+    for c in cat:
+        e = c["expr"]
+        need |= {f"ext:{m}" for m in re.findall(r"ext\(name='([a-z_]+)'", e)}
+        if re.search(r"\b(liq|open_flow|close_flow)\(", e):
+            need.add("hl_flow")
+        if re.search(r"\bunlock_(size|days|since)\(", e):
+            need.add("unlocks")
+        if re.search(r"\b(oi_chg|oi_turn|spread|spread_chg|prem)\b", e):
+            need.add("asset_ctx")
+    return [t for t in PROT["data"]["tables"] if t in need]
+
+
+def context(cfg_path, tables):
     from pilot.loop import load_config
     from bt.validation import Session
     from bt.data.store import Store
     c = load_config(cfg_path)
-    sess = Session(Store(os.path.expanduser(c["store"])), {"hl_s": dict(PROT["data"])}, log)
+    sess = Session(Store(os.path.expanduser(c["store"])), {"hl_s": dict(PROT["data"], tables=tables)}, log)
     return sess.context("hl_s", {"universe": dict(PROT["universe"])})
 
 
 def run(cfg_path, cat_path, out_dir, tag):
     from bt import labels as LB, train as TR
     from pilot.loop import ic_profile
-    t0 = time.time(); cat = json.load(open(cat_path)); cx = context(cfg_path); pn = cx.panel
+    t0 = time.time(); cat = json.load(open(cat_path)); tables = tables_for(cat); log("tables", tables)
+    cx = context(cfg_path, tables); pn = cx.panel
     times = np.asarray(pn.times, np.int64); uni = np.asarray(cx.universe, bool)
     close = np.asarray(pn["close"], float); fund = np.asarray(pn["funding"], float)
     for f, p in (("sigma", {}), ("lret", {}), ("beta_factor", {}), ("vol_bucket", {"n": 5}), ("dollar_volume", {})):
