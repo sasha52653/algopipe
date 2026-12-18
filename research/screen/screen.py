@@ -49,14 +49,14 @@ def ic_series(x, y, uni):
     return ic
 
 
-def pic_series(x, y, mdl, uni):
+def pic_series(x, y, mdl, uni, min_coins=MIN_COINS):
     """Per bar: the input's rank regressed on the model signal's rank across the same coins; the IC of the residual."""
     m = uni & np.isfinite(x) & np.isfinite(y) & np.isfinite(mdl)
     rx, ry, rm = rk(x, m), rk(y, m), rk(mdl, m)
     with np.errstate(invalid="ignore", divide="ignore"):
         xc = rx - np.nanmean(rx, 1, keepdims=True); mc = rm - np.nanmean(rm, 1, keepdims=True)
         beta = np.nansum(xc * mc, 1) / np.nansum(mc ** 2, 1)
-    out = rowcorr(xc - beta[:, None] * mc, ry); out[m.sum(1) < MIN_COINS] = np.nan
+    out = rowcorr(xc - beta[:, None] * mc, ry); out[m.sum(1) < min_coins] = np.nan
     return out
 
 
