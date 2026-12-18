@@ -11,7 +11,8 @@ import numpy as np, pandas as pd
 
 warnings.simplefilter("ignore", RuntimeWarning)                               # all-NaN bars and windows: NaN by design
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROT = json.load(open(os.path.join(HERE, "protocol.json")))
+PROT = json.load(open(os.environ.get("SCREEN_PROTOCOL") or os.path.join(HERE, "protocol.json")))   # SCREEN_PROTOCOL: another frozen protocol
+SCORE = PROT.get("score", "pic"); STAB = PROT.get("stability", ["last6", "last3"])
 HS = tuple(PROT["horizons"]); COST = float(PROT["cost_per_side"]); MIN_COINS = 20; BPY = 2190.0
 W = {k: (pd.Timestamp(a).value, pd.Timestamp(b).value) for k, (a, b) in PROT["windows"].items()}
 log = lambda *a: print(*a, flush=True)
@@ -146,8 +147,8 @@ def run(cfg_path, cat_path, out_dir, tag):
                     gross, cst, churn = p[2], p[3], p[5]
                     row["book"] = {"gross_pct_yr": abs(gross), "cost_pct_yr": cst, "net_pct_yr": round(abs(gross) - cst, 1), "churn": churn,
                                    "breakeven_bps": round(abs(gross) / 100 / (2 * churn / h * BPY) * 1e4, 1) if churn > 0 else None, "t_gross": p[1]}
-                rows.append(row); series[f"{c['name']}|{h}"] = pic[main].astype(np.float32)
-            best = max((r for r in rows[-len(HS):]), key=lambda r: abs(r["pic"]["t"] or 0))
+                rows.append(row); series[f"{c['name']}|{h}"] = (ic if SCORE == "ic" else pic)[main].astype(np.float32)
+            best = max((r for r in rows[-len(HS):]), key=lambda r: abs(r[SCORE]["t"] or 0))
             log(f"[{k + 1}/{len(cat)}] {c['name']}: cov {cov}, best h {best['h']} ic t {best['ic']['t']} pic t {best['pic']['t']} ({time.time() - t1:.1f}s)")
         except Exception as e:                                                # noqa: BLE001 - one bad formula does not stop the screen
             rows.append({"name": c["name"], "group": c["group"], "expr": c["expr"], "error": f"{type(e).__name__}: {str(e)[:200]}"})
@@ -164,7 +165,8 @@ def run(cfg_path, cat_path, out_dir, tag):
 # ------------------------------------------------------------------------------------------------ the verdicts
 def m_eff(series: dict) -> float:
     """Li and Ji (2005): the effective number of independent tests from the eigenvalues of their correlation matrix."""
-    C = np.array(pd.DataFrame(series).corr(min_periods=200).fillna(0.0).to_numpy(), dtype=float, copy=True); np.fill_diagonal(C, 1.0)
+    n = max(len(v) for v in series.values()); mp = min(200, max(30, int(0.6 * n)))   # a one-month window holds about 180 bars
+    C = np.array(pd.DataFrame(series).corr(min_periods=mp).fillna(0.0).to_numpy(), dtype=float, copy=True); np.fill_diagonal(C, 1.0)
     lam = np.clip(np.linalg.eigvalsh(C), 0, None)
     return float(sum((1.0 if v >= 1 else 0.0) + (v - math.floor(v)) for v in lam))
 
@@ -174,25 +176,26 @@ def judge(out_dir, tags):
     for t in tags:
         rows += [dict(r, round=t) for r in json.load(open(os.path.join(out_dir, f"{t}.json")))["rows"] if "error" not in r]
         z = np.load(os.path.join(out_dir, f"{t}_pic.npz")); series.update({k: z[k] for k in z.files})
-    tested = [r for r in rows if r["pic"]["t"] is not None]
+    tested = [r for r in rows if r[SCORE]["t"] is not None]
     M = m_eff({f"{r['name']}|{r['h']}": series[f"{r['name']}|{r['h']}"] for r in tested})
     bar = NormalDist().inv_cdf(1 - 1 / (2 * M + 1)); bar_n = NormalDist().inv_cdf(1 - 1 / (2 * len(tested) + 1))
     sg = lambda v: np.sign(v or 0.0)
     for r in tested:
-        p = r["pic"]; s = sg(p["main"])
-        r["passes"] = bool(abs(p["t"]) >= bar and s != 0 and sg(p["last6"]) == s and sg(p["last3"]) == s and r["coverage"] >= 0.3)
-        r["in_model"] = bool((r["ic"]["t"] is not None and abs(r["ic"]["t"]) >= bar) and abs(p["t"]) < bar)
+        p = r[SCORE]; s = sg(p["main"])
+        r["passes"] = bool(abs(p["t"]) >= bar and s != 0 and all(sg(p[w]) == s for w in STAB) and r["coverage"] >= 0.3)
+        r["in_model"] = bool((r["ic"]["t"] is not None and abs(r["ic"]["t"]) >= bar) and abs(r["pic"]["t"] or 0) < bar)
         be = (r.get("book") or {}).get("breakeven_bps")
         r["pays_costs_alone"] = bool(be is not None and be >= 2 * COST * 1e4)  # information only (addendum): not part of the pass rule
-    tested.sort(key=lambda r: -abs(r["pic"]["t"]))
-    res = {"tests": len(tested), "effective_tests": round(M, 1), "bar": round(bar, 2), "bar_on_raw_count": round(bar_n, 2), "rounds": tags,
+    tested.sort(key=lambda r: -abs(r[SCORE]["t"]))
+    res = {"score": SCORE, "protocol": PROT.get("name"), "tests": len(tested), "effective_tests": round(M, 1), "bar": round(bar, 2), "bar_on_raw_count": round(bar_n, 2), "rounds": tags,
            "passes": [r for r in tested if r["passes"]], "passes_paying_costs_alone": [r for r in tested if r["passes"] and r["pays_costs_alone"]],
            "in_model": [r for r in tested if r["in_model"]][:40], "top": tested[:60]}
     json.dump(res, open(os.path.join(out_dir, "judge.json"), "w"), indent=1)
     log(f"tests {len(tested)}, effective {M:.1f}, bar {bar:.2f} (raw count {bar_n:.2f}); passes {len(res['passes'])}")
     for r in tested[:25]:
-        log(f"  {r['name']:<28} h{r['h']:<3} pic t {r['pic']['t']:>6} [{r['pic']['main']}, last6 {r['pic']['last6']}, last3 {r['pic']['last3']}] "
-            f"ic t {r['ic']['t']} cov {r['coverage']} be {(r.get('book') or {}).get('breakeven_bps')}{'  PASS' if r['passes'] else ''}")
+        p = r[SCORE]
+        log(f"  {r['name']:<28} h{r['h']:<3} {SCORE} t {p['t']:>6} [{p['main']}, " + ", ".join(f"{w} {p[w]}" for w in STAB) + "] "
+            f"ic t {r['ic']['t']} pic t {r['pic']['t']} cov {r['coverage']} be {(r.get('book') or {}).get('breakeven_bps')}{'  PASS' if r['passes'] else ''}")
 
 
 if __name__ == "__main__":
