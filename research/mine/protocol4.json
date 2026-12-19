@@ -1,0 +1,158 @@
+{
+ "name": "Council formulas: models propose inputs and formulas from their knowledge, papers and previous runs",
+ "frozen": "2026-12-19, before any model call",
+ "question": "Do formulas and inputs that language models propose, from their own knowledge, the arXiv scout's papers and today's previous runs, predict Hyperliquid returns over the last month, hold on earlier data, and pay their trading costs? And which model proposes the most that survive?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2023-10-01 00:00",
+  "to": "2026-12-19 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "windows": {
+  "month": [
+   "2026-11-17 00:00",
+   "2026-12-15 00:00"
+  ],
+  "history": [
+   "2025-06-01 00:00",
+   "2026-11-17 00:00"
+  ],
+  "prehistory": [
+   "2024-01-01 00:00",
+   "2025-06-01 00:00"
+  ]
+ },
+ "proposers": [
+  {
+   "role": "opus",
+   "id": "anthropic/claude-opus-5.5",
+   "max_tokens": 32000,
+   "reasoning": {
+    "enabled": true,
+    "effort": "high"
+   },
+   "timeout": 900
+  },
+  {
+   "role": "sonnet",
+   "id": "anthropic/claude-sonnet-5.5",
+   "max_tokens": 32000,
+   "reasoning": {
+    "enabled": true,
+    "effort": "high"
+   },
+   "timeout": 900
+  },
+  {
+   "role": "astra",
+   "id": "openai/gpt-6.3-astra",
+   "max_tokens": 32000,
+   "reasoning": {
+    "enabled": true,
+    "effort": "high"
+   },
+   "timeout": 900
+  },
+  {
+   "role": "sol",
+   "id": "openai/gpt-6.2-sol",
+   "max_tokens": 32000,
+   "reasoning": {
+    "enabled": true,
+    "effort": "high"
+   },
+   "timeout": 900
+  },
+  {
+   "role": "qwen",
+   "id": "qwen/qwen4-max",
+   "max_tokens": 32000,
+   "reasoning": {
+    "enabled": true,
+    "effort": "high"
+   },
+   "timeout": 900
+  }
+ ],
+ "per_model": {
+  "formulas": 30,
+  "inputs": 12
+ },
+ "budget_usd": 25,
+ "literature": [
+  "~/algopipe-runs/pilots/council-statarb-1/literature.json",
+  "~/algopipe-runs/pilots/council-cmp-sol/literature.json"
+ ],
+ "brief": "every model gets the same brief: the market, the data tables and the formula language; the named inputs of the 1h and 4h catalogs (usable as {name}); a summary of today's three runs and the earlier campaigns, with the month's best formulas and their history results; the arXiv scout's digests (14 and 16 Dec 2026), papers of relevance 2 or more. It is told an earlier window exists but not its dates' results.",
+ "proposal": "a formula: name, bar (1h or 4h), horizon (one of the bar's), the sign it predicts (+ or -), an expression in the formula language that may use the catalog's named inputs and the model's own new inputs as {name}, a mechanism, and its source (knowledge, a paper, previous runs). Up to 30 formulas and 12 new inputs per model.",
+ "validity": "it parses, reads only tables in the data, computes, and has values on at least 50% of the month's coin-bars with differences across coins on at least half the month's bars. Invalid ones get one repair round per model; still invalid ones are dropped.",
+ "month_score": "IC with the PREDICTED sign at the predicted horizon over the month (never flipped by the data), Newey-West t with lag 2h+6; a formula advances when t >= 2",
+ "history_check": "each advanced formula's IC with its predicted sign over the history and over the pre-history. It holds on a window when t >= max(2, inv_cdf(1 - 1/(2K + 1))), K the number advanced, and the IC is positive in at least 60% of the window's calendar months. A formula with values on less than 50% of the pre-history's coin-bars (the account-level and fill-flow tables start in May 2025) is untestable there. It HOLDS when it holds on the history and, where testable, on the pre-history.",
+ "contamination": "the models see today's runs, which used the month and the history; the pre-history was used by none of today's runs and its results are never shown to them",
+ "edge": "for every formula that holds: the book long the 5 highest and short the 5 lowest (the formula ranked, demeaned within volatility buckets, each tranche held h bars, funding included) over the history and over the pre-history: return before costs, turnover, and the break-even cost per side (return with funding per unit traded), compared with 10.4 bps (taker fee 4.5 + slippage 5.9) and 1.5 bps (maker fee)",
+ "books": "for holders whose history break-even reaches 10.4 bps: walk-forward books, N in {5, 10}, H in {h, 3h}, a flat 10.4 bps a side plus funding, the variant with the best t of daily net over the trailing 182 days (at least 60) trading each month, run from the pre-history's start. A book holds when its walk-forward net is positive with t >= 2 over the history, positive over the pre-history where testable, and positive over the month.",
+ "comparison": "per model: proposals, valid, advanced, holders, clearing taker cost, holding books; and by source (knowledge, paper, previous runs)",
+ "inputs_file": "proposals_inputs.json",
+ "note": "No paper book without the user's go."
+}

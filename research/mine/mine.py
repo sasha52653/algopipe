@@ -104,7 +104,8 @@ def features(cfg_path, tf, out):
         np.save(f"{d}/cost_bps.npy", cost.astype(np.float32))
         log(f"{tf} cost per side in the universe: median {np.nanmedian(cost[uni]):.1f} bps, 90th percentile {np.nanpercentile(cost[uni], 90):.1f}")
     keep = set(cx.cache); WT = win(tf); month = (times >= WT["month"][0]) & (times < WT["month"][1]); um = uni & month[:, None]; info = []
-    for b in BASE.TF[tf]():
+    B = json.load(open(os.path.join(out, P["inputs_file"])))[tf] if P.get("inputs_file") else BASE.TF[tf]()   # protocol 4: the models' formulas
+    for b in B:
         try:
             x = np.asarray(TR.values(cx, "expr", {"expr": b["expr"]}), np.float32).copy(); x[~np.isfinite(x)] = np.nan
             np.save(f"{d}/x_{b['name']}.npy", x); cov = float(np.isfinite(x[um]).mean())
