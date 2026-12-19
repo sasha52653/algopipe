@@ -1,0 +1,20 @@
+{
+ "name": "Formula mining on the last month, checked on the history before it",
+ "frozen": "2026-12-19, before any run",
+ "question": "Which formulas built from pairs of inputs predicted Hyperliquid returns across coins in the last month, at 1-hour and 4-hour bars, and which of them also held over the 17 months before, as an IC and as a traded book?",
+ "data": {"snapshot": "research-20261219-fresh3", "venue": "hyperliquid", "from": "2025-01-01 00:00", "to": "2026-12-19 00:00",
+          "4h": {"tables": ["bars", "funding", "asset_ctx", "hl_flow", "ext:spot", "ext:spotflow", "ext:hl_acct", "ext:hl_aflow", "ext:hl_conc"], "binance_join": true},
+          "1h": {"tables": ["bars", "funding", "asset_ctx", "hl_flow", "ext:hl_acct", "ext:hl_aflow", "ext:hl_conc"], "binance_join": false}},
+ "universe": {"min_adv_usd": 1000000, "adv_days": 7, "min_history_days": 30, "min_active_share": 0.95, "active_days": 7, "top_n_by_adv": 100},
+ "inputs": "research/mine/base.py: 84 inputs at 4h, 59 at 1h (Hyperliquid's own data only at 1h); every input with values through the month",
+ "horizons": {"4h": [1, 6, 18], "1h": [1, 4, 24]},
+ "label": {"name": "resid2_fwd", "vol_scaled": true, "clip": 4, "demean_within": {"feature": "vol_bucket", "params": {"n": 5}}, "net_of_funding": true},
+ "windows": {"month": ["2026-11-17 00:00", "2026-12-15 00:00"], "history": ["2025-06-01 00:00", "2026-11-17 00:00"]},
+ "formulas": "each input alone, and each pair (a, b) under 7 operations on cross-sectional percentile ranks minus 0.5 among universe coins (ra, rb): ra + rb, ra - rb, ra x rb, ra where rb > 0 (else 0), ra where rb < 0, rb where ra > 0, rb where ra < 0",
+ "month_score": "IC: per bar, the rank correlation across universe coins (at least 20) between the formula and the label; the month's mean; t by Newey-West with lag 2h + 6 bars. A formula's sign is its month IC's sign (a negative IC is a positive IC of the negated formula).",
+ "candidates": "per timeframe and horizon, the 100 formulas with the largest |month IC t| (600 in all); the month's bar for the number of formulas tried is reported, not applied: the history check is the test",
+ "history_check": "each candidate's IC over the history window at its horizon, oriented by its month sign (the same functions as the IC screen). A candidate holds when its oriented t is at least the bar for 600 candidates, inv_cdf(1 - 1/(2 x 600 + 1)) = 3.35, and its oriented IC is positive in at least 60% of the history's calendar months.",
+ "explain": "Claude Opus 5.5 explains the candidates that hold: mechanism, likeliest non-economic explanation, verdict",
+ "strategy": "each candidate that holds (the 20 with the largest history t if more): long the top N, short the bottom N by the oriented formula, equal weight, gross 1, held H bars, staggered; N in {5, 10}, H in {h, 3h} (h its horizon); costs from specs/exec/hl_measured.json with rebalancing charged; funding. Walk-forward: at each calendar month's start the variant with the best t of daily net over the trailing 182 days (at least 60 days) trades the month. A book holds when its walk-forward net over the history is positive with t >= 2 and its net over the month is positive.",
+ "note": "the month selects; the history, which the selection never saw, tests. The strategy's month is in-sample by construction. A book that holds is a paper candidate, with a pass rule fixed before any launch and the user's go."
+}
