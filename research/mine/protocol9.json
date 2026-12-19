@@ -1,0 +1,340 @@
+{
+ "name": "Find in one month, trade only the first week after",
+ "frozen": "2026-12-19, before any run",
+ "question": "For the same 17 pairs as protocol 8, do the strategies found best in one month make money in the first week of the next month? How does the next month's result split across its weeks 1 to 4?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-19 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "inputs": "research/mine/base.py: the same 59 at 1h and 84 at 4h as protocols 1 and 2",
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "windows": {
+  "month": [
+   "2025-03-01 00:00",
+   "2026-12-16 00:00"
+  ]
+ },
+ "windows_note": "windows.month is only the span over which the features step reports coverage; each pair below has its own windows",
+ "pairs": [
+  {
+   "search": [
+    "2025-07-01 00:00",
+    "2025-08-01 00:00"
+   ],
+   "test": [
+    "2025-08-01 00:00",
+    "2025-09-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2025-07-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2025-08-01 00:00",
+    "2025-09-01 00:00"
+   ],
+   "test": [
+    "2025-09-01 00:00",
+    "2025-10-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2025-08-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2025-09-01 00:00",
+    "2025-10-01 00:00"
+   ],
+   "test": [
+    "2025-10-01 00:00",
+    "2025-11-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2025-09-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2025-10-01 00:00",
+    "2025-11-01 00:00"
+   ],
+   "test": [
+    "2025-11-01 00:00",
+    "2025-12-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2025-10-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2025-11-01 00:00",
+    "2025-12-01 00:00"
+   ],
+   "test": [
+    "2025-12-01 00:00",
+    "2026-01-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2025-11-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2025-12-01 00:00",
+    "2026-01-01 00:00"
+   ],
+   "test": [
+    "2026-01-01 00:00",
+    "2026-02-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2025-12-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-01-01 00:00",
+    "2026-02-01 00:00"
+   ],
+   "test": [
+    "2026-02-01 00:00",
+    "2026-03-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2026-01-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-02-01 00:00",
+    "2026-03-01 00:00"
+   ],
+   "test": [
+    "2026-03-01 00:00",
+    "2026-04-01 00:00"
+   ],
+   "history": [
+    "2025-03-01 00:00",
+    "2026-02-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-03-01 00:00",
+    "2026-04-01 00:00"
+   ],
+   "test": [
+    "2026-04-01 00:00",
+    "2026-05-01 00:00"
+   ],
+   "history": [
+    "2025-04-01 00:00",
+    "2026-03-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-04-01 00:00",
+    "2026-05-01 00:00"
+   ],
+   "test": [
+    "2026-05-01 00:00",
+    "2026-06-01 00:00"
+   ],
+   "history": [
+    "2025-05-01 00:00",
+    "2026-04-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-05-01 00:00",
+    "2026-06-01 00:00"
+   ],
+   "test": [
+    "2026-06-01 00:00",
+    "2026-07-01 00:00"
+   ],
+   "history": [
+    "2025-06-01 00:00",
+    "2026-05-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-06-01 00:00",
+    "2026-07-01 00:00"
+   ],
+   "test": [
+    "2026-07-01 00:00",
+    "2026-08-01 00:00"
+   ],
+   "history": [
+    "2025-07-01 00:00",
+    "2026-06-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-07-01 00:00",
+    "2026-08-01 00:00"
+   ],
+   "test": [
+    "2026-08-01 00:00",
+    "2026-09-01 00:00"
+   ],
+   "history": [
+    "2025-08-01 00:00",
+    "2026-07-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-08-01 00:00",
+    "2026-09-01 00:00"
+   ],
+   "test": [
+    "2026-09-01 00:00",
+    "2026-10-01 00:00"
+   ],
+   "history": [
+    "2025-09-01 00:00",
+    "2026-08-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-09-01 00:00",
+    "2026-10-01 00:00"
+   ],
+   "test": [
+    "2026-10-01 00:00",
+    "2026-11-01 00:00"
+   ],
+   "history": [
+    "2025-10-01 00:00",
+    "2026-09-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-10-01 00:00",
+    "2026-11-01 00:00"
+   ],
+   "test": [
+    "2026-11-01 00:00",
+    "2026-12-01 00:00"
+   ],
+   "history": [
+    "2025-11-01 00:00",
+    "2026-10-01 00:00"
+   ]
+  },
+  {
+   "search": [
+    "2026-11-01 00:00",
+    "2026-12-01 00:00"
+   ],
+   "test": [
+    "2026-12-01 00:00",
+    "2026-12-16 00:00"
+   ],
+   "history": [
+    "2025-12-01 00:00",
+    "2026-11-01 00:00"
+   ]
+  }
+ ],
+ "pairs_note": "17 pairs; the last test month is 1 to 16 December 2026 (the data end on 19 December, and 3-day labels need 3 days after)",
+ "embargo": "a search-month bar is scored at horizon h only if its forward return ends by the test month's start",
+ "inputs_per_month": "an input enters a month's search only if it has values on at least 50% of that month's coin-bars",
+ "formulas": "each input alone, and each pair (a, b) under 7 operations on cross-sectional percentile ranks minus 0.5 among universe coins (ra, rb): ra + rb, ra - rb, ra x rb, ra where rb > 0 (else 0), ra where rb < 0, rb where ra > 0, rb where ra < 0",
+ "month_score": "IC: per bar, the rank correlation across universe coins (at least 20) between the formula and the label; the month's mean; t by Newey-West with lag 2h + 6 bars. A formula's sign is its month IC's sign (a negative IC is a positive IC of the negated formula).",
+ "candidates": "per pair, per bar size and horizon, the 100 formulas with the largest |search-month IC t|, oriented by their search-month sign (9 x 100 = 900)",
+ "history_check": "per pair: each candidate's IC over the history window (the 11 months before the search month, from 1 Mar 2025 at the earliest) with its search-month sign; it holds when t >= 3.26 (the bar for 900 candidates) and it is positive in at least 60% of the window's months",
+ "test": "per pair: every candidate's next-month IC with its search-month sign; per bar size and horizon, the share with a positive next-month IC, held and not held",
+ "strategies": {
+  "sets": "ALL: per bar size and horizon, the 4 best formulas by search-month |t| that are not near-copies (mean per-bar correlation over the search month below 0.5 with an earlier pick), and their rank-average composite. HELD: the same, picked only among the candidates that held over the history.",
+  "book": "the formula ranked and demeaned within volatility buckets; long the N highest, short the N lowest, equal weights, gross 1, a new tranche each bar held H bars; N in {5, 10}, H in {h, 3h}; taker cost 10.4 bps a side on every weight change, funding included",
+  "choice": "each strategy's variant is the one with the best search-month net after costs; it trades the next month from an empty book",
+  "top10": "per pair and set, the 10 strategies with the best search-month net after costs; the next-month result of a set in a pair is their average"
+ },
+ "success": "'trade week 1 only' WORKS for a set if its pair results are positive in at least 60% of the 17 pairs AND their mean is positive with t >= 2 across pairs",
+ "note": "No paper book without the user's go.",
+ "reuse": "protocol 8's searches and history checks as saved (OUT/rolling/pair_<month>.json); the same picks (4 distinct per bar size and horizon, ALL and HELD sets), composites and variants chosen on the search month. Nothing is searched again.",
+ "trading": "each strategy trades the next month from an empty book on its first day, as in protocol 8; its daily net after costs is split into week 1 (days 1-7), week 2 (8-14), week 3 (15-21) and week 4 (22 to the month's end). 'Trade week 1 only' is week 1's net minus the cost of closing the book at its end, taken as 10.4 bps on a gross of 1 (an upper bound).",
+ "top10": "per pair and set, the same 10 strategies with the best search-month net after costs as in protocol 8; a pair's week result is their average",
+ "also": "the candidates' IC by week of the next month (week 1 against weeks 2 to 4), per bar size and horizon"
+}
