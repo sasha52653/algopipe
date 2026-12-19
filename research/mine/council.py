@@ -31,7 +31,7 @@ HOW A FORMULA IS JUDGED (fixed before any model was asked).
 1. THE MONTH, 17 Nov to 15 Dec 2026: the IC with your sign at your horizon, t by Newey-West. The formula advances if t >= 2.
 2. EARLIER DATA: the same IC over 1 Jun 2025 to 17 Nov 2026, and over an earlier window whose results you are not shown. It holds when its t clears a bar that rises with the number of formulas that advance (about 2.6 for 50 of them, 3.0 for 150) and its IC is positive in at least 60% of the months, in both windows. The account-level tables (hl_acct, hl_aflow, hl_conc) and Hyperliquid's fill flow (hl_flow, behind liq, open_flow and close_flow) start in May 2025, so formulas that read them cannot be tested in the earliest window and count as less proven.
 3. COST: for each formula that holds, a book long the 5 highest and short the 5 lowest (a new tranche each bar, each held for your horizon) is measured before costs. Its return per unit traded is its break-even cost per side. Trading costs 10.4 bps a side as a taker (4.5 fee + 5.9 slippage) and 1.5 bps as a maker. A formula that breaks even below 10.4 bps cannot be traded alone, however strong its IC; those above it go on to walk-forward books with costs.
-So the aim is not a high IC. It is a predicted move larger than about 20 bps round trip within the holding period, in coins that can be traded: in practice, signals that persist for 12 hours to 3 days and rank the extreme coins well.
+{round_rule}So the aim is not a high IC. It is a predicted move larger than about 20 bps round trip within the holding period, in coins that can be traded: in practice, signals that persist for 12 hours to 3 days and rank the extreme coins well.
 
 WHAT TODAY'S PREVIOUS RUNS FOUND (same coins, same month, same label).
 - A brute-force search tried every input of the catalogs below alone and every pair under 7 operations (sum or difference of ranks, product of ranks, "a where b is in the top or bottom half"): about 37,000 formulas on 1h and 4h bars. The 100 best per bar size and horizon on the month were checked on 1 Jun 2025 to 17 Nov 2026.
@@ -48,7 +48,7 @@ THE MONTH'S BEST FORMULAS IN THE PREVIOUS RUN (a "-" in front: the formula predi
 
 PAPERS (the arXiv scout's digests; "test" is the scout's suggestion):
 {papers}
-
+{feedback}
 YOUR TASK. Propose up to {nf} formulas and up to {ni} new inputs. Use your knowledge of markets and of crypto, the papers and the previous runs. Most useful:
 - information the brute-force search could not build: new inputs from the available tables (new normalizations, changes, ratios across venues, event flags, states of the market), and formulas with up to 3 inputs, lags (delay), or conditions on a state;
 - horizons of 12h to 3d, where the edge per trade can exceed costs;
@@ -71,6 +71,21 @@ EXTERNAL TABLES (ext(name='<table>', field='<field>')): "snapshot" tables give t
 {ext_tables}
 
 {reference}"""
+
+ROUND2_RULE = """THIS IS ROUND 2. You saw round 1's results over 1 Jun 2025 to 17 Nov 2026, so that window no longer counts alone: a round-2 formula holds only if it also holds over the earlier window you are not shown. A formula that reads the account-level tables (hl_acct, hl_aflow, hl_conc) or Hyperliquid's fill flow (liq, open_flow, close_flow) cannot be tested there and cannot hold. The bar counts the formulas that advanced in both rounds.
+"""
+
+FEEDBACK = """
+ROUND 1 (the same five models, the same brief: {n} valid formulas). For each: model | bar, horizon | sign and formula as given | month IC (t) | for the {k} that advanced: IC over 1 Jun 2025 to 17 Nov 2026 (t, months right) and the top/bottom-5 book there before costs (break-even bps per side, gross %/yr). Round 1's results over the earlier window are not shown.
+{rows}
+
+WHAT ROUND 1 SHOWED (the month and 1 Jun 2025 to 17 Nov 2026 only):
+- {k} of {n} were right on the month with t >= 2. Formulas built on the Korean premium, spot leading perps, basis, carry and liquidation cascades failed on the month itself.
+- Those that advanced were mostly low volatility, "quality" and lottery demand (recent idiosyncratic spikes, skew, bursts of small trades).
+- Several lottery formulas had a positive IC across all coins while their top/bottom-5 books LOST money before costs over 1 Jun 2025 to 17 Nov 2026: the most extreme coins kept spiking. A formula has to rank the extreme coins right, not just the middle of the cross-section.
+- The best edge per trade over that window was {best}.
+In round 2, build on what advanced (make the extremes rank right, for instance by excluding or capping coins at risk of another spike, conditioning on liquidity, or combining with a signal that does not share the failure), drop what failed, or bring a new mechanism. A formula identical to a round-1 formula is dropped.
+"""
 
 REPAIR = """Some of your proposals could not be used:
 {errors}
@@ -120,6 +135,25 @@ def papers_text():
     return "\n".join(L), len(L)
 
 
+def feedback_text():
+    rows, best = [], None; n = k = 0
+    for d in P["prior_rounds"]:
+        d = os.path.expanduser(d); sc = json.load(open(os.path.join(d, "score.json")))
+        for r in sorted([r for r in sc["formulas"] if "error" not in r], key=lambda r: -(r["month"]["t"] or -9)):
+            n += 1; e = str(r.get("expr_given"))[:160]
+            line = f"{r['member']} | {r['bar']}, {r['horizon']} | {'+' if r['sign'] > 0 else '-'} {e} | {r['month']['ic']:+.3f} (t {r['month']['t']:.1f})"
+            if r.get("advanced"):
+                k += 1; h = r["history"]; ed = (r.get("edge") or {}).get("history")
+                line += f" | {h['ic']:+.3f} (t {h['t']:.1f}, {h['months_right']}/{h['months']})"
+                if ed:
+                    line += f" | break-even {ed['breakeven_bps']:+.1f} bps, gross {ed['gross_pct_yr']:+.0f}%/yr"
+                    if best is None or ed["breakeven_bps"] > best[0]:
+                        best = (ed["breakeven_bps"], r["name"], r["member"])
+            rows.append(line)
+    b = f"{best[0]:.1f} bps a side ({best[1]}, {best[2]}), against the 10.4 bps taker cost" if best else "not measured"
+    return FEEDBACK.format(n=n, k=k, rows="\n".join(rows), best=b)
+
+
 def catalog(tf):
     return {b["name"]: b for b in M.BASE.TF[tf]()}
 
@@ -129,7 +163,8 @@ def build_brief(cfg_path):
     ref = C.reference(None); ref = ref[ref.find("Formula language"):ref.find("\n\nPortfolio (")]
     cat = {tf: "\n".join(f"{n}: {b['expr']} ({b['why']})" for n, b in catalog(tf).items()) for tf in ("1h", "4h")}
     papers, n_pap = papers_text()
-    text = BRIEF.format(month_top=month_top_text(), papers=papers, nf=P["per_model"]["formulas"], ni=P["per_model"]["inputs"], cat_1h=cat["1h"], cat_4h=cat["4h"],
+    fb, rr = (feedback_text(), ROUND2_RULE) if P.get("prior_rounds") else ("", "")
+    text = BRIEF.format(feedback=fb, round_rule=rr, month_top=month_top_text(), papers=papers, nf=P["per_model"]["formulas"], ni=P["per_model"]["inputs"], cat_1h=cat["1h"], cat_4h=cat["4h"],
                         ext_1h=", ".join(ext_tables("1h")), ext_4h=", ".join(ext_tables("4h")), ext_tables=ext_text(store_root(cfg_path)), reference=ref)
     return text, n_pap
 
@@ -287,6 +322,9 @@ def propose(cfg_path, out):
         R = list(ex.map(lambda m: run_member(m, system, key, checker, out), P["proposers"]))
     spent = sum(r["cost"] for r in R); valid = [v for r in R for v in r["valid"]]
     seen, dup = set(), 0
+    for d in P.get("prior_rounds") or []:                                     # round 2: a formula identical to an earlier round's is dropped
+        for v in json.load(open(os.path.join(os.path.expanduser(d), "proposals.json")))["formulas"]:
+            seen.add((v["bar"], v["h"], re.sub(r"\s+", "", v["expr"])))
     for v in valid:                                                           # identical expressions from two models: keep the first
         k = (v["bar"], v["h"], re.sub(r"\s+", "", v["expr"]))
         v["duplicate_of_earlier"] = k in seen; dup += k in seen; seen.add(k)
@@ -322,14 +360,15 @@ def score(out):
                         "months_right": int((ms > 0).sum()), "coverage": round(covw, 3)}
             r["advanced"] = bool((r["month"]["t"] or -9) >= 2.0); res.append(r)
         log(f"scored {tf}: {len(F)} formulas ({time.time() - t0:.0f}s)")
-    K = sum(1 for r in res if r.get("advanced")); bar = round(max(2.0, NormalDist().inv_cdf(1 - 1 / (2 * K + 1))), 3) if K else None
+    K = sum(1 for r in res if r.get("advanced")); K0 = sum(json.load(open(os.path.join(os.path.expanduser(d), "score.json")))["advanced"] for d in P.get("prior_rounds") or [])
+    bar = round(max(2.0, NormalDist().inv_cdf(1 - 1 / (2 * (K + K0) + 1))), 3) if K + K0 else None
     for r in res:
         if not r.get("advanced"):
             continue
         ok = lambda w: (r[w]["t"] or -9) >= bar and r[w]["months"] and r[w]["months_right"] >= 0.6 * r[w]["months"]
         r["testable_prehistory"] = r["prehistory"]["coverage"] >= 0.5
         r["holds_history"] = bool(ok("history")); r["holds_prehistory"] = bool(ok("prehistory")) if r["testable_prehistory"] else None
-        r["holds"] = bool(r["holds_history"] and (r["holds_prehistory"] is not False))
+        r["holds"] = bool(r["holds_history"] and (r["holds_prehistory"] is True if P.get("holds_requires_prehistory") else r["holds_prehistory"] is not False))
     for tf in ("1h", "4h"):                                                   # edge per trade for the holders
         H = [r for r in res if r.get("holds") and r["bar"] == tf]
         if not H:
@@ -350,7 +389,7 @@ def score(out):
                                 "net_taker_pct_yr": round(float((D.g + D.f - TAKER * 1e-4 * D.tr).mean()) * 36500, 1),
                                 "net_maker_pct_yr": round(float((D.g + D.f - MAKER * 1e-4 * D.tr).mean()) * 36500, 1)}
             log(f"edge {r['key']}: {r['edge']}")
-    json.dump({"advanced": K, "bar": bar, "formulas": res}, open(os.path.join(out, "score.json"), "w"), indent=1)
+    json.dump({"advanced": K, "advanced_earlier_rounds": K0, "bar": bar, "formulas": res}, open(os.path.join(out, "score.json"), "w"), indent=1)
     log(f"SCORE DONE: {len(res)} formulas, {K} advanced, bar {bar}, {sum(1 for r in res if r.get('holds'))} hold, "
         f"{sum(1 for r in res if ((r.get('edge') or {}).get('history') or {}).get('breakeven_bps', -1) >= TAKER)} reach taker cost on the history")
 
@@ -376,7 +415,11 @@ def books(out):
                     var[f"N{N}_H{Hb}"] = pd.Series((g + fu - TAKER * 1e-4 * tr)[live]).groupby(day[live]).sum()
             wf = S2.walk(var); st = {w: M.stats(wf, *W[w]) for w in W}
             hw, pw, mw = st["history"], st["prehistory"], st["month"]
-            hold = bool(hw and hw["net"] > 0 and (hw["t"] or 0) >= 2 and mw and mw["net"] > 0 and (not r["testable_prehistory"] or (pw and pw["net"] > 0)))
+            if P.get("book_rule") == "combined":
+                st["prehistory_and_history"] = M.stats(wf, W["prehistory"][0], W["history"][1]); cw = st["prehistory_and_history"]
+                hold = bool(pw and hw and mw and pw["net"] > 0 and hw["net"] > 0 and mw["net"] > 0 and cw and (cw["t"] or 0) >= 2)
+            else:
+                hold = bool(hw and hw["net"] > 0 and (hw["t"] or 0) >= 2 and mw and mw["net"] > 0 and (not r["testable_prehistory"] or (pw and pw["net"] > 0)))
             res.append({"key": r["key"], "member": r["member"], "bar": tf, "horizon": r["horizon"], "expr": r["expr_given"], "walk_forward": st,
                         "variants": {k: {w: M.stats(s, *W[w]) for w in W} for k, s in var.items()}, "picks": wf.attrs["picks"], "holds_as_book": hold})
             log(f"book {r['key']}: WF history {hw} pre-history {pw} month {mw} -> {'HOLDS' if hold else 'no'} ({time.time() - t0:.0f}s)")
