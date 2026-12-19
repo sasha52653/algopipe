@@ -21,6 +21,9 @@ import screen as S
 warnings.simplefilter("ignore", RuntimeWarning)
 P = json.load(open(os.environ.get("MINE_PROTOCOL") or os.path.join(HERE, "protocol.json")))
 BAR_MIN = {"5m": 5, "15m": 15, "1h": 60, "4h": 240}
+if P.get("expr_limits"):                                                        # protocol 6: limits after {name} expansion (run time only)
+    import bt.strategy.expr as _EXL
+    _EXL.MAX_NODES, _EXL.MAX_DEPTH = int(P["expr_limits"]["nodes"]), int(P["expr_limits"]["depth"])
 
 
 def win(tf):

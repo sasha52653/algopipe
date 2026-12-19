@@ -58,7 +58,7 @@ Each formula needs a mechanism: who is forced or biased into a trade, who takes 
 ANSWER with one JSON object:
 {{"inputs": [{{"name": "<snake_case>", "bar": "1h" or "4h", "expr": "<formula>", "why": "<one sentence>"}}],
  "formulas": [{{"name": "<snake_case>", "bar": "1h" or "4h", "horizon": "<one of the bar's horizons>", "sign": "+" or "-", "expr": "<formula>", "mechanism": "<two or three sentences>", "source": "knowledge" or "paper <arXiv id>" or "previous runs"}}]}}
-In "expr" you can write {{name}} for a named input: the catalog's inputs of the same bar size and your own inputs of the same bar size (an input can use catalog names too). Windows in the formula language count bars of the formula's own size: 24 bars are 1 day on 1h bars, 6 bars on 4h bars (the reference below counts 4h bars). Names are snake_case, 3 to 41 characters.
+In "expr" you can write {{name}} for a named input: the catalog's inputs of the same bar size and your own inputs of the same bar size (an input can use catalog names too). Windows in the formula language count bars of the formula's own size: 24 bars are 1 day on 1h bars, 6 bars on 4h bars (the reference below counts 4h bars). Names are snake_case, 3 to 41 characters.{limits}
 
 THE CATALOGS (name: formula, meaning).
 1h bars:
@@ -170,7 +170,9 @@ def build_brief(cfg_path):
     cat = {tf: "\n".join(f"{n}: {b['expr']} ({b['why']})" for n, b in catalog(tf).items()) for tf in ("1h", "4h")}
     papers, n_pap = papers_text()
     fb, rr = (feedback_text(), ROUND2_RULE) if P.get("prior_rounds") else ("", "")
-    text = BRIEF.format(feedback=fb, round_rule=rr, month_top=month_top_text(), papers=papers, nf=P["per_model"]["formulas"], ni=P["per_model"]["inputs"], cat_1h=cat["1h"], cat_4h=cat["4h"],
+    lim = (" The formula language's size limits (the reference below says 40 nodes and depth 6) apply here to each input and each formula AFTER its {name} "
+           "references are expanded, and are %d nodes and depth %d." % (P["expr_limits"]["nodes"], P["expr_limits"]["depth"])) if P.get("expr_limits") else ""
+    text = BRIEF.format(limits=lim, feedback=fb, round_rule=rr, month_top=month_top_text(), papers=papers, nf=P["per_model"]["formulas"], ni=P["per_model"]["inputs"], cat_1h=cat["1h"], cat_4h=cat["4h"],
                         ext_1h=", ".join(ext_tables("1h")), ext_4h=", ".join(ext_tables("4h")), ext_tables=ext_text(store_root(cfg_path)), reference=ref)
     return text, n_pap
 

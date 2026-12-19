@@ -162,5 +162,13 @@
  "feedback": "every earlier formula, from every model and round: its month IC; for every formula that advanced, the same history-only numbers whether or not it held on the pre-history: IC, t and months right over 1 Jun 2025 to 17 Nov 2026, its top/bottom-5 book there before costs, and where that breaks even at 10.4 bps or more a walk-forward book with costs run from the history's start. Correction of round 2's brief, which showed break-evens only for round-1 formulas that had held on the pre-history and so told the models which of them passed it.",
  "holds_requires_prehistory": true,
  "book_rule": "combined",
- "duplicates": "a round-2 formula identical to a round-1 formula (bar, horizon and expanded expression) is dropped"
+ "duplicates": "a round-2 formula identical to a round-1 formula (bar, horizon and expanded expression) is dropped",
+ "expr_limits": {
+  "nodes": 160,
+  "depth": 12
+ },
+ "addendum_1": {
+  "written": "2026-12-19 09:52 UTC, before anything from the first attempt was scored",
+  "what": "The first attempt (09:42) is discarded unscored (kept in OUT/discarded_1/): 12 of its 45 formulas, 10 of Sonnet's 11, were rejected for exceeding the formula language's 40 nodes or 6 levels after their {name} references were expanded, a limit of the harness that the brief did not explain. For this research harness the limits are raised to 160 nodes and 12 levels after expansion (at run time; the backtester's files are unchanged), the brief says so, and round 3 is run again from scratch with the same brief otherwise."
+ }
 }
