@@ -123,7 +123,9 @@ def directory(st: CState, s: dict, top: int = 12) -> dict:
 
 
 def run(days_dir: str, store_root: str | None, cohorts: list[dict], to="99999999", dry=False, log=print, sink: dict | None = None,
-        directory_at: str | None = None, directory_out: str | None = None, on_day=None) -> dict:
+        directory_at: str | None = None, directory_out: str | None = None, on_day=None, refresh=False) -> dict:
+    """refresh: rebuild cohorts already in the store (to extend them to new days); every name already built must carry
+    exactly its stored definition, so a name still means one rule."""
     from bt.data.importers import hl_id
     taken = set()
     for c in cohorts:
@@ -141,9 +143,12 @@ def run(days_dir: str, store_root: str | None, cohorts: list[dict], to="99999999
         for t, (kind, desc, age) in TABLES.items():
             p = os.path.join(store.root, "meta", f"ext_{t}.json"); old = json.load(open(p)) if os.path.exists(p) else {}
             clash = set(names) & set(old.get("fields", []))
-            if clash:
+            if clash and not refresh:
                 raise ValueError(f"cohort names already built: {sorted(clash)} (a name is defined once)")
-            m = {"description": desc, "kind": kind, "key": "instrument", "venue": "hyperliquid", "fields": list(old.get("fields", [])) + names, "point_in_time": True,
+            changed = sorted(c["name"] for c in cohorts if c["name"] in clash and old.get("cohorts", {}).get(c["name"]) != c)
+            if changed:
+                raise ValueError(f"refresh: these names were built with another definition: {changed}")
+            m = {"description": desc, "kind": kind, "key": "instrument", "venue": "hyperliquid", "fields": list(old.get("fields", [])) + [n for n in names if n not in clash], "point_in_time": True,
                  "license": "Hyperliquid public node archive", "draft": "built-in (research/hl_accounts/cohorts.py)", "cohorts": {**old.get("cohorts", {}), **{c["name"]: c for c in cohorts}}}
             if age:
                 m["max_age_hours"] = age
@@ -284,6 +289,8 @@ if __name__ == "__main__":
         i = a.index("--to"); kw["to"] = a[i + 1]; del a[i:i + 2]
     if "--dry" in a:
         a.remove("--dry"); kw["dry"] = True
+    if "--refresh" in a:
+        a.remove("--refresh"); kw["refresh"] = True
     cs = json.load(open(a[2])) if len(a) > 2 and a[2] != "-" else []
     cs = cs["cohorts"] if isinstance(cs, dict) else cs
     r = run(a[0], a[1] if a[1] != "-" else None, cs, **kw)
