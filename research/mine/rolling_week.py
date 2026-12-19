@@ -55,9 +55,13 @@ def pair_weeks(out, rec):
                     net = one_variant(f, uni, vb, close, fund, test, day, best)
                     wkd = np.minimum((pd.to_datetime(net.index) - pd.Timestamp(pr["test"][0])).days // 7 + 1, 4)
                     weeks = {int(k): round(float(net[wkd == k].sum()) * 100, 3) for k in (1, 2, 3, 4) if (wkd == k).any()}
+                    dd = (pd.to_datetime(net.index) - pd.Timestamp(pr["test"][0])).days + 1; Hb = int(best.split("_")[1][1:])
+                    days = {int(k): round(float(net[dd == k].sum()) * 100, 4) for k in range(1, 8) if (dd == k).any()}
+                    built = min(1.0, (1440 // M.BAR_MIN[tf]) / Hb)
                     strategies.append({"set": sname, "tf": tf, "h": h, "horizon": M.hname(tf, h), "name": name, "variant": best,
                                        "search_pct_yr": FW.summary(vs[best]["net"])["pct_yr"], "next_total_pct": round(float(net.sum()) * 100, 3), "weeks_pct": weeks,
-                                       "week1_only_pct": round(weeks.get(1, 0.0) - CLOSE_PCT, 3)})
+                                       "week1_only_pct": round(weeks.get(1, 0.0) - CLOSE_PCT, 3), "days_pct": days, "built_day1": round(built, 3),
+                                       "day1_only_pct": round(days.get(1, 0.0) - CLOSE_PCT * built, 4)})
     return strategies, icw
 
 
