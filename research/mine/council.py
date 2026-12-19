@@ -76,15 +76,16 @@ ROUND2_RULE = """THIS IS ROUND 2. You saw round 1's results over 1 Jun 2025 to 1
 """
 
 FEEDBACK = """
-ROUND 1 (the same five models, the same brief: {n} valid formulas). For each: model | bar, horizon | sign and formula as given | month IC (t) | for the {k} that advanced: IC over 1 Jun 2025 to 17 Nov 2026 (t, months right) and the top/bottom-5 book there before costs (break-even bps per side, gross %/yr). Round 1's results over the earlier window are not shown.
+THE EARLIER ROUNDS (the same five models and brief; {rounds}). For each formula: round and model | bar, horizon | sign and formula as given | month IC (t) | for the {k} that advanced: IC over 1 Jun 2025 to 17 Nov 2026 (t, months right), the top/bottom-5 book there before costs (break-even bps per side, gross %/yr), and, where that break-even reached the 10.4 bps taker cost, a walk-forward book with costs over the same window. All of these are from the month and 1 Jun 2025 to 17 Nov 2026 only; nothing from the earlier window is shown.
 {rows}
 
-WHAT ROUND 1 SHOWED (the month and 1 Jun 2025 to 17 Nov 2026 only):
-- {k} of {n} were right on the month with t >= 2. Formulas built on the Korean premium, spot leading perps, basis, carry and liquidation cascades failed on the month itself.
-- Those that advanced were mostly low volatility, "quality" and lottery demand (recent idiosyncratic spikes, skew, bursts of small trades).
-- Several lottery formulas had a positive IC across all coins while their top/bottom-5 books LOST money before costs over 1 Jun 2025 to 17 Nov 2026: the most extreme coins kept spiking. A formula has to rank the extreme coins right, not just the middle of the cross-section.
-- The best edge per trade over that window was {best}.
-In round 2, build on what advanced (make the extremes rank right, for instance by excluding or capping coins at risk of another spike, conditioning on liquidity, or combining with a signal that does not share the failure), drop what failed, or bring a new mechanism. A formula identical to a round-1 formula is dropped.
+WHAT THE EARLIER ROUNDS SHOWED (the month and 1 Jun 2025 to 17 Nov 2026 only):
+- Formulas built on the Korean premium, spot leading perps, basis, carry and liquidation cascades failed on the month itself.
+- Those that advanced were mostly "quality" (liquid, high-beta coins with low idiosyncratic risk), low volatility, reversal combined with low volatility, lottery demand (recent idiosyncratic spikes, skew, bursts of small trades) and fading new listings.
+- Round 2's formulas, written after seeing round 1, had month ICs far above their ICs over 1 Jun 2025 to 17 Nov 2026 (the median formula's month IC was {ratio} times its later one): fitting the month buys nothing.
+- Several lottery formulas had a positive IC across all coins while their top/bottom-5 books LOST money before costs: the most extreme coins kept spiking. A formula has to rank the extreme coins right, not just the middle of the cross-section.
+- The best edges per trade over 1 Jun 2025 to 17 Nov 2026: {best}. Walk-forward books with costs at those levels were far from reliable (t well under 2, drawdowns of 20 to 30%).
+In round 3, the problem to solve is edge per trade with a stable walk-forward result, not IC: a larger and more reliable move at the extremes, less turnover, or a new mechanism. A formula identical to an earlier one is dropped.
 """
 
 REPAIR = """Some of your proposals could not be used:
@@ -136,22 +137,27 @@ def papers_text():
 
 
 def feedback_text():
-    rows, best = [], None; n = k = 0
-    for d in P["prior_rounds"]:
-        d = os.path.expanduser(d); sc = json.load(open(os.path.join(d, "score.json")))
-        for r in sorted([r for r in sc["formulas"] if "error" not in r], key=lambda r: -(r["month"]["t"] or -9)):
-            n += 1; e = str(r.get("expr_given"))[:160]
-            line = f"{r['member']} | {r['bar']}, {r['horizon']} | {'+' if r['sign'] > 0 else '-'} {e} | {r['month']['ic']:+.3f} (t {r['month']['t']:.1f})"
+    rows, adv, n_all, k_all, per_round = [], [], 0, 0, []
+    for i, d in enumerate(P["prior_rounds"], 1):
+        d = os.path.expanduser(d); sc = json.load(open(os.path.join(d, "score.json"))); hf = json.load(open(os.path.join(d, "history_feedback.json")))
+        F = [r for r in sc["formulas"] if "error" not in r]; n_all += len(F); k = sum(1 for r in F if r.get("advanced")); k_all += k; per_round.append((len(F), k))
+        for r in sorted(F, key=lambda r: -(r["month"]["t"] or -9)):
+            line = f"R{i} {r['member']} | {r['bar']}, {r['horizon']} | {'+' if r['sign'] > 0 else '-'} {str(r.get('expr_given'))[:150]} | {r['month']['ic']:+.3f} (t {r['month']['t']:.1f})"
             if r.get("advanced"):
-                k += 1; h = r["history"]; ed = (r.get("edge") or {}).get("history")
-                line += f" | {h['ic']:+.3f} (t {h['t']:.1f}, {h['months_right']}/{h['months']})"
-                if ed:
-                    line += f" | break-even {ed['breakeven_bps']:+.1f} bps, gross {ed['gross_pct_yr']:+.0f}%/yr"
-                    if best is None or ed["breakeven_bps"] > best[0]:
-                        best = (ed["breakeven_bps"], r["name"], r["member"])
+                h = r["history"]; e = hf.get(r["key"], {}); line += f" | {h['ic']:+.3f} (t {h['t']:.1f}, {h['months_right']}/{h['months']})"
+                if e.get("breakeven_bps") is not None:
+                    line += f" | break-even {e['breakeven_bps']:+.1f} bps, gross {e['gross_pct_yr']:+.0f}%/yr"
+                wf = e.get("walk_forward_history")
+                if wf:
+                    line += f" | walk-forward after costs {wf['net']:+.1f}%/yr (t {wf['t']}, max drawdown {wf['maxdd']}%)"
+                adv.append((r, h, e))
             rows.append(line)
-    b = f"{best[0]:.1f} bps a side ({best[1]}, {best[2]}), against the 10.4 bps taker cost" if best else "not measured"
-    return FEEDBACK.format(n=n, k=k, rows="\n".join(rows), best=b)
+    ratio = np.median([r["month"]["ic"] / h["ic"] for r, h, e in adv if h["ic"] and h["ic"] > 0]) if adv else None
+    top = sorted([(e.get("breakeven_bps") or -99, r, e) for r, h, e in adv], key=lambda x: -x[0])[:4]
+    best = "; ".join(f"{r['name']} ({r['member']}, {r['horizon']}): {b_:.1f} bps" + (f", walk-forward after costs {e['walk_forward_history']['net']:+.1f}%/yr, t {e['walk_forward_history']['t']}"
+                     if e.get("walk_forward_history") else "") for b_, r, e in top)
+    return FEEDBACK.format(rounds=", ".join(f"round {i}: {n} valid formulas, {k} right on the month" for i, (n, k) in enumerate(per_round, 1)), n=n_all, k=k_all,
+                           rows="\n".join(rows), ratio=f"{ratio:.1f}" if ratio else "n/a", best=best)
 
 
 def catalog(tf):
@@ -369,8 +375,8 @@ def score(out):
         r["testable_prehistory"] = r["prehistory"]["coverage"] >= 0.5
         r["holds_history"] = bool(ok("history")); r["holds_prehistory"] = bool(ok("prehistory")) if r["testable_prehistory"] else None
         r["holds"] = bool(r["holds_history"] and (r["holds_prehistory"] is True if P.get("holds_requires_prehistory") else r["holds_prehistory"] is not False))
-    for tf in ("1h", "4h"):                                                   # edge per trade for the holders
-        H = [r for r in res if r.get("holds") and r["bar"] == tf]
+    for tf in ("1h", "4h"):                                                   # edge per trade: history for every advanced formula, pre-history for holders
+        H = [r for r in res if r.get("advanced") and r["bar"] == tf]
         if not H:
             continue
         d = os.path.join(out, tf); times = np.load(f"{d}/times.npy"); uni = np.load(f"{d}/uni.npy")
@@ -379,7 +385,7 @@ def score(out):
         for r in H:
             x = np.load(f"{d}/x_{r['key']}.npy").astype(float) * r["sign"]; dm = demean_groups(M.rank_pct(x, uni), vb); r["edge"] = {}
             for w in ("history", "prehistory"):
-                if w == "prehistory" and not r["testable_prehistory"]:
+                if w == "prehistory" and not (r["testable_prehistory"] and r.get("holds")):
                     continue
                 m = (times >= W[w][0]) & (times < W[w][1]); g, fu, tr = M.top_bottom(dm, close, fund, m, r["h"])
                 D = pd.DataFrame({"g": g[m], "f": fu[m], "tr": tr[m]}).groupby(day[m]).sum()
@@ -391,7 +397,7 @@ def score(out):
             log(f"edge {r['key']}: {r['edge']}")
     json.dump({"advanced": K, "advanced_earlier_rounds": K0, "bar": bar, "formulas": res}, open(os.path.join(out, "score.json"), "w"), indent=1)
     log(f"SCORE DONE: {len(res)} formulas, {K} advanced, bar {bar}, {sum(1 for r in res if r.get('holds'))} hold, "
-        f"{sum(1 for r in res if ((r.get('edge') or {}).get('history') or {}).get('breakeven_bps', -1) >= TAKER)} reach taker cost on the history")
+        f"{sum(1 for r in res if r.get('holds') and ((r.get('edge') or {}).get('history') or {}).get('breakeven_bps', -1) >= TAKER)} holders reach taker cost on the history")
 
 
 # ------------------------------------------------------------------------------------------------ books
@@ -427,6 +433,37 @@ def books(out):
     log(f"BOOKS DONE: {sum(r['holds_as_book'] for r in res)} of {len(res)} hold")
 
 
+def history_feedback(out):
+    """For the next round's brief, from the history window ONLY, the same for every formula that advanced (whether or not it
+    held on the pre-history): its top/bottom-5 book before costs and, where it breaks even at taker cost or more, a walk-forward
+    book with costs run from the history's start (so no choice depends on the pre-history)."""
+    import stage2 as S2
+    from bt.strategy.expr import demean_groups
+    sc = json.load(open(os.path.join(out, "score.json"))); W = {k: (pd.Timestamp(a).value, pd.Timestamp(b).value) for k, (a, b) in P["windows"].items()}; res = {}
+    for tf in ("1h", "4h"):
+        A = [r for r in sc["formulas"] if r.get("advanced") and r["bar"] == tf]
+        if not A:
+            continue
+        d = os.path.join(out, tf); times = np.load(f"{d}/times.npy"); uni = np.load(f"{d}/uni.npy")
+        close = np.load(f"{d}/close.npy").astype(float); fund = np.load(f"{d}/funding.npy").astype(float); vb = np.load(f"{d}/vb.npy").astype(float)
+        day = pd.to_datetime(times - 1, unit="ns").floor("D").to_numpy(); m = (times >= W["history"][0]) & (times < W["history"][1])
+        for r in A:
+            x = np.load(f"{d}/x_{r['key']}.npy").astype(float) * r["sign"]; dm = demean_groups(M.rank_pct(x, uni), vb)
+            g, fu, tr = M.top_bottom(dm, close, fund, m, r["h"]); D = pd.DataFrame({"g": g[m], "f": fu[m], "tr": tr[m]}).groupby(day[m]).sum()
+            be = float((D.g.sum() + D.f.sum()) / D.tr.sum()) * 1e4 if D.tr.sum() > 0 else None
+            e = {"breakeven_bps": round(be, 2) if be is not None else None, "gross_pct_yr": round(float(D.g.mean()) * 36500, 1)}
+            if be is not None and be >= TAKER:
+                var = {}
+                for N in (5, 10):
+                    for Hb in (r["h"], 3 * r["h"]):
+                        g, fu, tr = M.top_bottom(dm, close, fund, m, Hb, n=N)
+                        var[f"N{N}_H{Hb}"] = pd.Series((g + fu - TAKER * 1e-4 * tr)[m]).groupby(day[m]).sum()
+                e["walk_forward_history"] = M.stats(S2.walk(var), *W["history"])
+            res[r["key"]] = e
+            log(f"history feedback {r['key']}: {e}")
+    json.dump(res, open(os.path.join(out, "history_feedback.json"), "w"), indent=1)
+
+
 def report(out):
     pr = json.load(open(os.path.join(out, "proposals.json"))); sc = json.load(open(os.path.join(out, "score.json")))
     bk = json.load(open(os.path.join(out, "books.json")))["books"] if os.path.exists(os.path.join(out, "books.json")) else []
@@ -436,7 +473,7 @@ def report(out):
         for r in sc["formulas"]:
             k = (grp, key(r)); a = rows.setdefault(k, {"valid": 0, "advanced": 0, "holds": 0, "reach_taker": 0, "books": 0})
             a["valid"] += 1; a["advanced"] += bool(r.get("advanced")); a["holds"] += bool(r.get("holds"))
-            a["reach_taker"] += bool(((r.get("edge") or {}).get("history") or {}).get("breakeven_bps", -1) >= TAKER)
+            a["reach_taker"] += bool(r.get("holds") and ((r.get("edge") or {}).get("history") or {}).get("breakeven_bps", -1) >= TAKER)
         for b in bk:
             r = next(x for x in sc["formulas"] if x["key"] == b["key"]); rows[(grp, key(r))]["books"] += b["holds_as_book"]
     for m in pr["members"]:
@@ -459,5 +496,7 @@ if __name__ == "__main__":
         score(os.path.expanduser(sys.argv[2]))
     elif m == "books":
         books(os.path.expanduser(sys.argv[2]))
+    elif m == "history_feedback":
+        history_feedback(os.path.expanduser(sys.argv[2]))
     elif m == "report":
         report(os.path.expanduser(sys.argv[2]))
