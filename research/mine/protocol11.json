@@ -1,0 +1,88 @@
+{
+ "name": "Re-pick formulas every day on the last 30 days, trade the next day",
+ "frozen": "2026-12-19, before any run",
+ "question": "If every day the formulas with the best IC over the last 30 days are picked again and traded the next day, does the book make money after trading costs, from 1 August 2025 to 15 December 2026?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-19 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "inputs": "research/mine/base.py: the same 59 at 1h and 84 at 4h as protocols 1 and 2",
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "windows": {
+  "month": [
+   "2025-03-01 00:00",
+   "2026-12-16 00:00"
+  ]
+ },
+ "windows_note": "the features are protocol 8's (OUT = ~/algopipe-research/mine8); windows.month only sets the span of their coverage report",
+ "formulas": "each input alone, and each pair (a, b) under 7 operations on cross-sectional percentile ranks minus 0.5 among universe coins (ra, rb): ra + rb, ra - rb, ra x rb, ra where rb > 0 (else 0), ra where rb < 0, rb where ra > 0, rb where ra < 0",
+ "daily_ic": "for every formula (each input alone and every pair under the 7 operations: 12,036 on 1h bars, 24,486 on 4h bars) and horizon, the IC of each bar (rank correlation across the coins with the label), from 15 Jun 2025 to 16 Dec 2026, kept as each UTC day's sum and count",
+ "selection": "each trading day d, for each bar size and horizon: the window is the 30 days ending E days before d, E = max(1, ceil(h bars in days)), so that every label in it ends before d starts (a whole-day embargo, which costs up to a day of freshness at short horizons); a formula's score is the t of its daily mean ICs over the window (Newey-West, lag E days; at least 20 days with data); the 5 formulas with the largest |t|, each oriented by its sign, are averaged (ranks) into day d's signal",
+ "book": "one continuous book per bar size and horizon over the trading days: the day's signal at each bar, ranked and demeaned within volatility buckets; long the N highest, short the N lowest, equal weights, gross 1, a new tranche each bar held H bars; taker cost 10.4 bps a side on every weight change, funding included. PRIMARY variant N = 5, H = h; N = 10 and H = 3h are reported, not chosen.",
+ "trading": "1 Aug 2025 to 15 Dec 2026 (502 days)",
+ "success": "a bar size and horizon WORKS if its primary book's daily net over the trading days is positive with t >= 2 and positive in at least 60% of the calendar months; an equal-weight portfolio of the 9 primary books is also reported",
+ "also": "gross, funding, costs, turnover and break-even per book; how often the day's top formula changes; the formulas picked most often",
+ "note": "No paper book without the user's go."
+}
