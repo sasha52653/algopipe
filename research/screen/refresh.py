@@ -3,6 +3,7 @@
                             monthly files) and funding from the REST API (source binance_api), FROM..TO inclusive, YYYY-MM-DD
   ctx STORE LIVE_STORE      Hyperliquid asset contexts from the live store's hourly snapshots (source hyperliquid_api): the S3
                             archive stops on 2 December 2026
+  copy STORE LIVE SOURCE TABLE BAR FIRST_PARTITION   one live-store series from a partition (YYYY-MM) on
   fills STORE FROM TO       Hyperliquid fills per coin and hour (hl_flow, requester-pays node archive), YYYYMMDD
   snapshot STORE ID NOTE    a snapshot of the store
   check STORE ID            the last time of every series in a snapshot
@@ -49,6 +50,14 @@ def ctx(root, live):
             d = pd.read_parquet(f); log(os.path.basename(f), len(d), st.write("hyperliquid_api", "asset_ctx", None, d))
 
 
+def copy(root, live, source, table, bar, first_partition):
+    """Rows of one live-store series (e.g. hyperliquid_api bars 1h) from a partition on, written into the research store."""
+    st = Store(root); bar = None if bar in ("-", "none") else bar
+    for f in sorted(glob.glob(os.path.join(os.path.expanduser(live), "raw", source, table, bar or "-", "*.parquet"))):
+        if os.path.basename(f) >= f"{first_partition}.parquet":
+            d = pd.read_parquet(f); log(os.path.basename(f), len(d), st.write(source, table, bar, d))
+
+
 def fills(root, d0, d1):
     from bt.data.connectors import HyperliquidFills
     log(HyperliquidFills().run(Store(root), {"from": d0, "to": d1, "workers": 4, "usd_max": 5}, log=log))
@@ -75,4 +84,4 @@ def check(root, sid):
 
 if __name__ == "__main__":
     mode, root = sys.argv[1], os.path.expanduser(sys.argv[2]); a = sys.argv[3:]
-    {"binance": binance, "ctx": ctx, "fills": fills, "snapshot": snapshot, "check": check}[mode](root, *a)
+    {"binance": binance, "ctx": ctx, "copy": copy, "fills": fills, "snapshot": snapshot, "check": check}[mode](root, *a)
