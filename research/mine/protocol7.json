@@ -1,0 +1,109 @@
+{
+ "name": "Find in May 2026, trade in June 2026",
+ "frozen": "2026-12-19, before any run",
+ "question": "Do the formulas that predicted Hyperliquid returns best in May 2026, and the books built on them with settings chosen in May, keep working in June 2026 after trading costs? Does also holding over the 11 months before May make a May formula more likely to work in June?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-07-10 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "inputs": "research/mine/base.py: the same 59 at 1h and 84 at 4h as protocols 1 and 2",
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "windows": {
+  "month": [
+   "2026-05-01 00:00",
+   "2026-06-01 00:00"
+  ],
+  "history": [
+   "2025-06-01 00:00",
+   "2026-05-01 00:00"
+  ],
+  "test": [
+   "2026-06-01 00:00",
+   "2026-07-01 00:00"
+  ]
+ },
+ "embargo": "a May bar is scored at horizon h only if its forward return ends by 1 June 00:00 (labels never reach into June)",
+ "formulas": "each input alone, and each pair (a, b) under 7 operations on cross-sectional percentile ranks minus 0.5 among universe coins (ra, rb): ra + rb, ra - rb, ra x rb, ra where rb > 0 (else 0), ra where rb < 0, rb where ra > 0, rb where ra < 0",
+ "month_score": "IC: per bar, the rank correlation across universe coins (at least 20) between the formula and the label; the month's mean; t by Newey-West with lag 2h + 6 bars. A formula's sign is its month IC's sign (a negative IC is a positive IC of the negated formula).",
+ "candidates": "per bar size and horizon, the 100 formulas with the largest |May IC t|, each oriented by its May sign (9 x 100 = 900)",
+ "history_check": "for comparison only, never for selection: each candidate's IC over 1 Jun 2025 to 1 May 2026 with its May sign; it holds when t >= inv_cdf(1 - 1/(2 x 900 + 1)) = 3.26 and it is positive in at least 60% of the months",
+ "validate": {
+  "stride": {
+   "1h": 1,
+   "4h": 1
+  },
+  "chunk_rows": 40000
+ },
+ "test": "June 2026: every candidate's IC with its May sign (Newey-West t, lag 2h+6); per bar size and horizon, the share of the 100 with a positive June IC and the number with June t >= 2 or <= -2 (about 5 each expected by chance if May meant nothing), split by whether the candidate held over the history",
+ "strategies": {
+  "picks": "per bar size and horizon, the 4 best formulas by May |t| that are not near-copies (mean per-bar correlation over May below 0.5 with every earlier pick)",
+  "composites": "per bar size and horizon, the rank average of its 4 picks",
+  "book": "the formula ranked and demeaned within volatility buckets; long the N highest, short the N lowest, equal weights, gross 1, a new tranche each bar held H bars; N in {5, 10}, H in {h, 3h}; taker cost 10.4 bps a side on every weight change, funding included",
+  "choice": "for each pick and composite, the variant with the best net over May after costs is its strategy; it trades June from an empty book on 1 June",
+  "top10": "across all picks and composites, the 10 strategies with the best May net after costs; each one's June net is reported, and their average"
+ },
+ "success": "the approach works in this test if the 10 best May strategies have a positive average June net after costs and at least 6 of the 10 are positive; a single month is one draw, so a pass or a failure here is anecdotal unless it is large",
+ "note": "No paper book without the user's go."
+}

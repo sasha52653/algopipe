@@ -134,6 +134,9 @@ def search(tf, out):
     t0 = time.time(); times = np.load(os.path.join(out, tf, "times.npy"))
     WT = win(tf); rows = np.flatnonzero((times >= WT["month"][0]) & (times < WT["month"][1]))
     tm, uni, X, Y, info = load(tf, out, rows); names = [b["name"] for b in info]
+    if "test" in WT:                                                          # protocol 7: no May label reaches into the test month
+        for h in list(Y):
+            y = np.array(Y[h], float); y[(tm + h * BAR_MIN[tf] * 60_000_000_000) > WT["test"][0]] = np.nan; Y[h] = y
     R = {n: rank_pct(np.asarray(X[n], float), uni) for n in names}
     YR = {h: S.rk(np.asarray(Y[h], float), uni & np.isfinite(np.asarray(Y[h], float))) for h in Y}
     forms = [{"a": n, "op": "one"} for n in names] + [{"a": a, "b": b, "op": op} for a, b in itertools.combinations(names, 2) for op in OPS]
