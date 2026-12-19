@@ -4,8 +4,10 @@ months before, explained, and traded. Modes (OUT = ~/algopipe-research/mine):
   search TF OUT          every formula's month IC -> OUT/TF/candidates.json (100 per horizon)
   validate OUT           the candidates on the history -> OUT/validate.json
   select OUT             addendum 1: up to 4 distinct holders per timeframe and horizon -> OUT/selected.json
+  edge OUT               the picks' IC at every horizon of their bar size, and their break-even cost -> OUT/edge.json
   explain CFG OUT        Claude Opus 5.5 explains the selected formulas -> OUT/explain.json
-  books CFG TF OUT       books on the selected formulas of one timeframe, walk-forward -> OUT/TF/books.json"""
+  books CFG TF OUT       books on the selected formulas of one timeframe, walk-forward -> OUT/TF/books.json
+The protocol is protocol.json, or the file named by MINE_PROTOCOL (protocol2.json: 5 minutes to 3 days)."""
 import copy, itertools, json, math, os, sys, time, warnings
 from statistics import NormalDist
 import numpy as np, pandas as pd
@@ -15,17 +17,31 @@ import base as BASE
 import screen as S
 
 warnings.simplefilter("ignore", RuntimeWarning)
-P = json.load(open(os.path.join(HERE, "protocol.json")))
-W = {k: (pd.Timestamp(a).value, pd.Timestamp(b).value) for k, (a, b) in P["windows"].items()}
+P = json.load(open(os.environ.get("MINE_PROTOCOL") or os.path.join(HERE, "protocol.json")))
+BAR_MIN = {"5m": 5, "15m": 15, "1h": 60, "4h": 240}
+
+
+def win(tf):
+    """The protocol's windows for a bar size (one set for all, or one per bar size), as ns bounds."""
+    w = P["windows"].get(tf, P["windows"])
+    return {k: (pd.Timestamp(a).value, pd.Timestamp(b).value) for k, (a, b) in w.items()}
+
+
+def hname(tf, h):
+    m = BAR_MIN[tf] * h
+    return f"{m}m" if m < 60 else f"{m // 60}h" if (m < 1440 or m % 1440) else f"{m // 1440}d"
 OPS = ("sum", "diff", "prod", "a_bhi", "a_blo", "b_ahi", "b_alo")
-BAR = 3.35                                      # addendum 1: the frozen text's number (its formula gives 3.14 for 600)
-PER_CELL, MAX_CORR, STRIDE = 4, 0.5, {"4h": 3, "1h": 12}
+BAR = 3.35 if "addendum_1" in P else 0.0        # addendum 1: the frozen text's number (its formula gives 3.14 for 600)
+PER_CELL, MAX_CORR, STRIDE = 4, 0.5, {"4h": 3, "1h": 12, "5m": 36}
 log = lambda *a: print(*a, flush=True)
 
 
 def data_spec(tf):
     d = P["data"]; t = d[tf]
-    s = {"schema": "data/1", "snapshot": d["snapshot"], "venue": d["venue"], "bar": tf, "tables": t["tables"], "from": d["from"], "to": d["to"],
+    if t.get("venue") == "binance":
+        return {"schema": "data/1", "snapshot": d["snapshot"], "venue": "binance", "bar": tf, "tables": t["tables"], "from": t["from"], "to": t["to"],
+                "factor": t["factor"], "funding_time_round": "none", "precision": "float32"}
+    s = {"schema": "data/1", "snapshot": d["snapshot"], "venue": d["venue"], "bar": tf, "tables": t["tables"], "from": t.get("from", d["from"]), "to": t.get("to", d["to"]),
          "factor": "hl:perp:BTC", "funding_time_round": "none", "sources": ["hyperliquid_api", "hyperliquid_s3"], "precision": "float32"}
     if t["binance_join"]:
         s["flow_from"] = "bn"
@@ -74,7 +90,10 @@ def features(cfg_path, tf, out):
         cx.get(f, **p)
     for h in P["horizons"][tf]:
         np.save(f"{d}/y_{h}.npy", np.asarray(LB.compute(cx, {**P["label"], "bars": h}), np.float32))
-    keep = set(cx.cache); month = (times >= W["month"][0]) & (times < W["month"][1]); um = uni & month[:, None]; info = []
+    np.save(f"{d}/close.npy", np.asarray(pn["close"], np.float32)); np.save(f"{d}/vb.npy", np.asarray(cx.get("vol_bucket", n=5), np.float32))
+    if "funding" in pn.fields:
+        np.save(f"{d}/funding.npy", np.asarray(pn["funding"], np.float32))
+    keep = set(cx.cache); WT = win(tf); month = (times >= WT["month"][0]) & (times < WT["month"][1]); um = uni & month[:, None]; info = []
     for b in BASE.TF[tf]():
         try:
             x = np.asarray(TR.values(cx, "expr", {"expr": b["expr"]}), np.float32).copy(); x[~np.isfinite(x)] = np.nan
@@ -99,7 +118,7 @@ def load(tf, out, rows=None, min_cov=0.5):
 # ------------------------------------------------------------------------------------------------ the month
 def search(tf, out):
     t0 = time.time(); times = np.load(os.path.join(out, tf, "times.npy"))
-    rows = np.flatnonzero((times >= W["month"][0]) & (times < W["month"][1]))
+    WT = win(tf); rows = np.flatnonzero((times >= WT["month"][0]) & (times < WT["month"][1]))
     tm, uni, X, Y, info = load(tf, out, rows); names = [b["name"] for b in info]
     R = {n: rank_pct(np.asarray(X[n], float), uni) for n in names}
     YR = {h: S.rk(np.asarray(Y[h], float), uni & np.isfinite(np.asarray(Y[h], float))) for h in Y}
@@ -130,22 +149,29 @@ def search(tf, out):
 
 # ------------------------------------------------------------------------------------------------ the history
 def validate(out):
-    t0 = time.time(); allc = []
+    t0 = time.time(); allc = []; V = P.get("validate", {}); chunk = int(V.get("chunk_rows", 10 ** 9))
     for tf in P["horizons"]:
         p = os.path.join(out, tf, "candidates.json")
         if not os.path.exists(p):
             continue
-        C = json.load(open(p))["candidates"]; times, uni, X, Y, info = load(tf, out)
-        hist = (times >= W["history"][0]) & (times < W["history"][1]); R = {}
-        for c in C:
-            for n in (c["a"], c.get("b")):
-                if n and n not in R:
-                    R[n] = rank_pct(np.asarray(X[n], float), uni)
-            v = combine(R[c["a"]], R.get(c.get("b"), R[c["a"]]), c["op"])
-            ic = S.ic_series(np.asarray(v, float), np.asarray(Y[c["h"]], float), uni) * c["sign"]
-            s = ic[hist]; t = S.nw_t(s, 2 * c["h"] + 6)
-            ms = pd.Series(s).groupby(pd.to_datetime(times[hist]).to_period("M").astype(str)).mean().dropna()
-            c.update(hist_ic=round(float(np.nanmean(s)), 4) if np.isfinite(s).sum() else None, hist_t=t, hist_months=int(len(ms)),
+        C = json.load(open(p))["candidates"]; WT = win(tf); st = int(V.get("stride", {}).get(tf, 1))
+        times = np.load(os.path.join(out, tf, "times.npy"))
+        rows = np.flatnonzero((times >= WT["history"][0]) & (times < WT["history"][1]))[::st]; ics = [[] for _ in C]
+        for k0 in range(0, len(rows), chunk):
+            _, uni, X, Y, info = load(tf, out, rows[k0:k0 + chunk]); R = {}
+            for i, c in enumerate(C):
+                for n in (c["a"], c.get("b")):
+                    if n and n not in R:
+                        R[n] = rank_pct(np.asarray(X[n], float), uni)
+                v = combine(R[c["a"]], R.get(c.get("b"), R[c["a"]]), c["op"])
+                ics[i].append(S.ic_series(np.asarray(v, float), np.asarray(Y[c["h"]], float), uni) * c["sign"])
+            del R, X, Y
+            log(f"  {tf}: rows {k0 + len(rows[k0:k0 + chunk])}/{len(rows)} ({time.time() - t0:.0f}s)")
+        mon = pd.to_datetime(times[rows]).to_period("M").astype(str)
+        for i, c in enumerate(C):
+            s_ = np.concatenate(ics[i]); t = S.nw_t(s_, int(math.ceil((2 * c["h"] + 6) / st)))
+            ms = pd.Series(s_).groupby(mon).mean().dropna()
+            c.update(hist_ic=round(float(np.nanmean(s_)), 4) if np.isfinite(s_).sum() else None, hist_t=t, hist_months=int(len(ms)), hist_stride=st,
                      hist_months_right=int((ms > 0).sum()), hist_by_year={y: round(float(g.mean()), 4) for y, g in ms.groupby(ms.index.str[:4])})
             allc.append(c)
         log(f"validated {tf}: {len(C)} candidates ({time.time() - t0:.0f}s)")
@@ -172,13 +198,13 @@ def mean_corr(f, g):
 
 def select(out):
     t0 = time.time(); v = json.load(open(os.path.join(out, "validate.json")))
-    hold = [c for c in v["holds"] if c["hist_t"] >= BAR]; picked, cells = [], {}
+    bar = max(BAR, v["bar"]); hold = [c for c in v["holds"] if c["hist_t"] >= bar]; picked, cells = [], {}
     for tf in P["horizons"]:
         C = [c for c in hold if c["tf"] == tf]
         if not C:
             continue
-        times = np.load(os.path.join(out, tf, "times.npy"))
-        rows = np.flatnonzero((times >= W["history"][0]) & (times < W["history"][1]))[::STRIDE[tf]]
+        times = np.load(os.path.join(out, tf, "times.npy")); WT = win(tf)
+        rows = np.flatnonzero((times >= WT["history"][0]) & (times < WT["history"][1]))[::STRIDE[tf]]
         _, uni, X, _, _ = load(tf, out, rows); R = {}
         for h in P["horizons"][tf]:
             cell = sorted([c for c in C if c["h"] == h], key=lambda c: -c["hist_t"]); got, beyond = [], 0
@@ -199,17 +225,71 @@ def select(out):
         log(f"selected {tf} ({time.time() - t0:.0f}s)")
     for i, c in enumerate(picked):
         c["id"] = f"F{i + 1}"
-    res = {"bar": BAR, "holders_at_bar": len(hold), "holders_at_code_bar": len(v["holds"]), "cells": cells, "selected": picked}
+    res = {"bar": bar, "holders_at_bar": len(hold), "holders_at_code_bar": len(v["holds"]), "cells": cells, "selected": picked}
     json.dump(res, open(os.path.join(out, "selected.json"), "w"), indent=1)
-    log(f"SELECT DONE: {len(hold)} holders at {BAR}, {len(picked)} selected, cells {cells}")
+    log(f"SELECT DONE: {len(hold)} holders at {bar}, {len(picked)} selected, cells {cells}")
+
+
+# ------------------------------------------------------------------------------------------------ edge per trade (protocol 2)
+def top_bottom(sig, close, fund, rows, H, n=5, min_names=15):
+    """The staggered top/bottom book before costs (intraday stage 1's book): bar returns, funding, notional traded."""
+    T, N = sig.shape; tgt = np.zeros((T, N), np.float32)
+    for t in np.flatnonzero(rows):
+        s_ = sig[t]; ok = np.flatnonzero(np.isfinite(s_))
+        if len(ok) < min_names:
+            continue
+        o = ok[np.argsort(s_[ok], kind="stable")]; tgt[t, o[-n:]] = 0.5 / n; tgt[t, o[:n]] = -0.5 / n
+    w = pd.DataFrame(tgt).rolling(H, min_periods=1).sum().to_numpy() / H
+    with np.errstate(all="ignore"):
+        r = close[1:] / close[:-1] - 1.0
+    r = np.where(np.isfinite(r), r, 0.0); g = np.zeros(T); f = np.zeros(T); tr = np.zeros(T)
+    g[1:] = (w[:-1] * r).sum(1); f[1:] = -(w[:-1] * np.nan_to_num(fund[1:])).sum(1); tr[1:] = np.abs(np.diff(w, axis=0)).sum(1); tr[0] = np.abs(w[0]).sum()
+    return g, f, tr
+
+
+def edge(out):
+    from bt.strategy.expr import demean_groups
+    t0 = time.time(); sel = json.load(open(os.path.join(out, "selected.json")))["selected"]; res = []
+    tt = lambda x: round(float(x.mean() / x.std() * np.sqrt(len(x))), 2) if len(x) > 2 and x.std() > 0 else None
+    for tf in P["horizons"]:
+        C = [c for c in sel if c["tf"] == tf]
+        if not C:
+            continue
+        d = os.path.join(out, tf); WT = win(tf); times = np.load(f"{d}/times.npy")
+        idx = np.flatnonzero((times >= WT["history"][0]) & (times < WT["history"][1])); rows = slice(int(idx[0]), int(idx[-1]) + 2)
+        tm, uni, X, Y, info = load(tf, out, rows); inh = (tm >= WT["history"][0]) & (tm < WT["history"][1])
+        close = np.asarray(np.load(f"{d}/close.npy", mmap_mode="r")[rows], float)
+        fund = np.asarray(np.load(f"{d}/funding.npy", mmap_mode="r")[rows], float) if os.path.exists(f"{d}/funding.npy") else np.zeros_like(close)
+        vb = np.asarray(np.load(f"{d}/vb.npy", mmap_mode="r")[rows], float); day = pd.to_datetime(tm - 1, unit="ns").floor("D").to_numpy()
+        for c in C:
+            ra = rank_pct(np.asarray(X[c["a"]], float), uni); rb = rank_pct(np.asarray(X[c["b"]], float), uni) if c.get("b") else ra
+            f = (combine(ra, rb, c["op"]) * c["sign"]).astype(float); del ra, rb
+            ladder = {}
+            for h in P["horizons"][tf]:
+                ic = S.ic_series(f, np.asarray(Y[h], float), uni)[inh]
+                ladder[hname(tf, h)] = {"ic": round(float(np.nanmean(ic)), 4), "t": S.nw_t(ic, 2 * h + 6)}
+            g, fu, tr = top_bottom(demean_groups(f, vb), close, fund, inh, c["h"])
+            D = pd.DataFrame({"g": g[inh], "f": fu[inh], "tr": tr[inh]}).groupby(day[inh]).sum(); yr = 365 * 100
+            be = float((D.g.sum() + D.f.sum()) / D.tr.sum()) * 1e4 if D.tr.sum() > 0 else None
+            e = {k: c.get(k) for k in ("id", "tf", "h", "text", "sign", "hist_ic", "hist_t", "copies")}
+            e.update(horizon=hname(tf, c["h"]), ic_by_horizon=ladder, gross_pct_yr=round(float(D.g.mean()) * yr, 1), t_gross=tt(D.g),
+                     funding_pct_yr=round(float(D.f.mean()) * yr, 1), turnover_per_day=round(float(D.tr.mean()), 2),
+                     breakeven_bps=round(be, 2) if be is not None else None, days=int(len(D)),
+                     net_pct_yr={k: round(float((D.g + D.f - cst * 1e-4 * D.tr).mean()) * yr, 1) for k, cst in (("maker_1.5", 1.5), ("taker_4.5", 4.5), ("taker_10.4", 10.4))})
+            res.append(e)
+            log(f"{c['id']} {tf} {e['horizon']} {e['text'][:50]}: IC {ladder} | gross {e['gross_pct_yr']}%/yr t {e['t_gross']}, turnover {e['turnover_per_day']}/day, "
+                f"break-even {e['breakeven_bps']} bps ({time.time() - t0:.0f}s)")
+        del X, Y
+    json.dump({"picks": res}, open(os.path.join(out, "edge.json"), "w"), indent=1)
+    log(f"EDGE DONE: {len(res)} picks")
 
 
 # ------------------------------------------------------------------------------------------------ explanations
 EXPLAIN = """You explain statistical regularities found in crypto data, and you say honestly when an explanation is weak.
 
-Hyperliquid perpetuals, the 100 most traded coins at each bar. Each formula below combines one or two inputs (described below it) through cross-sectional ranks. It was found by searching {formulas} formulas over ONE MONTH (17 Nov to 15 Dec 2026), as one of the 100 best of its timeframe and horizon by the rank correlation across coins (IC) with the next return (after the coin's BTC and alt-index betas, net of funding, volatility-scaled, demeaned within volatility buckets). Then it was checked on the 17 months BEFORE that month, which the search never saw, and it held there: same sign, t above {bar}, right sign in at least 60% of the months. Its sign is set so that a higher value predicts a higher return, and both ICs below are shown with that sign (positive means the formula worked as written). Similar formulas were removed: each one below stands for itself and for any near-copies of it.
+{venue_text} Each formula below combines one or two inputs (described below it) through cross-sectional ranks. It was found by searching {formulas} formulas over ONE MONTH ({month_text}), as one of the 100 best of its timeframe and horizon by the rank correlation across coins (IC) with the next return (after the coin's BTC and alt-index betas, net of funding, volatility-scaled, demeaned within volatility buckets). Then it was checked on the 17 months BEFORE that month, which the search never saw, and it held there: same sign, t above {bar}, right sign in at least 60% of the months. Its sign is set so that a higher value predicts a higher return, and both ICs below are shown with that sign (positive means the formula worked as written). Similar formulas were removed: each one below stands for itself and for any near-copies of it.
 
-For each formula write: "mechanism" (who is forced or biased into the trade, who takes the other side, why it lasts for this horizon; two or three sentences), "other_explanation" (the likeliest non-economic explanation: a known effect such as short-term reversal or the low-volatility anomaly, a construction artifact), "verdict" (one of "economic", "known_effect", "noise_or_artifact"), and "tradable" ("yes" if a long/short book on it should pay trading costs of about 6.5 bps a side at its horizon, "inside_model_only", "no").
+For each formula write: "mechanism" (who is forced or biased into the trade, who takes the other side, why it lasts for this horizon; two or three sentences), "other_explanation" (the likeliest non-economic explanation: a known effect such as short-term reversal or the low-volatility anomaly, a construction artifact), "verdict" (one of "economic", "known_effect", "noise_or_artifact"), and "tradable" ("yes" if a long/short book on it should pay trading costs of about 10 bps a side (taker fee and slippage) at its horizon, "inside_model_only", "no").
 
 ANSWER with one JSON object {{"inputs": [{{"name": "<the id as given>", "mechanism": "...", "other_explanation": "...", "verdict": "...", "tradable": "..."}}]}}.
 
@@ -232,16 +312,19 @@ def explain(cfg_path, out):
         p = os.path.join(out, tf, "inputs.json")
         if os.path.exists(p):
             desc.update({f"{tf}:{b['name']}": b for b in json.load(open(p))})
-    hz = {"4h": {1: "4h", 6: "1d", 18: "3d"}, "1h": {1: "1h", 4: "4h", 24: "1d"}}
     rows = []
     for i, c in enumerate(H):
         used |= {f"{c['tf']}:{c['a']}"} | ({f"{c['tf']}:{c['b']}"} if c.get("b") else set())
         sg = "" if c["sign"] > 0 else "minus ("
-        rows.append(f"{c['id']} | {c['tf']} bars, {hz[c['tf']][c['h']]} | {sg}{c['text']}{')' if c['sign'] < 0 else ''} | {c['sign'] * c['month_ic']:+.4f}, t {c['sign'] * c['month_t']:+.2f} | "
+        rows.append(f"{c['id']} | {c['tf']} bars, {hname(c['tf'], c['h'])} | {sg}{c['text']}{')' if c['sign'] < 0 else ''} | {c['sign'] * c['month_ic']:+.4f}, t {c['sign'] * c['month_t']:+.2f} | "
                     f"{c['hist_ic']:+.4f}, t {c['hist_t']:+.2f}, {c['hist_months_right']}/{c['hist_months']}")
     inputs = "\n".join(f"{k}: {desc[k]['expr']} ({desc[k]['why']})" for k in sorted(used))
     n = sum(json.load(open(os.path.join(out, tf, "candidates.json")))["formulas"] for tf in P["horizons"] if os.path.exists(os.path.join(out, tf, "candidates.json")))
-    system = EXPLAIN.format(formulas=n, bar=sel["bar"], rows="\n".join(rows), inputs=inputs)
+    tfs = sorted({c["tf"] for c in H}, key=lambda t: BAR_MIN[t]); bn = [t for t in tfs if P["data"][t].get("venue") == "binance"]
+    venue_text = "Perpetual futures, the 100 most traded coins at each bar: " + "; ".join(
+        f"{'Binance' if t in bn else 'Hyperliquid'} on {t} bars" for t in tfs) + "."
+    month_text = "; ".join(f"{t} bars: {P['windows'].get(t, P['windows'])['month'][0][:10]} to {P['windows'].get(t, P['windows'])['month'][1][:10]}" for t in tfs)
+    system = EXPLAIN.format(formulas=n, bar=sel["bar"], rows="\n".join(rows), inputs=inputs, venue_text=venue_text, month_text=month_text)
     cl = llm.Client(dict(PR.MEMBERS[2], key_file=cfg["model"]["key_file"])); r = cl.chat(system, "Explain every formula.")
     got = {a["name"]: a for a in PR.parse_answer(r["text"]) if isinstance(a, dict) and a.get("name")}
     res = [{**c, **{k: (got.get(c["id"]) or {}).get(k) for k in ("mechanism", "other_explanation", "verdict", "tradable")}} for c in H]
@@ -275,7 +358,10 @@ def books(cfg_path, tf, out):
     from pilot.loop import load_config
     from bt import api, execution as EX
     sys.path.insert(0, os.path.join(HERE, "..", "screen")); import stage2 as S2
-    t0 = time.time(); H = [c for c in json.load(open(os.path.join(out, "selected.json")))["selected"] if c["tf"] == tf]
+    t0 = time.time(); H = [c for c in json.load(open(os.path.join(out, "selected.json")))["selected"] if c["tf"] == tf]; WT = win(tf)
+    if P.get("books_min_breakeven_bps") is not None:
+        be = {e["id"]: e["breakeven_bps"] for e in json.load(open(os.path.join(out, "edge.json")))["picks"]}
+        H = [c for c in H if (be.get(c["id"]) or -1e9) >= P["books_min_breakeven_bps"]]
     if not H:
         json.dump({"tf": tf, "books": []}, open(os.path.join(out, tf, "books.json"), "w")); log(f"BOOKS DONE {tf}: none hold"); return
     cfg = load_config(cfg_path); ex = EX.load(cfg["execution"]); ref = json.load(open("specs/strategies/ref_modelC_top5_council.json"))
@@ -286,7 +372,7 @@ def books(cfg_path, tf, out):
     times, uni, X, Y, info = load(tf, out); insts = np.load(os.path.join(out, tf, "insts.npy"))
     ti = pd.Index(times).get_indexer(np.asarray(cx.panel.times, np.int64)); ii = pd.Index(insts).get_indexer([str(i) for i in cx.panel.instruments])
     r_ok, c_ok = np.flatnonzero(ti >= 0), np.flatnonzero(ii >= 0); res = []
-    frm, to = P["windows"]["history"][0], P["windows"]["month"][1]
+    w_ = P["windows"].get(tf, P["windows"]); frm, to = w_["history"][0], w_["month"][1]
     for c in H:
         ra = rank_pct(np.asarray(X[c["a"]], float), uni); rb = rank_pct(np.asarray(X[c["b"]], float), uni) if c.get("b") else ra
         f = combine(ra, rb, c["op"]) * c["sign"]; sig = np.full(cx.panel.shape, np.nan); sig[np.ix_(r_ok, c_ok)] = f[np.ix_(ti[r_ok], ii[c_ok])]
@@ -304,10 +390,10 @@ def books(cfg_path, tf, out):
                 log(f"   {c['id']} N{N} H{Hb}: {time.time() - t0:.0f}s")
         wf = S2.walk(var)
         r = {k: c[k] for k in ("id", "tf", "h", "a", "b", "op", "sign", "text", "month_ic", "month_t", "hist_ic", "hist_t", "copies") if k in c}
-        r["variants"] = {k: {w: stats(x, *W[w]) for w in W} for k, x in var.items()}
-        r["parts_pct_yr"] = {k: {w: cost_parts(d, *W[w]) for w in W} for k, d in parts.items()}
-        r["parts_pct_yr"]["walk_forward"] = {w: cost_parts(wf_parts(parts, wf.attrs["picks"]), *W[w]) for w in W}
-        r["walk_forward"] = {w: stats(wf, *W[w]) for w in W}; r["picks"] = wf.attrs["picks"]
+        r["variants"] = {k: {w: stats(x, *WT[w]) for w in WT} for k, x in var.items()}
+        r["parts_pct_yr"] = {k: {w: cost_parts(d, *WT[w]) for w in WT} for k, d in parts.items()}
+        r["parts_pct_yr"]["walk_forward"] = {w: cost_parts(wf_parts(parts, wf.attrs["picks"]), *WT[w]) for w in WT}
+        r["walk_forward"] = {w: stats(wf, *WT[w]) for w in WT}; r["picks"] = wf.attrs["picks"]
         r["wf_by_year"] = {y: round(float(g.sum()) * 100, 1) for y, g in wf.groupby(pd.to_datetime(wf.index).year)}
         hw, mw = r["walk_forward"]["history"], r["walk_forward"]["month"]
         r["holds_as_book"] = bool(hw and hw["net"] > 0 and (hw["t"] or 0) >= 2 and mw and mw["net"] > 0)
@@ -326,6 +412,8 @@ if __name__ == "__main__":
         validate(os.path.expanduser(sys.argv[2]))
     elif m == "select":
         select(os.path.expanduser(sys.argv[2]))
+    elif m == "edge":
+        edge(os.path.expanduser(sys.argv[2]))
     elif m == "explain":
         explain(sys.argv[2], os.path.expanduser(sys.argv[3]))
     else:

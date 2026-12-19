@@ -1,0 +1,142 @@
+{
+ "name": "Formula mining across horizons, 5 minutes to 3 days",
+ "frozen": "2026-12-19, before any run",
+ "question": "At which horizons, from 5 minutes to 3 days, do formulas built from pairs of inputs that predicted returns across coins in the last month also hold over the 17 months before, and is their edge per trade larger than the cost of trading at that horizon?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-19 00:00",
+  "5m": {
+   "venue": "binance",
+   "factor": "binance:perp:BTCUSDT",
+   "tables": [
+    "bars",
+    "funding",
+    "positioning"
+   ],
+   "from": "2025-03-01 00:00",
+   "to": "2026-12-01 12:00",
+   "note": "The store has no Hyperliquid bars below 1 hour. Binance perpetuals' 5-minute bars, built from its 1-minute archive (about 148 coins), end on 1 December 2026; Binance's positioning snapshots are hourly."
+  },
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "inputs": "research/mine/base.py: 47 at 5m (Binance's own bars, taker flow, trade counts and sizes, funding, hourly positioning); the same 59 at 1h and 84 at 4h as the first run",
+ "horizons": {
+  "5m": [
+   1,
+   3,
+   12,
+   48
+  ],
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "horizon_names": "5m bars: 5m, 15m, 1h, 4h. 1h bars: 1h, 4h, 12h, 1d, 3d. 4h bars: 4h, 12h, 1d, 3d. (24h and 1 day are the same horizon: scored on 1h and on 4h bars.)",
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "windows": {
+  "5m": {
+   "month": [
+    "2026-11-03 00:00",
+    "2026-12-01 00:00"
+   ],
+   "history": [
+    "2025-06-01 00:00",
+    "2026-11-03 00:00"
+   ]
+  },
+  "1h": {
+   "month": [
+    "2026-11-17 00:00",
+    "2026-12-15 00:00"
+   ],
+   "history": [
+    "2025-06-01 00:00",
+    "2026-11-17 00:00"
+   ]
+  },
+  "4h": {
+   "month": [
+    "2026-11-17 00:00",
+    "2026-12-15 00:00"
+   ],
+   "history": [
+    "2025-06-01 00:00",
+    "2026-11-17 00:00"
+   ]
+  }
+ },
+ "formulas": "each input alone, and each pair (a, b) under 7 operations on cross-sectional percentile ranks minus 0.5 among universe coins (ra, rb): ra + rb, ra - rb, ra x rb, ra where rb > 0 (else 0), ra where rb < 0, rb where ra > 0, rb where ra < 0",
+ "month_score": "IC: per bar, the rank correlation across universe coins (at least 20) between the formula and the label; the month's mean; t by Newey-West with lag 2h + 6 bars. A formula's sign is its month IC's sign (a negative IC is a positive IC of the negated formula).",
+ "candidates": "per bar size and horizon, the 100 formulas with the largest |month IC t| (13 x 100 = 1,300); the month's bar for the number of formulas tried is reported, not applied",
+ "history_check": "each candidate's IC over its history window at its horizon, oriented by its month sign. It holds when its t is at least the bar for 1,300 candidates, inv_cdf(1 - 1/(2 x 1300 + 1)) = 3.36, and it is positive in at least 60% of calendar months. On 5m bars every 3rd bar of the history is scored (about 49,000 bars), with the Newey-West lag (2h + 6 bars) counted in scored bars.",
+ "validate": {
+  "stride": {
+   "5m": 3,
+   "1h": 1,
+   "4h": 1
+  },
+  "chunk_rows": 40000
+ },
+ "selection": "as addendum 1 of the first run: per bar size and horizon, holders by history t; a formula whose values correlate 0.5 or more (mean per-bar correlation across coins over the history) with an earlier pick counts as its copy; up to 4 picks",
+ "edge": "for each pick, over its history window: (a) its oriented IC at every horizon of its bar size, to show how the IC changes with horizon; (b) a book before costs at its own horizon: the formula demeaned within volatility buckets, the 5 highest long and the 5 lowest short, equal weights, gross 1, each tranche held h bars (staggered), funding included; its return before costs, t on daily returns, turnover, and the BREAK-EVEN COST: return with funding per unit traded, in bps a side. Compared with 1.5 bps (maker fee, every order assumed filled at the close: an upper bound), 4.5 bps (taker fee) and 10.4 bps (taker fee and measured slippage).",
+ "books": "the first run's walk-forward books with costs (N in {5, 10}, H in {h, 3h}, monthly choice on the trailing 182 days; holds if history net > 0 with t >= 2 and month net > 0), only for Hyperliquid picks whose break-even cost is at least 10.4 bps a side: below that a book cannot pay taker costs by construction",
+ "books_min_breakeven_bps": 10.4,
+ "explain": "Claude Opus 5.5 explains the picks, with oriented ICs",
+ "note": "The 5-minute search runs on Binance and on a month ending 1 December. Its 1h and 4h horizons overlap the Hyperliquid runs' and are compared with them. The 1h and 4h runs repeat the first run's horizons with the same data and code (a reproducibility check) and add 12h and 3d. The month selects; the history, which the selection never saw, tests; a book's month is in-sample."
+}
