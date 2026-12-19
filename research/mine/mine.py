@@ -7,7 +7,9 @@ months before, explained, and traded. Modes (OUT = ~/algopipe-research/mine):
   edge OUT               the picks' IC at every horizon of their bar size, and their break-even cost -> OUT/edge.json
   explain CFG OUT        Claude Opus 5.5 explains the selected formulas -> OUT/explain.json
   books CFG TF OUT       books on the selected formulas of one timeframe, walk-forward -> OUT/TF/books.json
-The protocol is protocol.json, or the file named by MINE_PROTOCOL (protocol2.json: 5 minutes to 3 days)."""
+  books2 TF OUT          protocol 3: walk-forward books with each coin's own cost, simulated here -> OUT/TF/books2.json
+The protocol is protocol.json, or the file named by MINE_PROTOCOL (protocol2.json: 5 minutes to 3 days; protocol3.json:
+every tradable Hyperliquid perp, each coin charged its own spread)."""
 import copy, itertools, json, math, os, sys, time, warnings
 from statistics import NormalDist
 import numpy as np, pandas as pd
@@ -83,7 +85,7 @@ def text(f):
 def features(cfg_path, tf, out):
     from bt import labels as LB, train as TR
     t0 = time.time(); d = os.path.join(out, tf); os.makedirs(d, exist_ok=True)
-    sess = session(cfg_path, data_spec(tf), "m"); cx = sess.context("m", {"universe": dict(P["universe"])}); pn = cx.panel
+    sess = session(cfg_path, data_spec(tf), "m"); cx = sess.context("m", {"universe": {k: v for k, v in P["universe"].items() if k != "note"}}); pn = cx.panel
     times = np.asarray(pn.times, np.int64); uni = np.asarray(cx.universe, bool)
     np.save(f"{d}/times.npy", times); np.save(f"{d}/uni.npy", uni); np.save(f"{d}/insts.npy", np.asarray([str(i) for i in pn.instruments]))
     for f, p in (("sigma", {}), ("lret", {}), ("beta_factor", {}), ("vol_bucket", {"n": 5}), ("dollar_volume", {})):
@@ -93,6 +95,14 @@ def features(cfg_path, tf, out):
     np.save(f"{d}/close.npy", np.asarray(pn["close"], np.float32)); np.save(f"{d}/vb.npy", np.asarray(cx.get("vol_bucket", n=5), np.float32))
     if "funding" in pn.fields:
         np.save(f"{d}/funding.npy", np.asarray(pn["funding"], np.float32))
+    if "costs" in P:                                                          # protocol 3: each coin's own cost per side, bps
+        C = P["costs"]; bpd = 1440 // BAR_MIN[tf]
+        sp = np.asarray(TR.values(cx, "expr", {"expr": f"exp(spread(bars={bpd}))"}), float)
+        cost = C["taker_fee_bps"] + np.maximum(C["min_slippage_bps"], 0.5 * sp)
+        worst = np.nanmax(np.where(uni, cost, np.nan), axis=1, keepdims=True)
+        cost = np.where(np.isfinite(cost), cost, np.where(np.isfinite(worst), worst, C["taker_fee_bps"] + C["min_slippage_bps"]))
+        np.save(f"{d}/cost_bps.npy", cost.astype(np.float32))
+        log(f"{tf} cost per side in the universe: median {np.nanmedian(cost[uni]):.1f} bps, 90th percentile {np.nanpercentile(cost[uni], 90):.1f}")
     keep = set(cx.cache); WT = win(tf); month = (times >= WT["month"][0]) & (times < WT["month"][1]); um = uni & month[:, None]; info = []
     for b in BASE.TF[tf]():
         try:
@@ -231,8 +241,9 @@ def select(out):
 
 
 # ------------------------------------------------------------------------------------------------ edge per trade (protocol 2)
-def top_bottom(sig, close, fund, rows, H, n=5, min_names=15):
-    """The staggered top/bottom book before costs (intraday stage 1's book): bar returns, funding, notional traded."""
+def top_bottom(sig, close, fund, rows, H, n=5, min_names=15, cost=None):
+    """The staggered top/bottom book before costs (intraday stage 1's book): bar returns, funding, notional traded; with
+    cost (bps a side per coin and bar), also each bar's cost of its weight changes."""
     T, N = sig.shape; tgt = np.zeros((T, N), np.float32)
     for t in np.flatnonzero(rows):
         s_ = sig[t]; ok = np.flatnonzero(np.isfinite(s_))
@@ -244,7 +255,10 @@ def top_bottom(sig, close, fund, rows, H, n=5, min_names=15):
         r = close[1:] / close[:-1] - 1.0
     r = np.where(np.isfinite(r), r, 0.0); g = np.zeros(T); f = np.zeros(T); tr = np.zeros(T)
     g[1:] = (w[:-1] * r).sum(1); f[1:] = -(w[:-1] * np.nan_to_num(fund[1:])).sum(1); tr[1:] = np.abs(np.diff(w, axis=0)).sum(1); tr[0] = np.abs(w[0]).sum()
-    return g, f, tr
+    if cost is None:
+        return g, f, tr
+    c = np.zeros(T); dw = np.abs(np.diff(w, axis=0)); c[1:] = (dw * np.nan_to_num(cost[1:], nan=0.0)).sum(1) * 1e-4; c[0] = (np.abs(w[0]) * np.nan_to_num(cost[0])).sum() * 1e-4
+    return g, f, tr, c
 
 
 def edge(out):
@@ -261,6 +275,7 @@ def edge(out):
         close = np.asarray(np.load(f"{d}/close.npy", mmap_mode="r")[rows], float)
         fund = np.asarray(np.load(f"{d}/funding.npy", mmap_mode="r")[rows], float) if os.path.exists(f"{d}/funding.npy") else np.zeros_like(close)
         vb = np.asarray(np.load(f"{d}/vb.npy", mmap_mode="r")[rows], float); day = pd.to_datetime(tm - 1, unit="ns").floor("D").to_numpy()
+        cst = np.asarray(np.load(f"{d}/cost_bps.npy", mmap_mode="r")[rows], float) if os.path.exists(f"{d}/cost_bps.npy") else None
         for c in C:
             ra = rank_pct(np.asarray(X[c["a"]], float), uni); rb = rank_pct(np.asarray(X[c["b"]], float), uni) if c.get("b") else ra
             f = (combine(ra, rb, c["op"]) * c["sign"]).astype(float); del ra, rb
@@ -268,20 +283,60 @@ def edge(out):
             for h in P["horizons"][tf]:
                 ic = S.ic_series(f, np.asarray(Y[h], float), uni)[inh]
                 ladder[hname(tf, h)] = {"ic": round(float(np.nanmean(ic)), 4), "t": S.nw_t(ic, 2 * h + 6)}
-            g, fu, tr = top_bottom(demean_groups(f, vb), close, fund, inh, c["h"])
-            D = pd.DataFrame({"g": g[inh], "f": fu[inh], "tr": tr[inh]}).groupby(day[inh]).sum(); yr = 365 * 100
+            bk = top_bottom(demean_groups(f, vb), close, fund, inh, c["h"], cost=cst); g, fu, tr = bk[:3]
+            D = pd.DataFrame({"g": g[inh], "f": fu[inh], "tr": tr[inh], **({"c": bk[3][inh]} if cst is not None else {})}).groupby(day[inh]).sum(); yr = 365 * 100
             be = float((D.g.sum() + D.f.sum()) / D.tr.sum()) * 1e4 if D.tr.sum() > 0 else None
             e = {k: c.get(k) for k in ("id", "tf", "h", "text", "sign", "hist_ic", "hist_t", "copies")}
             e.update(horizon=hname(tf, c["h"]), ic_by_horizon=ladder, gross_pct_yr=round(float(D.g.mean()) * yr, 1), t_gross=tt(D.g),
                      funding_pct_yr=round(float(D.f.mean()) * yr, 1), turnover_per_day=round(float(D.tr.mean()), 2),
                      breakeven_bps=round(be, 2) if be is not None else None, days=int(len(D)),
-                     net_pct_yr={k: round(float((D.g + D.f - cst * 1e-4 * D.tr).mean()) * yr, 1) for k, cst in (("maker_1.5", 1.5), ("taker_4.5", 4.5), ("taker_10.4", 10.4))})
+                     net_pct_yr={k: round(float((D.g + D.f - cc * 1e-4 * D.tr).mean()) * yr, 1) for k, cc in (("maker_1.5", 1.5), ("taker_4.5", 4.5), ("taker_10.4", 10.4))})
+            if cst is not None:
+                e.update(book_cost_bps=round(float(D.c.sum() / D.tr.sum()) * 1e4, 2) if D.tr.sum() > 0 else None,
+                         net_own_cost_pct_yr=round(float((D.g + D.f - D.c).mean()) * yr, 1), t_net_own_cost=tt(D.g + D.f - D.c))
             res.append(e)
             log(f"{c['id']} {tf} {e['horizon']} {e['text'][:50]}: IC {ladder} | gross {e['gross_pct_yr']}%/yr t {e['t_gross']}, turnover {e['turnover_per_day']}/day, "
-                f"break-even {e['breakeven_bps']} bps ({time.time() - t0:.0f}s)")
+                f"break-even {e['breakeven_bps']} bps, own cost {e.get('book_cost_bps')} bps, net at own cost {e.get('net_own_cost_pct_yr')}%/yr ({time.time() - t0:.0f}s)")
         del X, Y
     json.dump({"picks": res}, open(os.path.join(out, "edge.json"), "w"), indent=1)
     log(f"EDGE DONE: {len(res)} picks")
+
+
+def books2(tf, out):
+    """Protocol 3: walk-forward books with each coin's own cost (top_bottom), for the picks whose break-even reaches their own cost."""
+    from bt.strategy.expr import demean_groups
+    import stage2 as S2
+    t0 = time.time(); d = os.path.join(out, tf); WT = win(tf)
+    E = {e["id"]: e for e in json.load(open(os.path.join(out, "edge.json")))["picks"] if e["tf"] == tf}
+    H = [c for c in json.load(open(os.path.join(out, "selected.json")))["selected"] if c["tf"] == tf and c["id"] in E
+         and E[c["id"]]["breakeven_bps"] is not None and E[c["id"]]["book_cost_bps"] is not None and E[c["id"]]["breakeven_bps"] >= E[c["id"]]["book_cost_bps"]]
+    res = []
+    if H:
+        times = np.load(f"{d}/times.npy"); idx = np.flatnonzero((times >= WT["history"][0]) & (times < WT["month"][1])); rows = slice(int(idx[0]), int(idx[-1]) + 2)
+        tm, uni, X, Y, info = load(tf, out, rows); live = (tm >= WT["history"][0]) & (tm < WT["month"][1])
+        close = np.asarray(np.load(f"{d}/close.npy", mmap_mode="r")[rows], float); fund = np.asarray(np.load(f"{d}/funding.npy", mmap_mode="r")[rows], float)
+        vb = np.asarray(np.load(f"{d}/vb.npy", mmap_mode="r")[rows], float); cst = np.asarray(np.load(f"{d}/cost_bps.npy", mmap_mode="r")[rows], float)
+        day = pd.to_datetime(tm - 1, unit="ns").floor("D").to_numpy()
+        for c in H:
+            ra = rank_pct(np.asarray(X[c["a"]], float), uni); rb = rank_pct(np.asarray(X[c["b"]], float), uni) if c.get("b") else ra
+            dm = demean_groups((combine(ra, rb, c["op"]) * c["sign"]).astype(float), vb); var, parts = {}, {}
+            for N in (5, 10):
+                for Hb in (c["h"], 3 * c["h"]):
+                    g, fu, tr, cc = top_bottom(dm, close, fund, live, Hb, n=N, cost=cst)
+                    D = pd.DataFrame({"net": g + fu - cc, "gross": g, "funding": fu, "cost": -cc, "turnover": tr})[live].groupby(day[live]).sum()
+                    var[f"N{N}_H{Hb}"] = D["net"]; parts[f"N{N}_H{Hb}"] = D
+            wf = S2.walk(var)
+            r = {k: c.get(k) for k in ("id", "tf", "h", "text", "sign", "hist_ic", "hist_t", "copies")}
+            r.update(horizon=hname(tf, c["h"]), breakeven_bps=E[c["id"]]["breakeven_bps"], book_cost_bps=E[c["id"]]["book_cost_bps"],
+                     variants={k: {w: stats(x, *WT[w]) for w in WT} for k, x in var.items()},
+                     parts_pct_yr={k: {w: cost_parts(D_.drop(columns="turnover"), *WT[w]) for w in WT} for k, D_ in parts.items()},
+                     walk_forward={w: stats(wf, *WT[w]) for w in WT}, picks=wf.attrs["picks"],
+                     wf_by_year={y: round(float(g_.sum()) * 100, 1) for y, g_ in wf.groupby(pd.to_datetime(wf.index).year)})
+            hw, mw = r["walk_forward"]["history"], r["walk_forward"]["month"]
+            r["holds_as_book"] = bool(hw and hw["net"] > 0 and (hw["t"] or 0) >= 2 and mw and mw["net"] > 0); res.append(r)
+            log(f"{tf} {c['id']} {r['horizon']} {c['text'][:50]}: WF history {hw} month {mw} -> {'HOLDS' if r['holds_as_book'] else 'no'} ({time.time() - t0:.0f}s)")
+    json.dump({"tf": tf, "books": res}, open(os.path.join(d, "books2.json"), "w"), indent=1)
+    log(f"BOOKS2 DONE {tf}: {sum(r['holds_as_book'] for r in res)} of {len(res)} hold as books")
 
 
 # ------------------------------------------------------------------------------------------------ explanations
@@ -414,6 +469,8 @@ if __name__ == "__main__":
         select(os.path.expanduser(sys.argv[2]))
     elif m == "edge":
         edge(os.path.expanduser(sys.argv[2]))
+    elif m == "books2":
+        books2(sys.argv[2], os.path.expanduser(sys.argv[3]))
     elif m == "explain":
         explain(sys.argv[2], os.path.expanduser(sys.argv[3]))
     else:

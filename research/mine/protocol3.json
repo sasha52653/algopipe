@@ -1,0 +1,118 @@
+{
+ "name": "Formula mining on every tradable Hyperliquid perp, with each coin's own trading cost",
+ "frozen": "2026-12-19, before any run",
+ "question": "Does widening the coins from those trading $1M a day (about 67 per bar in protocol 2) to every tradable Hyperliquid perp (about 165-175 per bar) change which formulas hold over the history, and does any of them pay its trading costs when each coin is charged its own spread?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-19 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "adv_days": 7,
+  "note": "every main-exchange Hyperliquid perp that traded in the last day, has 30 days of bars and traded in 95% of the last 7 days' bars: no volume floor, no cap (HIP-3 markets are not in the store's panel)"
+ },
+ "inputs": "research/mine/base.py: the same 59 at 1h and 84 at 4h as protocols 1 and 2",
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "horizon_names": "1h bars: 1h, 4h, 12h, 1d, 3d. 4h bars: 4h, 12h, 1d, 3d.",
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "label_note": "the volatility buckets the label is demeaned within are formed over the wider set of coins",
+ "windows": {
+  "1h": {
+   "month": [
+    "2026-11-17 00:00",
+    "2026-12-15 00:00"
+   ],
+   "history": [
+    "2025-06-01 00:00",
+    "2026-11-17 00:00"
+   ]
+  },
+  "4h": {
+   "month": [
+    "2026-11-17 00:00",
+    "2026-12-15 00:00"
+   ],
+   "history": [
+    "2025-06-01 00:00",
+    "2026-11-17 00:00"
+   ]
+  }
+ },
+ "formulas": "each input alone, and each pair (a, b) under 7 operations on cross-sectional percentile ranks minus 0.5 among universe coins (ra, rb): ra + rb, ra - rb, ra x rb, ra where rb > 0 (else 0), ra where rb < 0, rb where ra > 0, rb where ra < 0",
+ "month_score": "IC: per bar, the rank correlation across universe coins (at least 20) between the formula and the label; the month's mean; t by Newey-West with lag 2h + 6 bars. A formula's sign is its month IC's sign (a negative IC is a positive IC of the negated formula).",
+ "candidates": "per bar size and horizon, the 100 formulas with the largest |month IC t| (9 x 100 = 900); the month's bar for the number of formulas tried is reported, not applied",
+ "history_check": "each candidate's IC over the history window at its horizon, oriented by its month sign; it holds when its t is at least the bar for 900 candidates, inv_cdf(1 - 1/(2 x 900 + 1)) = 3.26, and it is positive in at least 60% of calendar months",
+ "validate": {
+  "stride": {
+   "1h": 1,
+   "4h": 1
+  },
+  "chunk_rows": 40000
+ },
+ "selection": "as addendum 1 of the first run: per bar size and horizon, holders by history t; a formula whose values correlate 0.5 or more (mean per-bar correlation across coins over the history) with an earlier pick counts as its copy; up to 4 picks",
+ "costs": {
+  "taker_fee_bps": 4.5,
+  "min_slippage_bps": 5.9,
+  "maker_fee_bps": 1.5,
+  "rule": "each coin's own cost per side at each bar: the 4.5 bps taker fee plus the larger of the measured slippage (5.9 bps) and half the coin's impact spread from Hyperliquid's asset contexts (its mean over the last day, as known at the bar); a coin without a spread at that bar is charged the largest cost among the coins at that bar. Maker: 1.5 bps, every order assumed filled at the close (an upper bound)."
+ },
+ "edge": "for each pick, over its history window: (a) its oriented IC at every horizon of its bar size, to show how the IC changes with horizon; (b) a book before costs at its own horizon: the formula demeaned within volatility buckets, the 5 highest long and the 5 lowest short, equal weights, gross 1, each tranche held h bars (staggered), funding included; its return before costs, t on daily returns, turnover, and the BREAK-EVEN COST: return with funding per unit traded, in bps a side. Compared with 1.5 bps (maker fee, every order assumed filled at the close: an upper bound), 4.5 bps (taker fee) and 10.4 bps (taker fee and measured slippage). Also, under the per-coin costs: the book's own average cost per unit traded (bps a side), its net at per-coin taker costs, and its net at the maker fee.",
+ "books": "walk-forward books with per-coin costs, simulated in research/mine/mine.py (the backtester charges costs by volume, not by each coin's own spread): the formula demeaned within volatility buckets, the N highest long and the N lowest short, equal weights, gross 1, each tranche held H bars (staggered), N in {5, 10}, H in {h, 3h}, funding included, every change of weight charged at the coin's cost of that bar. At each month's start the variant with the best t of daily net over the trailing 182 days (at least 60) trades the month. Run for every pick whose break-even is at least its own book's average taker cost. A book holds when its walk-forward net over the history is positive with t >= 2 and its net over the month is positive.",
+ "comparison": "each bar size and horizon set against protocol 2 (coins trading $1M a day): formulas past the month's bar, holders, picks, IC and break-even",
+ "note": "The month selects; the history, which the selection never saw, tests; a book's month is in-sample. No paper book without the user's go."
+}
