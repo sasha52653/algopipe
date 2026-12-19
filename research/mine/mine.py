@@ -3,8 +3,9 @@ months before, explained, and traded. Modes (OUT = ~/algopipe-research/mine):
   features CFG TF OUT    the inputs, labels and universe of one timeframe (4h or 1h) -> OUT/TF/*.npy
   search TF OUT          every formula's month IC -> OUT/TF/candidates.json (100 per horizon)
   validate OUT           the candidates on the history -> OUT/validate.json
-  explain CFG OUT        Claude Opus 5.5 explains the candidates that hold -> OUT/explain.json
-  books CFG TF OUT       books on the holders of one timeframe, walk-forward -> OUT/TF/books.json"""
+  select OUT             addendum 1: up to 4 distinct holders per timeframe and horizon -> OUT/selected.json
+  explain CFG OUT        Claude Opus 5.5 explains the selected formulas -> OUT/explain.json
+  books CFG TF OUT       books on the selected formulas of one timeframe, walk-forward -> OUT/TF/books.json"""
 import copy, itertools, json, math, os, sys, time, warnings
 from statistics import NormalDist
 import numpy as np, pandas as pd
@@ -17,6 +18,8 @@ warnings.simplefilter("ignore", RuntimeWarning)
 P = json.load(open(os.path.join(HERE, "protocol.json")))
 W = {k: (pd.Timestamp(a).value, pd.Timestamp(b).value) for k, (a, b) in P["windows"].items()}
 OPS = ("sum", "diff", "prod", "a_bhi", "a_blo", "b_ahi", "b_alo")
+BAR = 3.35                                      # addendum 1: the frozen text's number (its formula gives 3.14 for 600)
+PER_CELL, MAX_CORR, STRIDE = 4, 0.5, {"4h": 3, "1h": 12}
 log = lambda *a: print(*a, flush=True)
 
 
@@ -156,10 +159,55 @@ def validate(out):
     log(f"VALIDATE DONE: {len(allc)} candidates, bar {bar:.2f}, hold {len(res['holds'])}, right sign on history {res['share_right_sign']}")
 
 
+# ------------------------------------------------------------------------------------------------ the selection (addendum 1)
+def formula(c, R):
+    return combine(R[c["a"]], R.get(c.get("b"), R[c["a"]]), c["op"]) * c["sign"]
+
+
+def mean_corr(f, g):
+    both = np.isfinite(f) & np.isfinite(g); r = S.rowcorr(np.where(both, f, np.nan), np.where(both, g, np.nan))
+    r[both.sum(1) < S.MIN_COINS] = np.nan
+    return float(np.nanmean(r))
+
+
+def select(out):
+    t0 = time.time(); v = json.load(open(os.path.join(out, "validate.json")))
+    hold = [c for c in v["holds"] if c["hist_t"] >= BAR]; picked, cells = [], {}
+    for tf in P["horizons"]:
+        C = [c for c in hold if c["tf"] == tf]
+        if not C:
+            continue
+        times = np.load(os.path.join(out, tf, "times.npy"))
+        rows = np.flatnonzero((times >= W["history"][0]) & (times < W["history"][1]))[::STRIDE[tf]]
+        _, uni, X, _, _ = load(tf, out, rows); R = {}
+        for h in P["horizons"][tf]:
+            cell = sorted([c for c in C if c["h"] == h], key=lambda c: -c["hist_t"]); got, beyond = [], 0
+            for c in cell:
+                for n in (c["a"], c.get("b")):
+                    if n and n not in R:
+                        R[n] = rank_pct(np.asarray(X[n], float), uni)
+                f = formula(c, R); cor = [(mean_corr(f, g["_f"]), g) for g in got]
+                dup = max(cor, key=lambda x: x[0]) if cor else None
+                if dup and dup[0] >= MAX_CORR:
+                    dup[1]["copies"] += 1
+                elif len(got) < PER_CELL:
+                    got.append({**c, "_f": f, "copies": 0, "max_corr_with_earlier": round(dup[0], 2) if dup else None})
+                else:
+                    beyond += 1
+            cells[f"{tf} h{h}"] = {"holders": len(cell), "picked": len(got), "copies_of_picks": sum(g["copies"] for g in got), "distinct_beyond_4": beyond}
+            picked += [{k: x for k, x in g.items() if k != "_f"} for g in got]
+        log(f"selected {tf} ({time.time() - t0:.0f}s)")
+    for i, c in enumerate(picked):
+        c["id"] = f"F{i + 1}"
+    res = {"bar": BAR, "holders_at_bar": len(hold), "holders_at_code_bar": len(v["holds"]), "cells": cells, "selected": picked}
+    json.dump(res, open(os.path.join(out, "selected.json"), "w"), indent=1)
+    log(f"SELECT DONE: {len(hold)} holders at {BAR}, {len(picked)} selected, cells {cells}")
+
+
 # ------------------------------------------------------------------------------------------------ explanations
 EXPLAIN = """You explain statistical regularities found in crypto data, and you say honestly when an explanation is weak.
 
-Hyperliquid perpetuals, the 100 most traded coins at each bar. Each formula below combines one or two inputs (described below it) through cross-sectional ranks. It was found by searching {formulas} formulas over ONE MONTH (17 Nov to 15 Dec 2026), as one of the 100 best of its timeframe and horizon by the rank correlation across coins (IC) with the next return (after the coin's BTC and alt-index betas, net of funding, volatility-scaled, demeaned within volatility buckets). Then it was checked on the 17 months BEFORE that month, which the search never saw, and it held there: same sign, t above {bar}, right sign in at least 60% of the months. Its sign is set so that a higher value predicts a higher return.
+Hyperliquid perpetuals, the 100 most traded coins at each bar. Each formula below combines one or two inputs (described below it) through cross-sectional ranks. It was found by searching {formulas} formulas over ONE MONTH (17 Nov to 15 Dec 2026), as one of the 100 best of its timeframe and horizon by the rank correlation across coins (IC) with the next return (after the coin's BTC and alt-index betas, net of funding, volatility-scaled, demeaned within volatility buckets). Then it was checked on the 17 months BEFORE that month, which the search never saw, and it held there: same sign, t above {bar}, right sign in at least 60% of the months. Its sign is set so that a higher value predicts a higher return, and both ICs below are shown with that sign (positive means the formula worked as written). Similar formulas were removed: each one below stands for itself and for any near-copies of it.
 
 For each formula write: "mechanism" (who is forced or biased into the trade, who takes the other side, why it lasts for this horizon; two or three sentences), "other_explanation" (the likeliest non-economic explanation: a known effect such as short-term reversal or the low-volatility anomaly, a construction artifact), "verdict" (one of "economic", "known_effect", "noise_or_artifact"), and "tradable" ("yes" if a long/short book on it should pay trading costs of about 6.5 bps a side at its horizon, "inside_model_only", "no").
 
@@ -176,7 +224,7 @@ def explain(cfg_path, out):
     sys.path.insert(0, os.path.join(HERE, "..", "screen")); import propose as PR
     from pilot import llm
     from pilot.loop import load_config
-    cfg = load_config(cfg_path); v = json.load(open(os.path.join(out, "validate.json"))); H = v["holds"][:40]
+    cfg = load_config(cfg_path); sel = json.load(open(os.path.join(out, "selected.json"))); H = sel["selected"]
     if not H:
         log("nothing to explain"); return
     used, desc = set(), {}
@@ -187,13 +235,13 @@ def explain(cfg_path, out):
     hz = {"4h": {1: "4h", 6: "1d", 18: "3d"}, "1h": {1: "1h", 4: "4h", 24: "1d"}}
     rows = []
     for i, c in enumerate(H):
-        c["id"] = f"F{i + 1}"; used |= {f"{c['tf']}:{c['a']}"} | ({f"{c['tf']}:{c['b']}"} if c.get("b") else set())
+        used |= {f"{c['tf']}:{c['a']}"} | ({f"{c['tf']}:{c['b']}"} if c.get("b") else set())
         sg = "" if c["sign"] > 0 else "minus ("
-        rows.append(f"{c['id']} | {c['tf']} bars, {hz[c['tf']][c['h']]} | {sg}{c['text']}{')' if c['sign'] < 0 else ''} | {c['month_ic']:+.4f}, t {c['month_t']:+.2f} | "
+        rows.append(f"{c['id']} | {c['tf']} bars, {hz[c['tf']][c['h']]} | {sg}{c['text']}{')' if c['sign'] < 0 else ''} | {c['sign'] * c['month_ic']:+.4f}, t {c['sign'] * c['month_t']:+.2f} | "
                     f"{c['hist_ic']:+.4f}, t {c['hist_t']:+.2f}, {c['hist_months_right']}/{c['hist_months']}")
     inputs = "\n".join(f"{k}: {desc[k]['expr']} ({desc[k]['why']})" for k in sorted(used))
     n = sum(json.load(open(os.path.join(out, tf, "candidates.json")))["formulas"] for tf in P["horizons"] if os.path.exists(os.path.join(out, tf, "candidates.json")))
-    system = EXPLAIN.format(formulas=n, bar=v["bar"], rows="\n".join(rows), inputs=inputs)
+    system = EXPLAIN.format(formulas=n, bar=sel["bar"], rows="\n".join(rows), inputs=inputs)
     cl = llm.Client(dict(PR.MEMBERS[2], key_file=cfg["model"]["key_file"])); r = cl.chat(system, "Explain every formula.")
     got = {a["name"]: a for a in PR.parse_answer(r["text"]) if isinstance(a, dict) and a.get("name")}
     res = [{**c, **{k: (got.get(c["id"]) or {}).get(k) for k in ("mechanism", "other_explanation", "verdict", "tradable")}} for c in H]
@@ -211,12 +259,23 @@ def stats(d, a, b):
             "maxdd": round(float((cum.cummax() - cum).max()) * 100, 1), "days": int(len(x)), "total": round(float(x.sum()) * 100, 1)}
 
 
+def cost_parts(d, a, b):
+    t = pd.to_datetime(d.index).values.astype("datetime64[ns]").astype(np.int64); x = d[(t >= a) & (t < b)]
+    return {k: round(float(x[k].mean()) * 365 * 100, 1) for k in x.columns} if len(x) >= 10 else None
+
+
+def wf_parts(parts, picks):
+    out = []
+    for m, k in picks.items():
+        d = parts[k]; idx = pd.to_datetime(d.index).to_period("M").astype(str); out.append(d[idx == m])
+    return pd.concat(out) if out else pd.DataFrame(columns=["net", "gross", "fees", "slippage", "funding"])
+
+
 def books(cfg_path, tf, out):
     from pilot.loop import load_config
     from bt import api, execution as EX
     sys.path.insert(0, os.path.join(HERE, "..", "screen")); import stage2 as S2
-    t0 = time.time(); v = json.load(open(os.path.join(out, "validate.json")))
-    H = sorted(v["holds"], key=lambda c: -c["hist_t"])[:20]; H = [c for c in H if c["tf"] == tf]
+    t0 = time.time(); H = [c for c in json.load(open(os.path.join(out, "selected.json")))["selected"] if c["tf"] == tf]
     if not H:
         json.dump({"tf": tf, "books": []}, open(os.path.join(out, tf, "books.json"), "w")); log(f"BOOKS DONE {tf}: none hold"); return
     cfg = load_config(cfg_path); ex = EX.load(cfg["execution"]); ref = json.load(open("specs/strategies/ref_modelC_top5_council.json"))
@@ -231,7 +290,7 @@ def books(cfg_path, tf, out):
     for c in H:
         ra = rank_pct(np.asarray(X[c["a"]], float), uni); rb = rank_pct(np.asarray(X[c["b"]], float), uni) if c.get("b") else ra
         f = combine(ra, rb, c["op"]) * c["sign"]; sig = np.full(cx.panel.shape, np.nan); sig[np.ix_(r_ok, c_ok)] = f[np.ix_(ti[r_ok], ii[c_ok])]
-        var = {}
+        var, parts = {}, {}
         for N in (5, 10):
             for Hb in (c["h"], 3 * c["h"]):
                 s = {"schema": "strategy/1", "name": f"{c['text']} N{N} H{Hb}", "bar": tf, "universe": ref["universe"],
@@ -240,10 +299,14 @@ def books(cfg_path, tf, out):
                 o = api.backtest(s, spec, ex, store, frm, to, panel=pn, signal=sig, cx=cx)
                 b = o["ledger"].bars; b = b[b["phase"] == "measure"]
                 day = pd.to_datetime(b["time"].to_numpy() - 1, unit="ns").floor("D")
-                var[f"N{N}_H{Hb}"] = b.groupby(day.to_numpy())["net"].sum()
+                d = b.groupby(day.to_numpy())[["net", "gross", "fees", "slippage", "funding"]].sum()
+                var[f"N{N}_H{Hb}"] = d["net"]; parts[f"N{N}_H{Hb}"] = d
+                log(f"   {c['id']} N{N} H{Hb}: {time.time() - t0:.0f}s")
         wf = S2.walk(var)
-        r = {k: c[k] for k in ("tf", "h", "a", "b", "op", "sign", "text", "month_ic", "month_t", "hist_ic", "hist_t") if k in c}
+        r = {k: c[k] for k in ("id", "tf", "h", "a", "b", "op", "sign", "text", "month_ic", "month_t", "hist_ic", "hist_t", "copies") if k in c}
         r["variants"] = {k: {w: stats(x, *W[w]) for w in W} for k, x in var.items()}
+        r["parts_pct_yr"] = {k: {w: cost_parts(d, *W[w]) for w in W} for k, d in parts.items()}
+        r["parts_pct_yr"]["walk_forward"] = {w: cost_parts(wf_parts(parts, wf.attrs["picks"]), *W[w]) for w in W}
         r["walk_forward"] = {w: stats(wf, *W[w]) for w in W}; r["picks"] = wf.attrs["picks"]
         r["wf_by_year"] = {y: round(float(g.sum()) * 100, 1) for y, g in wf.groupby(pd.to_datetime(wf.index).year)}
         hw, mw = r["walk_forward"]["history"], r["walk_forward"]["month"]
@@ -261,6 +324,8 @@ if __name__ == "__main__":
         search(sys.argv[2], os.path.expanduser(sys.argv[3]))
     elif m == "validate":
         validate(os.path.expanduser(sys.argv[2]))
+    elif m == "select":
+        select(os.path.expanduser(sys.argv[2]))
     elif m == "explain":
         explain(sys.argv[2], os.path.expanduser(sys.argv[3]))
     else:
