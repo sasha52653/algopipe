@@ -1,0 +1,65 @@
+{
+ "name": "Realistic maker fills for protocol 11's slow books",
+ "frozen": "2026-12-20, before any run",
+ "question": "Protocol 11's daily re-picked books at the 1-day and 3-day horizons lost money with taker costs, but made +9% to +41% a year if every trade filled as a maker order at no cost beyond the 1.5 bps fee. Executed as resting limit orders that fill only when the price trades through them, do they make money?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-19 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "books": "protocol 11's primary books (N = 5, H = h) for 1h bars at 1d and 3d and 4h bars at 1d and 3d, unchanged: each day's signal from protocol 11's picks (the 5 formulas with the largest trailing 30-day IC t, whole-day embargo), ranked and demeaned within volatility buckets; every bar a sub-book long the 5 highest and short the 5 lowest (+-0.1, at least 15 coins) held h bars; trading days 1 Aug 2025 to 15 Dec 2026. Only the execution changes.",
+ "execution": "the backtester's event engine (bt.engine.event.simulate_event) on the same bars, with each bar's high and low read from the same store snapshot. Weights are held as fixed fractions (no drift rebalancing), as in protocol 11. TAKER (check): every change at the close, 4.5 bps fee + 5.9 bps slippage; it must reproduce protocol 11's results. MAKER (primary): at each close the change from the position held to the book's target is posted as one limit order at that close; it fills whole, at its limit, only if the next bar trades through it by 5 bps (low <= limit x (1 - 5 bps) to buy, high >= limit x (1 + 5 bps) to sell), so a fill means the price moved against the order and an order the price runs away from is missed; an unfilled order is re-posted at the next close with the new size, never crossed; maker fee 1.5 bps; a coin with no price is closed as taker; funding on the positions actually held. STRESS: the same with 20 bps through. Also reported, not judged: fallback to a taker trade after 1 and after 3 unfilled bars.",
+ "success": "a book WORKS if its primary maker result's daily net over the trading days is positive with t >= 2 and positive in at least 60% of the calendar months (protocol 11's rule), and its stress result is positive",
+ "also": "for every run: gross, fees, slippage and funding, turnover, the share of the wanted trading filled as maker, the share done as taker, how far the positions held lag the book's targets, maximum drawdown and months positive. Capacity is not modeled: orders are assumed small against the touch.",
+ "note": "No paper book without the user's go."
+}
