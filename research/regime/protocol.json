@@ -1,0 +1,17 @@
+{
+ "name": "Hidden-Markov regime overlays on model C",
+ "frozen": "2026-12-20, before any run",
+ "question": "Does a hidden-Markov regime model, used to size model C's book, improve its risk-adjusted return beyond the plain volatility target (the simplest regime rule, which the best paper book already uses)?",
+ "data": "model C's top-5 book, daily net returns of its walk-forward backtests (research/hl_xs out/valid/series.pkl): Binance June 2021 to 24 Nov 2026 (the design period to July 2024, then after it) and Hyperliquid 15 Mar 2025 to 25 Nov 2026; BTC daily closes on Binance from the store (snapshot research-20261219-fresh3) from January 2020.",
+ "overlays": {
+  "BASE": "the book as it is",
+  "VOLTARGET": "exposure each day = min(1.5, 30% / the book's annualized volatility over its last 30 daily returns), as research/modelc/overlays.py",
+  "HMM_MARKET": "a 2-state Gaussian hidden-Markov model (diagonal covariances, EM from 10 seeded starts, best likelihood) on BTC's daily log return and the log of its 7-day realized volatility, fitted on all history up to the day and refitted every 30 days; each state's probability at the day's close comes from the forward filter (no future data). Each state's multiplier is the book's Sharpe ratio in that state over the history so far (days weighted by the filtered probability), divided by its overall Sharpe, clipped to 0..1.5 (1 when the overall Sharpe is not positive; at least 180 days of book history); exposure = min(1.5, VOLTARGET's exposure x the probability-weighted multiplier).",
+  "HMM_BOOK": "the same with the HMM fitted on the book's own daily returns instead of BTC's (Binance only; at least 365 days of book history)"
+ },
+ "costs": "the book's returns already carry its trading costs and funding, scaled with exposure; changing exposure costs 10.4 bps a side on the change (the book's gross is 1). Exposure set at a day's close applies to the next day.",
+ "windows": "BINANCE 1 Aug 2024 to 24 Nov 2026 (after model C's design period; the HMMs and multipliers learn from all earlier days, design period included); HYPERLIQUID 15 Sep 2025 to 25 Nov 2026 (after 180 days of book history), HMM_MARKET only.",
+ "success": "an HMM overlay WORKS if on Binance its Sharpe ratio beats VOLTARGET's with t >= 2 on the daily difference after both are scaled to the same volatility over the window (Newey-West, 5 lags), and its max drawdown at that volatility is not larger; for HMM_MARKET also, on Hyperliquid its Sharpe is not below VOLTARGET's. Then it is a candidate for the paper book on the user's go.",
+ "also": "the HMM overlays without the volatility target; mean exposure, resizing costs, time in each state, by year.",
+ "note": "No paper book without the user's go."
+}
