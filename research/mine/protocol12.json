@@ -1,0 +1,87 @@
+{
+ "name": "Pick the formulas whose books made the most money over the last 30 days",
+ "frozen": "2026-12-20, before any run",
+ "question": "If the strategies picked are the formula books with the highest profit after costs over the last 30 days (instead of the highest IC), do they keep making money afterwards, re-picked daily, weekly or monthly, from 1 August 2025 to 15 December 2026?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-19 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "inputs": "research/mine/base.py: the same 59 at 1h and 84 at 4h as protocols 1 and 2",
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "label": {
+  "name": "resid2_fwd",
+  "vol_scaled": true,
+  "clip": 4,
+  "demean_within": {
+   "feature": "vol_bucket",
+   "params": {
+    "n": 5
+   }
+  },
+  "net_of_funding": true
+ },
+ "windows": {
+  "month": [
+   "2025-03-01 00:00",
+   "2026-12-16 00:00"
+  ]
+ },
+ "windows_note": "the features are protocol 8's (OUT = ~/algopipe-research/mine8); windows.month only sets the span of their coverage report",
+ "formulas": "each input alone, and each pair (a, b) under 7 operations on cross-sectional percentile ranks minus 0.5 among universe coins (ra, rb): ra + rb, ra - rb, ra x rb, ra where rb > 0 (else 0), ra where rb < 0, rb where ra > 0, rb where ra < 0",
+ "formula_books": "every formula of protocol 11's set (12,036 on 1h bars, 24,486 on 4h bars) is a book at each horizon h of its bar size (1h bars: 1h, 4h, 12h, 1d, 3d; 4h bars: 4h, 12h, 1d, 3d): the formula's cross-sectional rank, demeaned within volatility buckets (protocol 11's books); every bar a sub-book goes long the 5 highest and short the 5 lowest (at least 15 coins with a value), +-0.1 each (gross 1), and holds them h bars, so the book is the average of the last h sub-books (as every earlier book); 10.4 bps a side on every change of weight; funding paid or received. Every formula is a book in both directions (the reverse book has the opposite gross and funding and the same costs). Profit is marked bar by bar and summed by UTC day, 15 Jun 2025 to 15 Dec 2026.",
+ "selection": "on a re-pick day d the window is days d-30 to d-1, all realized before d starts. A book can be picked if it held positions on at least 20 of the 30 days (at least half of a day's bars) and made money over the window after its taker costs; the 5 that made the most are picked, and if fewer than 5 made money the rest of the capital stays in cash. PER HORIZON: among the books of one bar size and horizon (9 pools). GLOBAL: among all books of all 9 pools together.",
+ "trading": "the picks get 0.2 of the capital each; their positions are added into one book and traded as one, 10.4 bps a side on every change of the combined weights, so trades between picks net and a switch costs only what it changes. A pool trades on its own bars; GLOBAL trades hourly, a 4h book's weights held over its 4 hours (positions in the 12 coins of the 4h panel that the 1h panel lacks are dropped, and their share reported). Re-pick DAILY, WEEKLY (every 7 days from 1 Aug 2025) or MONTHLY (each calendar month's first day). Trading days 1 Aug 2025 to 15 Dec 2026 (502).",
+ "bar": "30 strategies are judged (9 pools + global, x 3 re-pick frequencies): one WORKS if its daily result is positive with t >= inv_cdf(1 - 1/61) = 2.13 and it is positive in at least 60% of calendar months",
+ "also": "the picks' profit over the window that picked them (in sample) beside their own books' profit afterwards and the combined book's; how often the picks change; the most-held books; maker costs (1.5 bps) as an upper bound; and whether book profits persist at all: across each pool's books, the rank correlation between the last 30 days' gross+funding and the next day's, next 7 days' and next 30 days' (before costs, one direction per formula).",
+ "note": "No paper book without the user's go."
+}
