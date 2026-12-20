@@ -23,5 +23,6 @@
  "split": "DEVELOPMENT 1 Jun 2025 to 28 Feb 2026: the book with the largest t of the six (FOLLOW or FADE x 4, 24, 72 hours) is chosen. VALIDATION 1 Mar to 15 Dec 2026: that one book is run once.",
  "success": "WORKS if the chosen book's validation net (taker costs and funding) is positive with t >= 2 on daily returns, and the IC at its horizon has the same sign in both periods. Then it is a candidate for a paper book, on the user's go. Otherwise closed.",
  "also": "everything on both periods; the market-making accounts' inventory and the liquidators' apart; the maker-fee bound (1.5 bps a side) for the chosen book; and an event view: each hour in which HLP's liquidators took over $500k or more in one coin, the coin's return over the next 1, 4, 24 and 72 hours (minus the universe's) in the direction of the position they took.",
- "note": "No paper book without the user's go."
+ "note": "No paper book without the user's go.",
+ "addendum_1": "2026-12-20, after a broken first run: it read the store's 1h bars from the Hyperliquid API only, which keeps about seven months, so the development period had no prices and its 'choice' was arbitrary. Its numbers for the validation period's last six months were seen (follow books negative, fade books at 24h and 72h slightly positive with t below 1). Fixed by reading the 1h bars from the S3 archive as well (as research/mine/maker.py does); the choice rule is unchanged and mechanical."
 }

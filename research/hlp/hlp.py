@@ -30,7 +30,8 @@ def bars(cfg_path):
     from bt.data.store import Store
     c = load_config(cfg_path)
     spec = {"schema": "data/1", "snapshot": SNAP, "venue": "hyperliquid", "bar": "1h", "tables": ["bars", "funding"], "from": "2025-05-01 00:00",
-            "to": "2026-12-17 00:00", "factor": "hl:perp:BTC", "precision": "float32", "funding_time_round": "none"}
+            "to": "2026-12-17 00:00", "factor": "hl:perp:BTC", "precision": "float32", "funding_time_round": "none",
+            "sources": ["hyperliquid_api", "hyperliquid_s3"]}                                        # addendum 1: the API alone keeps ~7 months of 1h bars
     pn = Session(Store(os.path.expanduser(c["store"])), {"p": spec}, lambda m: None).panel("p").main_view()
     t = np.asarray(pn.times, np.int64); coins = [str(x).split(":")[-1] for x in pn.instruments]
     f = lambda k: pd.DataFrame(np.asarray(pn[k], float), index=t, columns=coins)
@@ -109,6 +110,7 @@ def run(cfg_path, out):
     t0 = time.time(); res = {"protocol": "research/hlp/protocol.json"}
     rows = hlp_rows(); log(f"HLP rows: {len(rows)}, by account {rows.groupby('user').size().rename(index=ACC).to_dict()} ({time.time() - t0:.0f}s)")
     C, V, F = bars(cfg_path); times = C.index; coins = list(C.columns)
+    cov = C.notna().groupby(pd.to_datetime(times).to_period("Q")).mean().mean(axis=1).round(2).to_dict(); log(f"close coverage by quarter: {cov}")
     miss = sorted(set(rows.coin) - set(coins)); log(f"bars: {C.shape}, HLP coins without bars: {len(miss)} {miss[:10]} ({time.time() - t0:.0f}s)")
     dv = (V * C).fillna(0.0); adv = dv.rolling(168, min_periods=72).sum() / 7.0; hist = C.notna().cumsum()
     uni = (adv >= ADV) & (hist >= 720) & C.notna()
