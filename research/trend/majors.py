@@ -35,7 +35,9 @@ def daily(cfg_path, venue):
     keep = [(j, coin(venue, n)) for j, n in enumerate(names)]; keep = [(j, s) for j, s in keep if s]
     cols = [s for _, s in keep]; jj = [j for j, _ in keep]; end = t.ceil("D")             # a bar closing at 00:00 ends its day
     f = lambda k: pd.DataFrame(np.asarray(pn[k], float)[:, jj], index=t, columns=cols)
-    close = f("close").groupby(end).last(); dv = f("quote_volume").groupby(end).sum(min_count=1); fund = f("funding").groupby(end).sum(min_count=1)
+    cl4, qv4 = f("close"), f("quote_volume"); qv4 = qv4.where(np.isfinite(qv4) & (qv4 > 0), f("volume") * cl4)      # addendum 2: no quote volume on HL
+    log(f"{venue}: quote volume present on {float((np.isfinite(f('quote_volume')) & (f('quote_volume') > 0)).to_numpy().mean()):.3f} of coin-bars")
+    close = cl4.groupby(end).last(); dv = qv4.groupby(end).sum(min_count=1); fund = f("funding").groupby(end).sum(min_count=1)
     close = close.loc[:, ~close.columns.duplicated()]; dv = dv.loc[:, close.columns]; fund = fund.loc[:, close.columns]
     return close, dv, fund
 
