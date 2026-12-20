@@ -8,7 +8,7 @@ SNAP, DAY = "research-20261219-fresh3", pd.Timedelta(days=1)
 VENUES = {"binance": {"factor": "binance:perp:BTCUSDT", "from": "2020-01-01 00:00", "window": ("2021-01-01", "2026-12-16")},
           "hyperliquid": {"factor": "hl:perp:BTC", "from": "2024-08-14 00:00", "window": ("2025-03-01", "2026-12-16")}}
 EXCLUDE = {"USDC", "BUSD", "TUSD", "FDUSD", "USDP", "DAI", "EUR", "GBP", "AEUR", "USDE", "BTCDOM", "DEFI", "FOOTBALL", "BLUEBIRD"}
-TOP, HIST, LOOKS, HALF, COVDAYS, TARGET, GROSS, MAXW, BAND, COST = 10, 180, (20, 60, 120), 30, 180, 0.20, 2.0, 0.5, 0.02, 10.4e-4
+TOP, HIST, LOOKS, HALF, COVDAYS, TARGET, GROSS, MAXW, BAND, COST = 10, 180, (20, 60, 120), 30, 180, 0.20, 2.0, 0.5, 0.0, 10.4e-4   # BAND 0.02 in run 1
 log = lambda m: print(f"{time.strftime('%H:%M:%S')} {m}", flush=True)
 
 
@@ -84,7 +84,7 @@ def book(close, dv, fund, mode="trend", only=None, late=False, cost=COST):
     Hp = H[:-1]; rn = r[1:]; Fn = F[1:]
     out["long_price"] = (Hp * rn * (Hp > 0)).sum(1); out["short_price"] = (Hp * rn * (Hp < 0)).sum(1)
     out["long_funding"] = -(Hp * Fn * (Hp > 0)).sum(1); out["short_funding"] = -(Hp * Fn * (Hp < 0)).sum(1)
-    out["costs"] = -cost * tr[:-1]; out["net"] = out.sum(1); out["turnover"] = tr[:-1]; out["gross_exposure"] = np.abs(Hp).sum(1); out["net_exposure"] = Hp.sum(1)
+    out["costs"] = -cost * tr[:-1]; out["net"] = out.sum(axis=1); out["turnover"] = tr[:-1]; out["gross_exposure"] = np.abs(Hp).sum(1); out["net_exposure"] = Hp.sum(1)
     out.index = pd.to_datetime(out.index)                                               # a close at midnight D starts the day earned: label D
     return out, member_log
 
