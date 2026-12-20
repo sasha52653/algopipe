@@ -1,0 +1,65 @@
+{
+ "name": "Take to enter, make to exit",
+ "frozen": "2026-12-20, before any run",
+ "question": "In protocol 13 a resting order was adversely selected by the book's own signal: it filled when the signal was wrong and missed the move when it was right. A trade that only reduces or closes a position carries no such information (the signal that opened it has had its time, and a move still going the signal's way fills an exit at a good price). If protocol 11's slow books take liquidity only to open, add to or flip a position, and rest every reduction and exit as a limit order, do they make money?",
+ "data": {
+  "snapshot": "research-20261219-fresh3",
+  "venue": "hyperliquid",
+  "from": "2025-01-01 00:00",
+  "to": "2026-12-19 00:00",
+  "1h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": false
+  },
+  "4h": {
+   "tables": [
+    "bars",
+    "funding",
+    "asset_ctx",
+    "hl_flow",
+    "ext:spot",
+    "ext:spotflow",
+    "ext:hl_acct",
+    "ext:hl_aflow",
+    "ext:hl_conc"
+   ],
+   "binance_join": true
+  }
+ },
+ "universe": {
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "horizons": {
+  "1h": [
+   1,
+   4,
+   12,
+   24,
+   72
+  ],
+  "4h": [
+   1,
+   3,
+   6,
+   18
+  ]
+ },
+ "books": "protocol 11's primary books (N = 5, H = h) for 1h bars at 1d and 3d and 4h bars at 1d and 3d, unchanged: each day's signal from protocol 11's picks (the 5 formulas with the largest trailing 30-day IC t, whole-day embargo), ranked and demeaned within volatility buckets; every bar a sub-book long the 5 highest and short the 5 lowest (+-0.1, at least 15 coins) held h bars; trading days 1 Aug 2025 to 15 Dec 2026. Only the execution changes.",
+ "execution": "the event engine as in protocol 13, on the same bars and costs. HYBRID (primary): at each close, a coin's trade toward the book's target that opens, adds to or flips a position (the trade has the target's sign) is taken at the close, 4.5 bps fee + 5.9 bps slippage; a trade that only reduces or closes a position is posted as a limit order at that close and fills, whole, at its limit only if the next bar trades through it by 5 bps; unfilled, it is re-posted at the next close with the new size and never crossed; maker fee 1.5 bps; a coin with no price is closed as taker. Weights held as fixed fractions, as in protocols 11 and 13. STRESS: the same with 20 bps through. Also reported, not judged: reductions crossed as taker after 1 and after 3 unfilled bars.",
+ "success": "a book WORKS if its HYBRID daily net over the trading days is positive with t >= 2 and positive in at least 60% of the calendar months (protocol 11's rule), and its STRESS result is positive",
+ "also": "the taker run (protocol 11's check); the share of the traded weight done as taker; fees and slippage per unit traded; gross, funding, turnover, how far the positions lag the targets, maximum drawdown and months positive",
+ "note": "No paper book without the user's go."
+}
