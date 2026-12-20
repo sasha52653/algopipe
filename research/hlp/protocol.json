@@ -1,0 +1,27 @@
+{
+ "name": "HLP inventory",
+ "frozen": "2026-12-20, before any run",
+ "why": "HLP, Hyperliquid's own vault, makes markets in every perp and takes over liquidations the book cannot absorb. Its positions are public. A dealer's inventory can predict prices either way: it pushes the price until the dealer is paid to unload it (the price comes back: follow HLP), or it was built from trades with better-informed traders (the price keeps going: fade HLP). Nothing earlier in this research looked at it.",
+ "accounts": {
+  "source": "Hyperliquid info API, vaultDetails of the HLP vault 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303, read 2026-12-20",
+  "market_making": {
+   "0x010461c14e146ac35fe42271bdc1134ee31c703a": "HLP Strategy A",
+   "0x31ca8395cf837de08b24da3f660e77761dfb974b": "HLP Strategy B",
+   "0x469f690213c467c39a23efacfd2816896009d7d8": "HLP Strategy X"
+  },
+  "liquidators": {
+   "0x2e3d94f0562703b25c83308a05046ddaf9a8dd14": "HLP Liquidator",
+   "0xb0a55f13d22f66e6d495ac98113841b2326e9540": "HLP Liquidator 2",
+   "0x5e177e5e39c0f4e421f5865a6d8beed8d921cb70": "HLP Liquidator 3",
+   "0x2ed5c4484ea3ff8b57d5f2fb152a40d9f2b68308": "HLP Liquidator 4"
+  }
+ },
+ "data": "the account archive (research/hl_accounts: every account's position per perp coin at the end of each hour it traded, 25 May 2025 to 17 Dec 2026), and Hyperliquid 1h bars and funding from the store (snapshot research-20261219-fresh3).",
+ "inventory": "HLP's position in a coin at the end of each hour: the sum over its seven accounts of each account's position after its last fill (carried forward through hours without fills; before an account's first fill in the archive, the position it started that fill with), in dollars at the hour's close, divided by the coin's average daily dollar volume over the last 7 days. Positive means HLP is long.",
+ "universe": "coins with at least $1M of average daily dollar volume over 7 days and 30 days of bars.",
+ "tests": "IC: each hour, the rank correlation across the universe between HLP's inventory and the coin's return over the next 1, 4, 24 and 72 hours minus the universe's average return; averaged by day, t across days. BOOK: each hour a sub-book goes long the 5 coins with the largest inventory and short the 5 with the smallest (FOLLOW), or the reverse (FADE), +-0.1 each, held h hours (4, 24 or 72), so the book is the average of the last h sub-books; 10.4 bps a side, funding paid and received.",
+ "split": "DEVELOPMENT 1 Jun 2025 to 28 Feb 2026: the book with the largest t of the six (FOLLOW or FADE x 4, 24, 72 hours) is chosen. VALIDATION 1 Mar to 15 Dec 2026: that one book is run once.",
+ "success": "WORKS if the chosen book's validation net (taker costs and funding) is positive with t >= 2 on daily returns, and the IC at its horizon has the same sign in both periods. Then it is a candidate for a paper book, on the user's go. Otherwise closed.",
+ "also": "everything on both periods; the market-making accounts' inventory and the liquidators' apart; the maker-fee bound (1.5 bps a side) for the chosen book; and an event view: each hour in which HLP's liquidators took over $500k or more in one coin, the coin's return over the next 1, 4, 24 and 72 hours (minus the universe's) in the direction of the position they took.",
+ "note": "No paper book without the user's go."
+}
