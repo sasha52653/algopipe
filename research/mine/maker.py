@@ -2,7 +2,8 @@
 event engine, as taker trades (a check against protocol 11) and with resting limit orders. Uses protocol 8's features and
 protocol 11's picks (OUT = mine8).
   maker.py run CFG OUT [13]   protocol13.json: every trade rests as a limit order -> OUT/maker.json
-  maker.py run CFG OUT 14     protocol14.json: take to open or add, rest to reduce or close -> OUT/hybrid.json"""
+  maker.py run CFG OUT 14     protocol14.json: take to open or add, rest to reduce or close -> OUT/hybrid.json
+  maker.py run CFG OUT 14a    protocol 14's addendum 1: both with fills on a touch -> OUT/hybrid_touch.json"""
 import json, os, sys, time
 import numpy as np, pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, "..", "screen")]
@@ -20,7 +21,9 @@ PROTOCOLS = {"13": {"file": "maker.json", "judge": ("maker", "stress"),
                              "maker_fallback_1": ({**MK, "fallback_after_bars": 1}, None), "maker_fallback_3": ({**MK, "fallback_after_bars": 3}, None)}},
              "14": {"file": "hybrid.json", "judge": ("hybrid", "stress"),
                     "runs": {"taker": (TK, None), "hybrid": (MK, ("enter", None)), "stress": ({**MK, "through_bps": 20.0}, ("enter", None)),
-                             "hybrid_fallback_1": (MK, ("enter", 1)), "hybrid_fallback_3": (MK, ("enter", 3))}}}
+                             "hybrid_fallback_1": (MK, ("enter", 1)), "hybrid_fallback_3": (MK, ("enter", 3))}},
+             "14a": {"file": "hybrid_touch.json", "judge": None,                 # protocol 14's addendum 1: fills on a touch, not judged
+                     "runs": {"maker_touch": ({**MK, "through_bps": 0.0}, None), "hybrid_touch": ({**MK, "through_bps": 0.0}, ("enter", None))}}}
 
 
 def take_to_enter(target, fb):
@@ -102,12 +105,13 @@ def run(cfg_path, out, which="13"):
                 log(f"{key} {name}: net {e['pct_yr']}%/yr t {e['t']} months {e['months_positive']} dd {e['maxdd_pct']}% | gross {e['gross_pct_yr']} fees {e['fees_pct_yr']} "
                     f"slippage {e['slippage_pct_yr']} funding {e['funding_pct_yr']} turnover {e['turnover_per_day']} | maker fills {e['maker_fill_share']} "
                     f"taker {e['taker_share']} lag {e['lag_pct']}% cost {e['cost_bps_per_unit']} bps/unit ({time.time() - t0:.0f}s)")
-            mk = cell["runs"][PC["judge"][0]]; mp_ = [int(x) for x in mk["months_positive"].split("/")]
-            cell["works"] = bool(mk["pct_yr"] > 0 and (mk["t"] or 0) >= 2 and mp_[0] >= 0.6 * mp_[1] and cell["runs"][PC["judge"][1]]["pct_yr"] > 0)
-            res["cells"][key] = cell; log(f"{key}: protocol 11 taker {cell['protocol11_taker']} works {cell['works']}")
+            if PC["judge"]:
+                mk = cell["runs"][PC["judge"][0]]; mp_ = [int(x) for x in mk["months_positive"].split("/")]
+                cell["works"] = bool(mk["pct_yr"] > 0 and (mk["t"] or 0) >= 2 and mp_[0] >= 0.6 * mp_[1] and cell["runs"][PC["judge"][1]]["pct_yr"] > 0)
+            res["cells"][key] = cell; log(f"{key}: protocol 11 taker {cell['protocol11_taker']} works {cell.get('works')}")
         del X, R
     json.dump(res, open(os.path.join(out, PC["file"]), "w"), indent=1)
-    log(f"MAKER DONE: {[k for k, c in res['cells'].items() if c['works']]} work ({time.time() - t0:.0f}s)")
+    log(f"MAKER DONE: {[k for k, c in res['cells'].items() if c.get('works')]} work ({time.time() - t0:.0f}s)")
 
 
 if __name__ == "__main__":
