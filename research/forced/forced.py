@@ -24,7 +24,10 @@ def binance_oi(idx, cols):
         p = os.path.join(METRICS, f"{c}USDT.csv")
         if not os.path.exists(p):
             continue
-        m = pd.read_csv(p, usecols=["t", "oi"]); t = pd.to_datetime(m["t"], utc=True).dt.tz_convert(None)
+        m = pd.read_csv(p)
+        if not {"t", "oi"} <= set(m.columns) or m.empty:                                  # an archive file with no rows
+            continue
+        t = pd.to_datetime(m["t"], utc=True).dt.tz_convert(None)
         s = pd.Series(m["oi"].to_numpy(float), index=t.to_numpy()); s = s.groupby(t.dt.ceil("D").to_numpy()).last()
         out[c] = s.reindex(idx).to_numpy(); found += 1
     log(f"binance open interest: {found} coins with an archive")
