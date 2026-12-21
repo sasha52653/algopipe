@@ -1,0 +1,25 @@
+{
+ "name": "model C round 5 (21 December 2026): cheaper picks, more history, a wider universe",
+ "frozen_before_any_run": true,
+ "asked_by_the_user": "21 Dec: 'Ok run it' to running three untested ideas as one round with the rule written beforehand",
+ "baseline": "k1_combined, the recipe of the paper book top5_combined (research/modelc/improve4.py; specs/strategies/hl_top5_combined_modelC.json): label net of funding, stop on shorts, 16 seeds, 35% volatility target, 10% cap",
+ "seen_before_this_rule_was_written": [
+  "round 4: k1_combined on Hyperliquid 65.0 %/yr, t 3.69, max DD 19.9 at the flat 10.4 bps",
+  "the cost study (costs_protocol.json): per-side cost 6.3-8.5 bps at $10k-$1M; dropping the less liquid half of the coins cut net from 65.3 to 8.9 %/yr (the edge is in the less liquid coins)",
+  "the execution study (research/execution): crossing at once is the cheapest way to fill; the taker cost stands",
+  "the research model's pooled training (Binance + Hyperliquid) raised IC from 0.037 to 0.066; round 1 E5 (training on the top 200, trading the top 100) did not pass",
+  "no result of any of the three candidates"
+ ],
+ "set": "Hyperliquid only: trades 2024-10-01 04:00 to 2026-11-25 00:00, refit every 90 days on rows before each refit (as rounds 2-4). Binance is not used: candidate A needs order books, which exist only for Hyperliquid; B changes only the Hyperliquid set's training rows (the Binance set already trains from 2020-12); C is a Hyperliquid universe.",
+ "candidates": {
+  "A_cheaper_picks": "the baseline's own walk-forward scores (nothing refitted), after the vol-bucket demeaning, shrunk towards zero by each coin's round-trip trading cost in the label's units: score - sign(score) x min(|score|, 2 x cost_side / (sigma_bar x sqrt(18))), cost_side = 4.5 bps fee + half the coin's bid-ask spread + the impact of a nominal order of capital x 0.1 / 18 through its depth (spread and depth from the latest 4h order-book snapshot, with the cost study's fallbacks). The cost is the one at the size being judged ($100k; the $1M version is reported).",
+  "B_more_history": "the baseline refitted with training rows from Hyperliquid since 2023-06-01 (was 2024-08-15) and Binance since 2020-12-01 (was 2022-01-01); everything else unchanged",
+  "C_wider_universe": "the baseline with no top-100 cap on the Hyperliquid universe (trading and Hyperliquid training rows: every perp with at least $1M daily volume over 7 days, 30 days of history and 95% active bars); Binance training rows unchanged (top 100)"
+ },
+ "costs_for_judging": "measured, as in the cost study: every fill priced at 4.5 bps + half its coin's spread + impact through its depth at the book size; the engine's trades with no fill rows priced at that day's average; book size $100k (judged) and $1M (reported). The flat 10.4 bps results are reported too.",
+ "measures": "daily net returns: Sharpe = mean / sd x sqrt(365); max drawdown of the cumulative sum; at equal volatility = the candidate's daily returns scaled to the baseline's daily sd; paired difference = candidate at equal volatility minus baseline, Newey-West t with 5 lags",
+ "rule": "each candidate against the baseline, at $100k with measured costs: ADOPTED if (1) its Sharpe is higher, (2) its max drawdown at the baseline's volatility is not larger, and (3) the paired t is at least 2. AHEAD (unproven) if (1) and (2) hold but not (3). Otherwise NOT BETTER.",
+ "reported_whatever_the_outcome": ["net, t, Sharpe, volatility, max DD, costs, funding, turnover for every variant at $100k and $1M measured and at the flat cost", "by year", "the paired equal-volatility difference and its t", "for A: cost per side and the share of traded notional by spread tercile against the baseline", "for C: the average number of coins in the universe", "for B and C: forecast accuracy (rank correlation of scores with the label) against the baseline"],
+ "what_adoption_means": "the change goes into the recipe (strategy file and a new frozen model) and replaces top5_combined's model in paper only on the user's word; two adopted changes would be tested together first",
+ "limits": "one window of about two years, already read many times with the baseline; three candidates (a t of 2 on one of three is weaker than it looks); spreads and depth from snapshots four times a day"
+}
