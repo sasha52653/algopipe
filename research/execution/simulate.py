@@ -91,7 +91,7 @@ def simulate(out: str) -> pd.DataFrame:
             r = one_order(a, T_ms, int(o.side), float(o.q), float(o.close), float(o.half_spr_snap_bps) / 1e4, float(o.den))
             r.update(T=int(T), coin=o.coin, side=int(o.side), q=float(o.q), h_snap_bps=float(o.half_spr_snap_bps), has_file=arrays is not None, has_trades=a is not None)
             rows.append(r)
-    s = pd.DataFrame(rows); s["day"] = pd.to_datetime(s["T"] - 1, unit="ns").floor("D"); s["half"] = np.where(s["T"] < SPLIT, "first", "second")
+    s = pd.DataFrame(rows); s["day"] = pd.to_datetime(s["T"] - 1, unit="ns").dt.floor("D"); s["half"] = np.where(s["T"] < SPLIT, "first", "second")
     s.attrs["missing_files"] = missing_files
     return s
 
