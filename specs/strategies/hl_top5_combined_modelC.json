@@ -1,0 +1,589 @@
+{
+ "schema": "strategy/1",
+ "name": "Model C top-5: label net of funding, stop on shorts, 16 seeds, 35% volatility target (walk-forward; the recipe of the paper book top5_combined)",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "signal": {
+  "type": "model",
+  "model_spec": {
+   "type": "lightgbm",
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "params": {
+    "n_estimators": 300,
+    "learning_rate": 0.03,
+    "num_leaves": 15,
+    "max_depth": 4,
+    "min_child_samples": 500,
+    "subsample": 0.7,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.7,
+    "reg_lambda": 10.0
+   },
+   "features": {
+    "columns": [
+     [
+      "mom_4h",
+      "mom",
+      {
+       "bars": 1
+      }
+     ],
+     [
+      "res_4h",
+      "res",
+      {
+       "bars": 1
+      }
+     ],
+     [
+      "mom_12h",
+      "mom",
+      {
+       "bars": 3
+      }
+     ],
+     [
+      "res_12h",
+      "res",
+      {
+       "bars": 3
+      }
+     ],
+     [
+      "mom_1d",
+      "mom",
+      {
+       "bars": 6
+      }
+     ],
+     [
+      "res_1d",
+      "res",
+      {
+       "bars": 6
+      }
+     ],
+     [
+      "mom_3d",
+      "mom",
+      {
+       "bars": 18
+      }
+     ],
+     [
+      "res_3d",
+      "res",
+      {
+       "bars": 18
+      }
+     ],
+     [
+      "mom_7d",
+      "mom",
+      {
+       "bars": 42
+      }
+     ],
+     [
+      "res_7d",
+      "res",
+      {
+       "bars": 42
+      }
+     ],
+     [
+      "mom_14d",
+      "mom",
+      {
+       "bars": 84
+      }
+     ],
+     [
+      "res_14d",
+      "res",
+      {
+       "bars": 84
+      }
+     ],
+     [
+      "volr",
+      "volr",
+      {}
+     ],
+     [
+      "vsurge",
+      "vsurge",
+      {}
+     ],
+     [
+      "cloc_1d",
+      "cloc",
+      {
+       "bars": 6
+      }
+     ],
+     [
+      "cloc_7d",
+      "cloc",
+      {
+       "bars": 42
+      }
+     ],
+     [
+      "pvcorr",
+      "pvcorr",
+      {}
+     ],
+     [
+      "range",
+      "range",
+      {}
+     ],
+     [
+      "beta",
+      "beta",
+      {}
+     ],
+     [
+      "logadv",
+      "logadv_rel",
+      {}
+     ],
+     [
+      "logsig",
+      "logsig",
+      {}
+     ],
+     [
+      "xr_mom_4h",
+      "xr",
+      {
+       "name": "mom",
+       "bars": 1
+      }
+     ],
+     [
+      "xr_res_4h",
+      "xr",
+      {
+       "name": "res",
+       "bars": 1
+      }
+     ],
+     [
+      "xr_mom_12h",
+      "xr",
+      {
+       "name": "mom",
+       "bars": 3
+      }
+     ],
+     [
+      "xr_res_12h",
+      "xr",
+      {
+       "name": "res",
+       "bars": 3
+      }
+     ],
+     [
+      "xr_mom_1d",
+      "xr",
+      {
+       "name": "mom",
+       "bars": 6
+      }
+     ],
+     [
+      "xr_res_1d",
+      "xr",
+      {
+       "name": "res",
+       "bars": 6
+      }
+     ],
+     [
+      "xr_mom_3d",
+      "xr",
+      {
+       "name": "mom",
+       "bars": 18
+      }
+     ],
+     [
+      "xr_res_3d",
+      "xr",
+      {
+       "name": "res",
+       "bars": 18
+      }
+     ],
+     [
+      "xr_mom_7d",
+      "xr",
+      {
+       "name": "mom",
+       "bars": 42
+      }
+     ],
+     [
+      "xr_res_7d",
+      "xr",
+      {
+       "name": "res",
+       "bars": 42
+      }
+     ],
+     [
+      "xr_mom_14d",
+      "xr",
+      {
+       "name": "mom",
+       "bars": 84
+      }
+     ],
+     [
+      "xr_res_14d",
+      "xr",
+      {
+       "name": "res",
+       "bars": 84
+      }
+     ],
+     [
+      "xr_volr",
+      "xr",
+      {
+       "name": "volr"
+      }
+     ],
+     [
+      "xr_vsurge",
+      "xr",
+      {
+       "name": "vsurge"
+      }
+     ],
+     [
+      "xr_cloc_1d",
+      "xr",
+      {
+       "name": "cloc",
+       "bars": 6
+      }
+     ],
+     [
+      "xr_cloc_7d",
+      "xr",
+      {
+       "name": "cloc",
+       "bars": 42
+      }
+     ],
+     [
+      "xr_pvcorr",
+      "xr",
+      {
+       "name": "pvcorr"
+      }
+     ],
+     [
+      "xr_range",
+      "xr",
+      {
+       "name": "range"
+      }
+     ],
+     [
+      "xr_beta",
+      "xr",
+      {
+       "name": "beta"
+      }
+     ],
+     [
+      "xr_logadv",
+      "xr",
+      {
+       "name": "logadv"
+      }
+     ],
+     [
+      "xr_logsig",
+      "xr",
+      {
+       "name": "logsig"
+      }
+     ],
+     [
+      "mkt_4h",
+      "mkt",
+      {
+       "bars": 1
+      }
+     ],
+     [
+      "alt_4h",
+      "alt",
+      {
+       "bars": 1
+      }
+     ],
+     [
+      "mkt_1d",
+      "mkt",
+      {
+       "bars": 6
+      }
+     ],
+     [
+      "alt_1d",
+      "alt",
+      {
+       "bars": 6
+      }
+     ],
+     [
+      "mkt_7d",
+      "mkt",
+      {
+       "bars": 42
+      }
+     ],
+     [
+      "alt_7d",
+      "alt",
+      {
+       "bars": 42
+      }
+     ],
+     [
+      "mkt_volr",
+      "mkt_volr",
+      {}
+     ],
+     [
+      "disp",
+      "disp",
+      {}
+     ],
+     [
+      "tbi_4h",
+      "tbi",
+      {
+       "bars": 1,
+       "flow": "auto"
+      }
+     ],
+     [
+      "tbi_1d",
+      "tbi",
+      {
+       "bars": 6,
+       "flow": "auto"
+      }
+     ],
+     [
+      "tbi_3d",
+      "tbi",
+      {
+       "bars": 18,
+       "flow": "auto"
+      }
+     ],
+     [
+      "tbi_7d",
+      "tbi",
+      {
+       "bars": 42,
+       "flow": "auto"
+      }
+     ],
+     [
+      "tbi_chg",
+      "tbi_chg",
+      {
+       "flow": "auto"
+      }
+     ],
+     [
+      "cnt_z",
+      "cnt_z",
+      {
+       "flow": "auto"
+      }
+     ],
+     [
+      "size_z",
+      "size_z",
+      {
+       "flow": "auto"
+      }
+     ],
+     [
+      "xr_tbi_4h",
+      "xr",
+      {
+       "name": "tbi",
+       "bars": 1,
+       "flow": "auto"
+      }
+     ],
+     [
+      "xr_tbi_1d",
+      "xr",
+      {
+       "name": "tbi",
+       "bars": 6,
+       "flow": "auto"
+      }
+     ],
+     [
+      "xr_tbi_3d",
+      "xr",
+      {
+       "name": "tbi",
+       "bars": 18,
+       "flow": "auto"
+      }
+     ],
+     [
+      "xr_tbi_7d",
+      "xr",
+      {
+       "name": "tbi",
+       "bars": 42,
+       "flow": "auto"
+      }
+     ],
+     [
+      "xr_tbi_chg",
+      "xr",
+      {
+       "name": "tbi_chg",
+       "flow": "auto"
+      }
+     ],
+     [
+      "xr_cnt_z",
+      "xr",
+      {
+       "name": "cnt_z",
+       "flow": "auto"
+      }
+     ],
+     [
+      "xr_size_z",
+      "xr",
+      {
+       "name": "size_z",
+       "flow": "auto"
+      }
+     ]
+    ]
+   },
+   "label": {
+    "name": "resid2_fwd",
+    "bars": 18,
+    "vol_scaled": true,
+    "clip": 4,
+    "demean_within": {
+     "feature": "vol_bucket",
+     "params": {
+      "n": 5
+     }
+    },
+    "net_of_funding": true
+   },
+   "train": [
+    {
+     "data": "hl",
+     "universe": {
+      "min_adv_usd": 1000000,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 7,
+      "top_n_by_adv": 100
+     }
+    },
+    {
+     "data": "bn",
+     "universe": {
+      "min_adv_usd": 1000000,
+      "adv_days": 7,
+      "min_history_days": 30,
+      "min_active_share": 0.95,
+      "active_days": 7,
+      "top_n_by_adv": 100
+     }
+    }
+   ],
+   "subsample_every_bars": 3,
+   "min_train_rows": 2000
+  },
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "top_bottom",
+  "n_long": 5,
+  "n_short": 5,
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 18,
+  "min_names": 15
+ },
+ "risk": [
+  {
+   "rule": "max_weight",
+   "per_instrument": 0.1
+  },
+  {
+   "rule": "stop",
+   "side": "short",
+   "sigma": 2.5,
+   "horizon_bars": 18,
+   "check": "close"
+  },
+  {
+   "rule": "vol_target",
+   "annual_vol": 0.35,
+   "lookback_days": 30,
+   "max_scale": 1.5
+  }
+ ]
+}

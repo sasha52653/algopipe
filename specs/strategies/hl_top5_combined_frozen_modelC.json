@@ -1,0 +1,56 @@
+{
+ "schema": "strategy/1",
+ "name": "Model C top-5, label net of funding, short stop, 16 seeds, 35% volatility target (paper model)",
+ "bar": "4h",
+ "universe": {
+  "venue": "hyperliquid",
+  "kind": "perp",
+  "min_adv_usd": 1000000,
+  "adv_days": 7,
+  "min_history_days": 30,
+  "min_active_share": 0.95,
+  "active_days": 7,
+  "top_n_by_adv": 100
+ },
+ "signal": {
+  "type": "model",
+  "model_id": "fdf62c0587beafb2",
+  "post": [
+   {
+    "op": "demean_within",
+    "by": "vol_bucket",
+    "params": {
+     "n": 5
+    }
+   }
+  ]
+ },
+ "portfolio": {
+  "type": "top_bottom",
+  "n_long": 5,
+  "n_short": 5,
+  "gross": 1.0,
+  "weight": "equal",
+  "hold_bars": 18,
+  "min_names": 15
+ },
+ "risk": [
+  {
+   "rule": "max_weight",
+   "per_instrument": 0.1
+  },
+  {
+   "rule": "stop",
+   "side": "short",
+   "sigma": 2.5,
+   "horizon_bars": 18,
+   "check": "close"
+  },
+  {
+   "rule": "vol_target",
+   "annual_vol": 0.35,
+   "lookback_days": 30,
+   "max_scale": 1.5
+  }
+ ]
+}

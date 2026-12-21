@@ -1,0 +1,15 @@
+{
+ "schema": "data/1",
+ "snapshot": "research-20261212-spot",
+ "venue": "binance",
+ "bar": "4h",
+ "tables": [
+  "bars",
+  "funding"
+ ],
+ "from": "2022-01-01 00:00",
+ "to": "2026-12-01 00:00",
+ "factor": "binance:perp:BTCUSDT",
+ "precision": "float32",
+ "funding_time_round": "none"
+}

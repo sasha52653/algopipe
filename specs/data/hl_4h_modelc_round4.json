@@ -1,0 +1,27 @@
+{
+ "schema": "data/1",
+ "snapshot": "research-20261212-spot",
+ "venue": "hyperliquid",
+ "bar": "4h",
+ "tables": [
+  "bars",
+  "funding"
+ ],
+ "from": "2024-08-15 00:00",
+ "to": "2026-12-01 00:00",
+ "factor": "hl:perp:BTC",
+ "flow_from": "bn",
+ "funding_time_round": "none",
+ "precision": "float32",
+ "extra": [
+  {
+   "venue": "binance",
+   "kind": "perp",
+   "tables": [
+    "bars"
+   ],
+   "join": "asset",
+   "as": "bn"
+  }
+ ]
+}
