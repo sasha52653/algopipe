@@ -1,0 +1,33 @@
+{
+ "name": "model C round 4 (21 December 2026): the pieces that came out ahead, together",
+ "frozen_before_any_run": true,
+ "asked_by_the_user": "21 Dec: 'ok' to 'build one version with everything that helped (funding-aware label, short stop, 16 seeds, volatility target with the per-coin cap), test it once against a rule set in advance, and if it holds, paper it in place of top5_stop'",
+ "seen_before_this_rule_was_written": [
+  "round 2 (improve2): c5_netfund_stop ahead of the baseline on both sets but under its bar (paired t 1.36 and 0.55)",
+  "round 3 (improve3): r1_seeds16 adopted; r4_voltarget failed its rule (t up on Hyperliquid, drawdown up on both sets); x_c5_seeds16 after the round: Hyperliquid 66.1 %/yr, t 3.67, max DD 19.9; Binance 26.6, t 1.88, max DD 20.6",
+  "the regime study (research/regime) on the research model's book: a 30% volatility target lowered drawdown on both venues",
+  "15 days of paper trading: the council book (this recipe with the volatility target, a different fit) ahead of top5, which runs at fixed size"
+ ],
+ "consequence_of_what_was_seen": "every piece was chosen after seeing these numbers; only their combination is new. A pass is a reason to paper the combined version, not evidence that it is better: these windows have been read many times.",
+ "sets_costs_refits": "as rounds 2 and 3 (improve2_protocol.json): hl = Hyperliquid, trades 2024-10-01 04:00 to 2026-11-25 00:00, trained on Hyperliquid and Binance (from 2022) rows before each refit; bn = Binance from 2024-08-01 04:00 to 2026-11-25 00:00, trained on Binance rows, the book may hold a coin only while Hyperliquid's book could; refit every 90 days; standard costs (4.5 bps fee + 5.9 bps slippage a side, funding, rebalancing charged)",
+ "candidate": {
+  "k1_combined": "label net of the funding paid over the 18-bar hold; stop on shorts at 2.5 sigma over 18 bars, checked at closes; 16 training seeds averaged; the book scaled to 35% annual volatility on a 30-day lookback, at most 1.5x (the council book's rule); at most 10% per coin (applied per sub-book, so it cannot bind at 5 names a side; kept to match the council book's spec)"
+ },
+ "decision_reference": {
+  "ref_stop": "the baseline recipe (8 seeds, fixed size) with the same stop on shorts: the recipe of the paper book top5_stop, which the candidate would replace"
+ },
+ "also_run_for_reference_no_verdict": {
+  "base": "the baseline recipe, 8 seeds, fixed size (reproduces rounds 2-3)",
+  "r4_voltarget": "the baseline with the volatility target only (reproduces round 3)",
+  "x_c5_seeds16": "the candidate without the volatility target and the cap (reproduces round 3): shows what the volatility target adds"
+ },
+ "measures": "all from daily net returns (4h bars summed by day): Sharpe = mean / standard deviation x sqrt(365); maximum drawdown = largest fall of the cumulative sum of daily net, in points; equal volatility = the candidate's daily returns multiplied by (reference's daily standard deviation / candidate's)",
+ "pass_rule": "on BOTH sets, against ref_stop: (1) the candidate's Sharpe is higher, AND (2) its maximum drawdown at ref_stop's volatility is not larger than ref_stop's",
+ "reported_whatever_the_outcome": [
+  "net %/yr, t, Sharpe, annual volatility, max drawdown, max drawdown at the reference's volatility, costs, funding, average gross exposure, by year, for every variant and set",
+  "the equal-volatility daily difference against ref_stop, base and x_c5_seeds16, with its Newey-West t (5 lags)",
+  "whether rounds 2-3's numbers for base, r4_voltarget and x_c5_seeds16 are reproduced"
+ ],
+ "if_it_passes": "the candidate is frozen as one fit on Hyperliquid and Binance rows through 2026-11-22 08:00 with 16 seeds (as the funding-aware paper book was), enrolled as a paper book under the usual probation rule, and top5_stop stops trading on paper (its ledger is kept). Every other paper book continues unchanged.",
+ "if_it_fails": "the paper books stay as they are"
+}
