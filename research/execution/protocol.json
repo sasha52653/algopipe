@@ -1,0 +1,32 @@
+{
+ "name": "execution study (21 December 2026): can model C's trades be filled more cheaply by waiting a few minutes with a limit order?",
+ "frozen_before_any_run": true,
+ "asked_by_the_user": "21 Dec: 'yes' to a minute-level test of patient execution, and 'yes' to downloading Hyperliquid's trade records for the hour after each 4h close, May 2025 to November 2026 (about 95 GB, about $9)",
+ "seen_before_this_rule_was_written": [
+  "the maker test on 4h bars (research/hl_xs): limit orders 0.25 sigma from the close, filled only when the next 4h bar traded through, fallback after 2 bars: 26% filled, net 92.7 against 98.6 %/yr",
+  "the cost study (research/modelc/costs_protocol.json): at $10k-$100k a taker trade costs about 6.3-6.5 bps a side (4.5 fee + 1.8 half spread + ~0 impact), at $1M 8.5 bps; the book trades 0.557 of its capital a day",
+  "no minute-level or trade-level outcome of any kind for this book"
+ ],
+ "book": "the paper book top5_combined's recipe (research/modelc/improve4.py k1_combined: label net of funding, short stop, 16 seeds, 35% volatility target), its Hyperliquid walk-forward trades (the engine's fill rows), at closes from 2025-05-26 00:00 to 2026-11-25 00:00 UTC",
+ "data": "Hyperliquid's node fill archive (s3://hl-mainnet-node-data, requester pays), only the hour after each 4h close (00, 04, 08, 12, 16, 20 UTC); only fills that took liquidity (one per trade: time, coin, price, size, the taker's side); only the coins the book trades at that close; raw files deleted as soon as read; download stops at $15",
+ "arrival": "orders are placed 5 minutes after the close (A = close + 5 min; the paper step needs several minutes to sync and decide). The quote at A: ask = price of the last buyer-initiated trade, bid = price of the last seller-initiated trade, both in [close, A]; if either is missing, or ask <= bid, the mid is the 4h close price and the half spread is the latest 4h order-book snapshot's (as in the cost study). The drift between the close and A is common to every variant and only reported.",
+ "variants": {
+  "TAKER": "cross at A: buy at the ask, sell at the bid, + 4.5 bps fee + impact",
+  "PASSIVE_N": "for N = 2, 5, 15, 30, 50 minutes: a limit order at the touch from A (buy at the bid, sell at the ask), filled by trades of the other side as the fill rule says, at the limit price + 1.5 bps maker fee; whatever is unfilled at A + N crosses then at the then ask (bid), + 4.5 bps fee + impact on the remainder",
+  "LATE_N": "cross at A + N (reference: the cost of waiting alone)"
+ },
+ "fill_rules": {
+  "conservative (judged)": "only volume of the other side traded strictly beyond the limit (seller-initiated below a buy limit, buyer-initiated above a sell limit) fills the order: we are last in the queue",
+  "optimistic (reported)": "volume at the limit price also fills it: we are first in the queue"
+ },
+ "prices_after_A": "the ask (bid) at a later time = the price of the last buyer- (seller-) initiated trade in the 5 minutes before it; if none, the last trade price in that window +/- the half spread at A; if no trade at all, the arrival price",
+ "impact": "crossed dollars / (2 x den) bps, den = dollars resting per bp over 20 levels from the 4h snapshot, as in the cost study",
+ "sizes": "book capital $100k (judged) and $1M (reported); an order's dollars = its share of capital x capital",
+ "measure": "implementation shortfall per order against the mid at A: side x (fill price - mid) / mid + fees + impact, in bps; the book's cost per side = notional-weighted mean; per day: the sum over that day's orders of share of capital x shortfall; saving = TAKER's minus the variant's",
+ "split": "first half: closes 2025-05-26 to 2026-02-23; second half: 2026-02-24 to 2026-11-25",
+ "pass_rule": "N* = the PASSIVE_N with the largest mean saving against TAKER on the FIRST half ($100k, conservative rule). PASS if on the SECOND half N* saves at least 1.0 bps per side against TAKER with a t of daily savings of at least 2.",
+ "reported_whatever_the_outcome": ["cost per side of every variant on both halves and the whole window, both fill rules, both sizes", "fill rate and median time to fill by N", "savings by spread tercile of the traded coins", "points a year implied at 0.557 of capital traded a day", "the drift from the close to A", "the measured spread at A against the snapshot's", "coverage: share of orders with a trade-based quote at A", "download size and cost"],
+ "if_it_passes": "the passive rule becomes the execution plan for any live trading, and the backtests may be re-priced with its measured cost (reported beside the flat 10.4 bps). Nothing changes in the paper books' decisions.",
+ "if_it_fails": "taker execution at the close stays the assumption",
+ "limits": "no order book between the 4h snapshots: queue position is unknown (hence two fill rules); our orders are assumed not to change anyone else's; cancel and replace latency ignored; Hyperliquid's base fee tier (4.5 / 1.5 bps); the trades are the backtest's, not the paper book's"
+}
