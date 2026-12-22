@@ -217,20 +217,35 @@ def collect(out):
 
 
 # ---------------------------------------------------------------- normalized table with coin tags
+PANELS = os.path.expanduser("~/algopipe-research/btstore/snapshots/research-20261212-spot/raw")   # research price panels (delisted coins too)
+
+
+def base_of(sym: str) -> str:
+    b = re.sub(r"(USDT|USDC|BUSD)$", "", sym)
+    m = re.match(r"^(?:1000+|1M)([A-Z0-9]+)$", b)
+    return m.group(1) if m else (b[1:] if b.startswith("k") and b[1:].isupper() else b)
+
+
 def universe(out, refresh=False):
+    """Coins worth tagging: Hyperliquid perps (live), Binance USDT perps (live) and every perp in the research price panels, so delisted
+    coins still get tagged in old posts. HIP-3 (equities etc.) is left out on purpose: tickers like AMD or ARM collide with words."""
     p = os.path.join(out, "universe.json")
     if os.path.exists(p) and not refresh and time.time() - os.path.getmtime(p) < 86400:
         return set(json.load(open(p)))
     req = urllib.request.Request("https://api.hyperliquid.xyz/info", data=b'{"type":"meta"}', headers={"Content-Type": "application/json", "User-Agent": UA})
-    hl = json.loads(urllib.request.urlopen(req, timeout=30).read())
-    names = {u["name"] for u in hl["universe"]}
-    names |= {n[1:] for n in names if n.startswith("k") and n[1:].isupper()}
-    bn = json.loads(http("https://fapi.binance.com/fapi/v1/exchangeInfo"))
-    for s in bn["symbols"]:
-        b = s["baseAsset"]; names.add(b); m = re.match(r"^1000+([A-Z0-9]+)$", b)
-        if m:
-            names.add(m.group(1))
-    names = {n for n in names if len(n) >= 2}
+    names = {base_of(u["name"]) for u in json.loads(urllib.request.urlopen(req, timeout=30).read())["universe"]}
+    try:
+        names |= {base_of(s["baseAsset"]) for s in json.loads(http("https://fapi.binance.com/fapi/v1/exchangeInfo"))["symbols"]}
+    except Exception as e:
+        log(out, f"universe: Binance futures list unavailable ({str(e)[:80]})")
+    import glob, pyarrow.parquet as pq
+    for pat in ("binance_archive/bars/4h/*.parquet", "hyperliquid_s3/bars/4h/*.parquet", "hyperliquid_api/bars/4h/*.parquet"):
+        for f in glob.glob(os.path.join(PANELS, pat)):
+            for ins in pq.read_table(f, columns=["instrument"]).column("instrument").unique().to_pylist():
+                parts = ins.split(":")
+                if len(parts) == 3 and parts[1] == "perp":
+                    names.add(base_of(parts[2]))
+    names = {n for n in names if len(n) >= 2 and n not in GENERIC}
     json.dump(sorted(names), open(p, "w")); return names
 
 
@@ -239,7 +254,9 @@ STOP = {"USD", "USDT", "USDC", "API", "UTC", "KRW", "NEW", "THE", "AND", "FOR", 
         "ACT", "MOVE", "HOOK", "PEOPLE", "PUMP", "NEIRO", "DOGS", "HOT", "CAT", "GOAT", "TURBO", "MAGIC", "USUAL", "CORE", "FLOW", "RENDER", "BAND",
         "POWER", "STORY", "SONIC", "PORTAL", "SPACE", "HIGH", "LOW", "UP", "DOWN", "IN", "ON", "AT", "IS", "IT", "OR", "BY", "TO", "US", "EU", "UK"}
 GENERIC = {"USD", "USDT", "USDC", "API", "UTC", "KRW", "NEW", "THE", "AND", "FOR", "ALL", "ETF", "SEC", "CEO", "NFT", "DEX", "CEX", "VIP", "APR",
-           "UP", "DOWN", "HIGH", "LOW", "IN", "ON", "AT", "IS", "IT", "OR", "BY", "TO", "US", "EU", "UK", "EEA", "HK", "P2P", "OTC", "TRADFI", "AI"}
+           "UP", "DOWN", "HIGH", "LOW", "IN", "ON", "AT", "IS", "IT", "OR", "BY", "TO", "US", "EU", "UK", "EEA", "HK", "P2P", "OTC", "TRADFI", "AI",
+           "FDUSD", "TUSD", "BUSD", "USDP", "USDS", "USDE", "USD1", "PYUSD", "RLUSD", "DAI", "EUR", "EURI", "TRY", "BRL", "JPY", "GBP", "AUD", "UAH",
+           "BIDR", "IDRT", "ZAR", "NGN", "RUB", "PLN", "RON", "ARS", "MXN", "COP", "CZK", "BKRW", "DEFI", "BTCDOM", "FOOTBALL", "BLUEBIRD", "KYC", "FAQ"}
 SAFE_BARE = {"BTC", "ETH", "SOL", "XRP", "DOGE", "HYPE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX", "TON", "ARB", "POL", "MATIC", "APT", "TIA", "INJ",
              "UNI", "AAVE", "PEPE", "BONK", "SHIB", "WLD", "ENA", "JUP", "PENDLE", "ONDO", "SUI", "SEI", "XLM", "HBAR", "KAS", "XMR", "FIL", "ATOM",
              "ALGO", "XTZ", "BERA", "STRK", "PYTH", "JTO", "RAY", "TAO", "FET", "VIRTUAL", "FARTCOIN", "PENGU", "BNB", "ICP", "ETC", "BCH", "CRV",
@@ -271,11 +288,33 @@ def coins_in(text: str, venue: str, uni: set) -> list:
     return sorted({x.upper() for x in strong if x.upper() in uni and x.upper() not in quote} | {x.upper() for x in weak if x.upper() in uni and x.upper() not in STOP})
 
 
-KEYS = [("delist", r"delist|거래지원 종료|will remove|to remove|removal of|cease trading"), ("monitoring", r"monitoring tag|유의 종목|investment warning|seed tag"),
-        ("perp_listing", r"perpetual|futures will (?:launch|list)|delivery contract|usdⓈ-m"),
-        ("spot_listing", r"will list|to list|\blists\b|listing|디지털 자산 추가|신규 거래지원|마켓 추가|now available|new listing"),
-        ("airdrop", r"airdrop|hodler|launchpool|megadrop"), ("migration", r"migration|token swap|rebrand"),
-        ("hack", r"\bhack(?:ed|er|ers)?\b|\bexploit(?:ed)?\b|\bdrain(?:ed)?\b|stolen"), ("unlock", r"\bunlock")]
+KEYS = [  # (kind, pattern, exclusions); the first kind in this list that matches wins
+    ("monitoring_off", r"remov\w*\s+(?:the\s+)?(?:monitoring|seed)\s+tag|유의\s*종목\s*지정\s*해제|투자\s*유의\s*(?:종목\s*)?(?:지정\s*)?해제", None),
+    ("pair_removal", r"(?:remov\w*|delist\w*)[^\n]{0,60}\bpairs?\b", None),
+    ("delist", r"delist|거래지원\s*종료|will remove|to remove|removal of|cease trading|will be removed", None),
+    ("monitoring", r"monitoring tag|유의\s*종목|투자\s*유의|investment warning", None),
+    ("perp_listing", r"(?:will launch|launch(?:es|ed|ing)?|new listing|will list|to list|\blists?\b|listing|introduc\w+|\bnew\b|adds?)\b[^\n]{0,80}"
+                     r"(?:perpetual|delivery contract|futures contract|\bcontracts?\b)",
+     r"copy trading|funding rate|funding interval|margin tier|tick size|price limit|trading bot|\bgrid\b|options|delist|settle|maximum leverage|"
+     r"position limit|leverage (?:and|&) margin|adjust"),
+    ("spot_listing", r"will list|to list|\blists\b|new listing|listing\s*:|디지털\s*자산\s*추가|신규\s*거래지원|마켓\s*추가|for spot trading|on spot\b|"
+                     r"spot listing|seed tag applied",
+     r"convert|binance pay|p2p|simple earn|copy trading|\bloans?\b|launchpool|launchpad|word of the day|quiz|futures|perpetual|options|margin|trading bots?"),
+    ("airdrop", r"airdrop|hodler|launchpool|megadrop|launchpad", r"revamp|word of the day|quiz"),
+    ("migration", r"migration|token swap|rebrand|redenomination|renam(?:e|ing)|contract swap|ticker change", None),
+    ("hack", r"\bhack(?:ed|er|ers)?\b|\bexploit(?:ed|s)?\b|\bdrain(?:ed)?\b|stolen|security (?:incident|breach)|compromised", r"hackathon"),
+    ("unlock", r"token unlock|unlocks?\s+(?:of\s+)?\$?[\d.,]+\s*(?:[mbk]\b|million|billion)|\bunlock(?:s|ing|ed)?\b[^\n]{0,40}\b(?:tokens?|supply)\b",
+     r"reward|perk|exclusive|liquidity|bonus|feature|benefit")]
+
+
+def kinds(text: pd.Series) -> pd.Series:
+    low = text.str.lower(); k = pd.Series(None, index=text.index, dtype=object)
+    for name, pat, neg in KEYS[::-1]:
+        hit = low.str.contains(pat, regex=True)
+        if neg:
+            hit &= ~low.str.contains(neg, regex=True)
+        k[hit] = name
+    return k
 
 
 def build(out):
@@ -298,9 +337,7 @@ def build(out):
     d["channel"] = np.where(d["venue"] == "tg", d["source"].str.split(":").str[1], None)
     full = (d["title"].fillna("") + "\n" + d["text"].fillna("")).str.strip()
     d["coins"] = [coins_in(t, v, uni) for t, v in zip(full, d["venue"])]
-    low = full.str.lower(); d["kind"] = None
-    for k, pat in KEYS[::-1]:
-        d.loc[low.str.contains(pat, regex=True), "kind"] = k
+    d["kind"] = kinds(d["title"].fillna("").where(d["venue"] != "tg", full))   # exchange notices: title only (bodies are empty or boilerplate)
     d["published"] = pd.to_datetime(d["published_ms"], unit="ms"); d["first_seen"] = pd.to_datetime(d["first_seen_ms"], unit="ms")
     d["lag_s"] = (d["first_seen_ms"] - d["published_ms"]) / 1000
     keep = ["source", "venue", "channel", "id", "published", "first_seen", "lag_s", "live", "kind", "coins", "title", "text", "url", "edited", "views"]
