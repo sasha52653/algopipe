@@ -341,7 +341,8 @@ def build(out):
     d["channel"] = np.where(d["venue"] == "tg", d["source"].str.split(":").str[1], None)
     full = (d["title"].fillna("") + "\n" + d["text"].fillna("")).str.strip()
     d["coins"] = [coins_in(t, v, uni) for t, v in zip(full, d["venue"])]
-    d["kind"] = kinds(d["title"].fillna("").where(d["venue"] != "tg", full))   # exchange notices: title only (bodies are empty or boilerplate)
+    head = full.str.split("\n", n=1).str[0].str[:240]                       # a post's first line is its headline; digests mention everything below it
+    d["kind"] = kinds(d["title"].fillna("").where(d["venue"] != "tg", head))   # exchange notices: title only (bodies are empty or boilerplate)
     d["published"] = pd.to_datetime(d["published_ms"], unit="ms"); d["first_seen"] = pd.to_datetime(d["first_seen_ms"], unit="ms")
     d["lag_s"] = (d["first_seen_ms"] - d["published_ms"]) / 1000
     keep = ["source", "venue", "channel", "id", "published", "first_seen", "lag_s", "live", "kind", "coins", "title", "text", "url", "edited", "views"]
