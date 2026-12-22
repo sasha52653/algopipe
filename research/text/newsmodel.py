@@ -43,8 +43,8 @@ def byday(v, t):
 def main(E_dir, out):
     d = pd.read_parquet(f"{E_dir}/all.parquet"); E = np.load(f"{E_dir}/all.npy"); av = d.published.astype("datetime64[ns]").astype("int64").to_numpy() + 300 * 10**9; res = {}
     b = panel("binance_archive/bars/4h/*.parquet", "quote_volume"); C = b.pivot(index="time", columns="asset", values="close").sort_index(); grid = np.arange(C.index[0], C.index[-1] + H4, H4); C = C.reindex(grid); V = b.pivot(index="time", columns="asset", values="quote_volume").reindex(grid)
-    m1 = pd.read_parquet(f"{RAW}/binance_archive/bars/1m/2024-06-05.parquet", columns=["time", "instrument", "open"]); m1 = m1[m1.instrument == "binance:perp:BTCUSDT"]; T0 = pd.Timestamp("2024-06-05 12:00").value; mt = m1.time if m1.time.dtype == np.int64 else pd.to_datetime(m1.time, utc=True).astype("int64")
-    print("bar label check (4h close at T, 1m open at T):", C.at[T0, "BTC"], m1.open[mt == T0].tolist()); assert abs(C.at[T0, "BTC"] / m1.open[mt == T0].iloc[0] - 1) < 5e-4
+    m1 = pd.read_parquet(f"{RAW}/binance_archive/bars/1m/2024-06-05.parquet", columns=["time", "instrument", "close"]); m1 = m1[m1.instrument == "binance:perp:BTCUSDT"]; T0 = pd.Timestamp("2024-06-05 12:00").value; mt = m1.time if m1.time.dtype == np.int64 else pd.to_datetime(m1.time, utc=True).astype("int64")
+    print("bar label check (4h close at T, 1m close at T):", C.at[T0, "BTC"], m1.close[mt == T0].tolist()); assert abs(C.at[T0, "BTC"] / m1.close[mt == T0].iloc[0] - 1) < 5e-4
     r = np.log(C).diff(); sig = r.rolling(180, min_periods=36).std(); elig = (V.rolling(42, min_periods=42).mean() * 6 >= 1e6) & C.notna()
     h = panel("hyperliquid_s3/bars/4h/*.parquet", "volume"); HL = (h[h.volume > 0].pivot(index="time", columns="asset", values="volume").reindex(index=grid, columns=C.columns).notna()).rolling(6, min_periods=1).max() > 0
     fw = {k: C.shift(-n) / C - 1 for k, n in HB.items()}; mk = {k: f.where(elig).clip(-.9, 3).mean(axis=1) for k, f in fw.items()}

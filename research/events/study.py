@@ -89,13 +89,14 @@ def main(out):
     for a in ("in180", "in60"):
         for h in HOLDS: e[f"{a}_{h}"] = e[a] + D(hours=h); cols.append(f"{a}_{h}")
     need = pd.DatetimeIndex(np.unique(e[cols].values.ravel())); parts = []
-    for day, ts in need.to_series().groupby(need.floor("D")):
+    lab = need + D("1min")                                 # the panel stamps a 1m bar at its END: the open at T is in the bar stamped T + 1 min
+    for day, ts in lab.to_series().groupby(lab.floor("D")):
         f = f"{RAW}/binance_archive/bars/1m/{day:%Y-%m-%d}.parquet"
         if not os.path.exists(f): print("missing day", day); continue
         t = pq.read_table(f, columns=["time", "instrument", "open"]); ty = t.schema.field("time").type
         w = pd.DatetimeIndex(ts.values); w = w.tz_localize("UTC") if getattr(ty, "tz", None) else w
         t = t.filter(pc.is_in(t["time"], value_set=pa.array(w).cast(ty))).to_pandas()
-        parts.append(t.assign(time=naive(t.time)))
+        parts.append(t.assign(time=naive(t.time) - D("1min")))
     p = pd.concat(parts); p = p[p.instrument.str.startswith("binance:perp:") & p.instrument.str.endswith("USDT")]
     p["coin"] = p.instrument.str.split(":").str[2].map(base_of)
     p = p[["time", "coin", "open"]]; x = extra_prices(e, set(zip(p.time, p.coin)), cols, out)
