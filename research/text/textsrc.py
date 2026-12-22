@@ -298,11 +298,11 @@ KEYS = [  # (kind, pattern, exclusions); the first kind in this list that matche
     ("delist", r"delist|거래지원\s*종료|will remove|to remove|removal of|cease trading|will be removed", None),
     ("monitoring", r"monitoring tag|유의\s*종목|투자\s*유의|investment warning", None),
     ("perp_listing", r"(?:will launch|launch(?:es|ed|ing)?|new listing|will list|to list|\blists?\b|listing|introduc\w+|\bnew\b|adds?)\b[^\n]{0,80}"
-                     r"(?:perpetual|delivery contract|futures contract|\bcontracts?\b)",
+                     r"(?:perpetual|delivery contract|futures contract|\bcontracts?\b)|(?:will launch|will add|adds?)\b[^\n]{0,60}\bon\b[^\n]{0,40}\bfutures\b",
      r"copy trading|funding rate|funding interval|margin tier|tick size|price limit|trading bot|\bgrid\b|options|delist|settle|maximum leverage|"
      r"position limit|leverage (?:and|&) margin|adjust"),
     ("spot_listing", r"will list|to list|\blists\b|new listing|listing\s*:|디지털\s*자산\s*추가|신규\s*거래지원|마켓\s*추가|for spot trading|on spot\b|"
-                     r"spot listing|seed tag applied",
+                     r"spot listing|seed tag applied|\)\s*now available|just landed",
      r"convert|binance pay|p2p|simple earn|copy trading|\bloans?\b|launchpool|launchpad|word of the day|quiz|futures|perpetual|options|margin|trading bots?"),
     ("airdrop", r"airdrop|hodler|launchpool|megadrop|launchpad", r"revamp|word of the day|quiz"),
     ("migration", r"migration|token swap|rebrand|redenomination|renam(?:e|ing)|contract swap|ticker change", None),
