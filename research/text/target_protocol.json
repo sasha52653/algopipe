@@ -1,0 +1,7 @@
+{
+ "name": "news seen from the traded coin's side", "frozen": "2026-12-22, before any run of this version; the rich_protocol.json run was still going",
+ "flaw": "half of the rows come from posts naming two or more coins. All names were masked to the same words, so every coin in a post got the same embedding: 'X outperforms Y' looked identical for X and Y. Tickers next to Chinese text also escaped the mask.",
+ "change": "one text per post and coin: the traded coin becomes 'this coin', other coins 'another coin', BTC stays 'Bitcoin'; ticker matching no longer relies on word boundaries. Everything else is rich_protocol.json, including the rule.",
+ "reported": "against rich_protocol.json's news and rich+news on the same rows; multi-coin and single-coin posts are the place to look",
+ "limits": "one more variant on years read many times; a pass earns live logging only"
+}

@@ -52,6 +52,28 @@ def bge(text_dir, out):
     np.save(f"{b}/e.npy", encode(list(d.masked), b, 768, True)); d[["published", "source", "kind", "coins", "masked"]].to_parquet(f"{b}/posts.parquet"); print("BGE DONE", flush=True)
 
 
+def mask_for(text, coins, target):
+    """The post from one coin's side: 'this coin', 'another coin', BTC visible."""
+    who = lambda c: "this coin" if c == target else "Bitcoin" if c == "BTC" else "another coin"
+    t = re.sub(r"https?://\S+|www\.\S+|t\.me/\S+", " ", text); t = re.sub(r"@\w+", " ", t)
+    t = re.sub(r"(?:\b[A-Z][\w'.-]*\s+){1,3}\(\$?([A-Z0-9]{2,15})\)", lambda m: who(m.group(1)) + " ", t)
+    for c in sorted(coins, key=len, reverse=True):
+        t = re.sub(rf"(?<![A-Za-z0-9])[$#]?(?:1000+|1M)?{re.escape(c)}(?:/?(?:USDT|USDC|USD|KRW|BTC|ETH|BUSD|PERP))?(?![A-Za-z0-9])", who(c), t)
+    t = re.sub(r"\$[A-Za-z][A-Za-z0-9]{1,14}\b", "another coin", t); t = NAME_RE.sub(lambda m: who(NAMES[m.group(1).lower()]), t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def target(text_dir, out):
+    """One embedding per row of rows.parquet (target_protocol.json) into OUT/bge_target."""
+    b, o = f"{out}/bge", f"{out}/bge_target"; os.makedirs(o, exist_ok=True); p = pd.read_parquet(f"{b}/posts.parquet"); R = pd.read_parquet(f"{b}/rows.parquet")
+    d = pd.read_parquet(f"{text_dir}/items.parquet"); d = d[d.time_ok & d.coins.str.len().between(1, 5) & (d.published < "2026-11-26")]; f = (d.title.fillna("") + "\n" + d.text.fillna("")).str.strip()
+    raw = {(s, t, tuple(c)): x for s, t, c, x in zip(d.source, d.published, d.coins, f)}; txt = [raw.get((s, t, tuple(c))) for s, t, c in zip(p.source, p.published, p.coins)]; print("posts", len(p), "raw text missing", sum(x is None for x in txt), flush=True)
+    T = [mask_for(txt[i][:1200], p.coins[i], a) if txt[i] else p.masked[i] for i, a in zip(R.post, R.asset)]; m = p.coins.str.len().to_numpy()[R.post] > 1
+    for i in np.flatnonzero(m)[[100, 3000, 9000, 15000]]: print("  ", R.asset[i], "|", T[i][:160])
+    u, inv = np.unique(np.array(T, dtype=object).astype(str), return_inverse=True); print("rows", len(T), "unique texts", len(u), flush=True); np.save(f"{o}/e.npy", encode(list(u), b, 768, True)[inv])
+    R.assign(post=np.arange(len(R)), multi=m).to_parquet(f"{o}/rows.parquet"); print("TARGET DONE", flush=True)
+
+
 def main(text_dir, out):
     import onnxruntime as ort
     from tokenizers import Tokenizer
@@ -85,4 +107,4 @@ def main(text_dir, out):
 
 
 if __name__ == "__main__":
-    {"full": full, "bge": bge}.get(sys.argv[3] if len(sys.argv) > 3 else "", main)(*map(os.path.expanduser, sys.argv[1:3]))
+    {"full": full, "bge": bge, "target": target}.get(sys.argv[3] if len(sys.argv) > 3 else "", main)(*map(os.path.expanduser, sys.argv[1:3]))
