@@ -227,6 +227,8 @@ STOP = {"USD", "USDT", "USDC", "API", "UTC", "KRW", "NEW", "THE", "AND", "FOR", 
         "SUN", "NOT", "ANT", "COIN", "MAX", "NEAR", "OP", "S", "W", "TRUMP", "BANK", "LIFE", "FUN", "WIN", "BIG", "TOP", "KEY", "SAFE", "REAL", "ME",
         "ACT", "MOVE", "HOOK", "PEOPLE", "PUMP", "NEIRO", "DOGS", "HOT", "CAT", "GOAT", "TURBO", "MAGIC", "USUAL", "CORE", "FLOW", "RENDER", "BAND",
         "POWER", "STORY", "SONIC", "PORTAL", "SPACE", "HIGH", "LOW", "UP", "DOWN", "IN", "ON", "AT", "IS", "IT", "OR", "BY", "TO", "US", "EU", "UK"}
+GENERIC = {"USD", "USDT", "USDC", "API", "UTC", "KRW", "NEW", "THE", "AND", "FOR", "ALL", "ETF", "SEC", "CEO", "NFT", "DEX", "CEX", "VIP", "APR",
+           "UP", "DOWN", "HIGH", "LOW", "IN", "ON", "AT", "IS", "IT", "OR", "BY", "TO", "US", "EU", "UK", "EEA", "HK", "P2P", "OTC", "TRADFI", "AI"}
 SAFE_BARE = {"BTC", "ETH", "SOL", "XRP", "DOGE", "HYPE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX", "TON", "ARB", "POL", "MATIC", "APT", "TIA", "INJ",
              "UNI", "AAVE", "PEPE", "BONK", "SHIB", "WLD", "ENA", "JUP", "PENDLE", "ONDO", "SUI", "SEI", "XLM", "HBAR", "KAS", "XMR", "FIL", "ATOM",
              "ALGO", "XTZ", "BERA", "STRK", "PYTH", "JTO", "RAY", "TAO", "FET", "VIRTUAL", "FARTCOIN", "PENGU", "BNB", "ICP", "ETC", "BCH", "CRV",
@@ -248,8 +250,9 @@ def coins_in(text: str, venue: str, uni: set) -> list:
     posts, only a short list of unambiguous majors and their names. Upper-casing headlines make anything looser unsafe."""
     strong = set(re.findall(r"\$([A-Za-z][A-Za-z0-9]{1,14})\b", text)) | set(re.findall(r"\(([A-Z0-9]{2,15})\)", text))
     strong |= set(SUFFIX.findall(text)) | set(PAIR.findall(text))
-    if venue != "tg" or text.startswith(("Binance", "Bybit", "OKX")):
-        weak = set(re.findall(r"\b([A-Z][A-Z0-9]{1,14})\b", text))
+    if venue != "tg" or text.startswith(("Binance", "Bybit", "OKX")):                # exchange notices list tickers as such
+        weak = {x for x in re.findall(r"\b([A-Z][A-Z0-9]{1,14})\b(?![-Ⓢ]M)", text) if x not in GENERIC}
+        return sorted({x.upper() for x in strong | weak if x.upper() in uni and x.upper() not in GENERIC})
     else:
         weak = {x for x in re.findall(r"\b([A-Z][A-Z0-9]{1,14})\b", text) if x in SAFE_BARE}
         low = text.lower(); weak |= {t for n, t in NAMES.items() if re.search(rf"\b{re.escape(n)}\b", low)}
