@@ -15,6 +15,7 @@ Telegram posts can be edited after publication; the web preview shows the latest
 live collector keeps the version first seen."""
 from __future__ import annotations
 import fcntl, html, json, os, re, sys, time, urllib.parse, urllib.request
+from http.cookiejar import CookieJar
 import numpy as np, pandas as pd
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -34,12 +35,15 @@ def now_ms() -> int:
 PATIENT = True                                            # backfill waits out rate limits; the cron collector gives up quickly
 
 
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))   # keeps Cloudflare's bot cookie (Upbit)
+
+
 def http(url, headers=None):
     tries = 6 if PATIENT else 2
     for k in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with OPENER.open(req, timeout=30) as r:
                 return r.read()
         except Exception as e:
             code = getattr(e, "code", None)
@@ -110,7 +114,7 @@ def telegram(channel, before=None):
 SOURCES = {**{f"binance:{c}": ("binance", c) for c in BINANCE}, **{f"bybit:{c}": ("bybit", c) for c in BYBIT}, **{f"okx:{c}": ("okx", c) for c in OKX},
            **{f"upbit:{c}": ("upbit", c) for c in UPBIT}, **{f"tg:{c}": ("telegram", c) for c in CHANNELS}}
 FETCH = {"binance": binance, "bybit": bybit, "okx": okx, "upbit": upbit}
-PAUSE = {"binance": 2.5, "bybit": 0.8, "okx": 1.0, "upbit": 2.5, "telegram": 1.5}
+PAUSE = {"binance": 2.5, "bybit": 0.8, "okx": 1.0, "upbit": 10.0, "telegram": 1.5}   # Upbit (Cloudflare) allows about one request per 5-10 s
 
 
 # ---------------------------------------------------------------- storage
