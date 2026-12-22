@@ -181,7 +181,12 @@ def backfill_one(out, source):
         before = st.get("before")
         while True:
             items = telegram(arg, before)
+            for _ in range(4):                                  # an empty page mid-history is a hiccup, not the start of the channel
+                if items or before is None or before <= 1:
+                    break
+                time.sleep(30); items = telegram(arg, before)
             if not items:
+                log(out, f"backfill {source}: empty page before id {before}; treating it as the start of the channel")
                 break
             n += append(out, source, items, False, seen)
             oldest = min(items, key=lambda x: int(x["id"])); before = int(oldest["id"])
