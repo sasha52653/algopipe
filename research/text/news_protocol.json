@@ -1,0 +1,18 @@
+{
+ "name": "a separate model trained on news embeddings", "frozen": "2026-12-22, before any embedding-to-return fit",
+ "seen_before": "announcement event study (failed); 12 text inputs added to model C (failed: Sharpe 2.54 against 2.81)",
+ "encoder": "all-MiniLM-L6-v2 (2021), frozen, 384 numbers per post, same masking of coin names, tickers and numbers; time_ok, unedited, no Korean text; a post counts from 5 minutes after publication",
+ "A_coin_model": {
+  "sample": "one row per post and tagged coin (1-5 coins; BTC excluded, it is most of the market the target is measured against); repeated headlines within 24h dropped; coin's Binance perp at least 7 days old with $1M average daily volume over 7 days",
+  "entry": "the first 4h bar close at or after the post counts", "target": "coin return minus the equal-weighted return of the eligible coins, over the next 24h (primary), 4h and 72h (reported), divided by the coin's trailing 30-day volatility, clipped at +-4",
+  "models": "ridge on the 384 numbers (primary; penalty chosen on the last 20% of each training window); LightGBM on 32 principal components (reported)",
+  "walk_forward": "from 2021 posts; first test 2023-01-01, refit every 90 days on rows whose target ended before the refit, to 2026-11-25",
+  "trade": "per coin and bar the mean score of its posts; long if above the 80th, short if below the 20th percentile of the scores on the training window's last 20% (out of that fit); hold 24h; market-hedged; 40 bps round trip",
+  "rule": "PASS if all hold for ridge at 24h: (1) daily mean of standardised score x target has NW t (3 lags) >= 2 and is positive in both halves (2023-24, 2025-26); (2) the mean net trade is > 0 with t by day >= 2; (3) the first statistic exceeds 95% of 40 placebo fits with embeddings shuffled between posts of the same month; (4) net > 0 on coins trading on Hyperliquid then. Otherwise FAIL."
+ },
+ "B_market_model": {
+  "sample": "one row per day at 00:00 UTC: mean embedding of every post of the last 24h, coin-tagged or not", "target": "BTC's next 24h return over its trailing 30-day volatility", "model": "ridge, same walk-forward",
+  "rule": "PASS if long/short by the score's sign, 10 bps per change of side one way, earns net t >= 2 and is positive in both halves"
+ },
+ "reported": "rank IC, partial IC after the coin's own last 24h and 7d returns, all horizons, both halves"
+}
