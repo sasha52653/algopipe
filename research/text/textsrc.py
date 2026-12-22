@@ -289,8 +289,8 @@ def build(out):
                     pass
     d = pd.DataFrame(rows)
     d["live"] = d["first_seen_ms"].notna()
-    if d["live"].any():                                   # items published before the collector first ran were not "first seen" by it
-        start = d.loc[d["live"], "first_seen_ms"].min()
+    if d["live"].any():                                   # items published before the collector first ran on a source were not "first seen" by it
+        start = d["source"].map(d.loc[d["live"]].groupby("source")["first_seen_ms"].min())
         old = d["live"] & (d["published_ms"] < start - 600_000)
         d.loc[old, "first_seen_ms"] = np.nan; d.loc[old, "live"] = False
     d = d.sort_values(["source", "id", "live"], ascending=[True, True, False]).drop_duplicates(["source", "id"], keep="first")
