@@ -97,7 +97,7 @@ def telegram(channel, before=None):
         fwd = re.search(r'tgme_widget_message_forwarded_from_name[^>]*>(?:<span[^>]*>)?([^<]*)', body)
         links = re.findall(r'<a href="(https?://[^"]+)"', tx.group(1)) if tx else []
         out.append({"id": mid, "published_ms": int(pd.Timestamp(tm.group(1)).value // 10**6), "title": "", "text": _clean(tx.group(1)) if tx else "",
-                    "url": f"https://t.me/{name}/{mid}", "edited": "tgme_widget_message_edited" in body or ">edited<" in body,
+                    "url": f"https://t.me/{name}/{mid}", "edited": re.search(r'tgme_widget_message_meta">\s*edited', body) is not None,
                     "views": views.group(1) if views else None, "extra": {"forwarded_from": html.unescape(fwd.group(1)).strip() if fwd else None, "links": links[:10],
                                                                          "channel": name}})
     return sorted(out, key=lambda x: -int(x["id"]))
@@ -223,21 +223,45 @@ def universe(out, refresh=False):
     json.dump(sorted(names), open(p, "w")); return names
 
 
-STOP = {"USD", "USDT", "USDC", "API", "UTC", "KRW", "BTC/USDT", "NEW", "THE", "AND", "FOR", "ALL", "ETF", "SEC", "CEO", "NFT", "DEX", "CEX", "AI"}
+STOP = {"USD", "USDT", "USDC", "API", "UTC", "KRW", "NEW", "THE", "AND", "FOR", "ALL", "ETF", "SEC", "CEO", "NFT", "DEX", "CEX", "AI", "ONE", "GAS",
+        "SUN", "NOT", "ANT", "COIN", "MAX", "NEAR", "OP", "S", "W", "TRUMP", "BANK", "LIFE", "FUN", "WIN", "BIG", "TOP", "KEY", "SAFE", "REAL", "ME",
+        "ACT", "MOVE", "HOOK", "PEOPLE", "PUMP", "NEIRO", "DOGS", "HOT", "CAT", "GOAT", "TURBO", "MAGIC", "USUAL", "CORE", "FLOW", "RENDER", "BAND",
+        "POWER", "STORY", "SONIC", "PORTAL", "SPACE", "HIGH", "LOW", "UP", "DOWN", "IN", "ON", "AT", "IS", "IT", "OR", "BY", "TO", "US", "EU", "UK"}
+SAFE_BARE = {"BTC", "ETH", "SOL", "XRP", "DOGE", "HYPE", "ADA", "AVAX", "LINK", "DOT", "LTC", "TRX", "TON", "ARB", "POL", "MATIC", "APT", "TIA", "INJ",
+             "UNI", "AAVE", "PEPE", "BONK", "SHIB", "WLD", "ENA", "JUP", "PENDLE", "ONDO", "SUI", "SEI", "XLM", "HBAR", "KAS", "XMR", "FIL", "ATOM",
+             "ALGO", "XTZ", "BERA", "STRK", "PYTH", "JTO", "RAY", "TAO", "FET", "VIRTUAL", "FARTCOIN", "PENGU", "BNB", "ICP", "ETC", "BCH", "CRV",
+             "LDO", "MKR", "RUNE", "SAND", "MANA", "GALA", "AXS", "IMX", "ORDI", "WIF", "FLOKI", "ZEC", "DYDX", "GMX", "SNX", "COMP", "EIGEN", "ZRO",
+             "AERO", "MORPHO", "KAITO", "IP", "MON", "PURR", "XPL", "ASTER", "LINEA", "WLFI", "MNT", "OKB", "CRO", "LEO", "HNT", "GRT", "QNT", "VET"}
+NAMES = {"bitcoin": "BTC", "ethereum": "ETH", "ether": "ETH", "solana": "SOL", "ripple": "XRP", "dogecoin": "DOGE", "hyperliquid": "HYPE",
+         "cardano": "ADA", "avalanche": "AVAX", "chainlink": "LINK", "polkadot": "DOT", "litecoin": "LTC", "toncoin": "TON", "arbitrum": "ARB",
+         "aptos": "APT", "celestia": "TIA", "injective": "INJ", "uniswap": "UNI", "shiba inu": "SHIB", "worldcoin": "WLD", "ethena": "ENA",
+         "pendle": "PENDLE", "ondo": "ONDO", "stellar": "XLM", "hedera": "HBAR", "kaspa": "KAS", "monero": "XMR", "filecoin": "FIL", "cosmos": "ATOM",
+         "algorand": "ALGO", "tezos": "XTZ", "berachain": "BERA", "starknet": "STRK", "bittensor": "TAO", "fartcoin": "FARTCOIN", "pudgy penguins": "PENGU",
+         "bnb chain": "BNB", "bitcoin cash": "BCH", "ethereum classic": "ETC", "zcash": "ZEC", "dydx": "DYDX", "eigenlayer": "EIGEN", "layerzero": "ZRO",
+         "morpho": "MORPHO", "monad": "MON", "plasma": "XPL", "world liberty": "WLFI", "mantle": "MNT", "cronos": "CRO", "dogwifhat": "WIF", "jupiter": "JUP"}
+SUFFIX = re.compile(r"\b(?:1000+|1M)?([A-Z][A-Z0-9]{1,14}?)(?:USDT|USDC|BUSD|PERP)\b")
+PAIR = re.compile(r"\b(?:1000+|1M)?([A-Z][A-Z0-9]{1,14})/(?:USDT|USDC|USD|KRW|BTC|ETH|USD1)\b")
 
 
-def coins_in(text: str, title_list: bool, uni: set) -> list:
-    """$CASHTAGS and (TICKER) anywhere; bare tickers only in exchange titles, where they are listed as such."""
-    c = set(re.findall(r"\$([A-Za-z][A-Za-z0-9]{1,14})\b", text)) | set(re.findall(r"\(([A-Z0-9]{2,15})\)", text))
-    if title_list:
-        c |= set(re.findall(r"\b([A-Z][A-Z0-9]{1,14})\b", text))
-    c = {x.upper() for x in c}
-    return sorted(x for x in c if x in uni and x not in STOP)
+def coins_in(text: str, venue: str, uni: set) -> list:
+    """$CASHTAGS, (TICKER), XYZUSDT and XYZ/USDT anywhere; bare tickers in exchange titles (where coins are listed as such) and, in other
+    posts, only a short list of unambiguous majors and their names. Upper-casing headlines make anything looser unsafe."""
+    strong = set(re.findall(r"\$([A-Za-z][A-Za-z0-9]{1,14})\b", text)) | set(re.findall(r"\(([A-Z0-9]{2,15})\)", text))
+    strong |= set(SUFFIX.findall(text)) | set(PAIR.findall(text))
+    if venue != "tg" or text.startswith(("Binance", "Bybit", "OKX")):
+        weak = set(re.findall(r"\b([A-Z][A-Z0-9]{1,14})\b", text))
+    else:
+        weak = {x for x in re.findall(r"\b([A-Z][A-Z0-9]{1,14})\b", text) if x in SAFE_BARE}
+        low = text.lower(); weak |= {t for n, t in NAMES.items() if re.search(rf"\b{re.escape(n)}\b", low)}
+    quote = {"USD", "USDT", "USDC", "KRW", "BUSD", "USD1"}
+    return sorted({x.upper() for x in strong if x.upper() in uni and x.upper() not in quote} | {x.upper() for x in weak if x.upper() in uni and x.upper() not in STOP})
 
 
-KEYS = [("delist", r"delist|거래지원 종료|remove|cease"), ("monitoring", r"monitoring tag|유의 종목|investment warning|caution"),
-        ("perp_listing", r"perpetual|futures will launch|usdⓈ-m|contract"), ("spot_listing", r"will list|listing|디지털 자산 추가|now available|new listing"),
-        ("airdrop", r"airdrop|hodler|launchpool|megadrop"), ("hack", r"hack|exploit|drain|stolen"), ("unlock", r"unlock")]
+KEYS = [("delist", r"delist|거래지원 종료|will remove|to remove|removal of|cease trading"), ("monitoring", r"monitoring tag|유의 종목|investment warning|seed tag"),
+        ("perp_listing", r"perpetual|futures will (?:launch|list)|delivery contract|usdⓈ-m"),
+        ("spot_listing", r"will list|to list|\blists\b|listing|디지털 자산 추가|신규 거래지원|마켓 추가|now available|new listing"),
+        ("airdrop", r"airdrop|hodler|launchpool|megadrop"), ("migration", r"migration|token swap|rebrand"),
+        ("hack", r"\bhack(?:ed|er|ers)?\b|\bexploit(?:ed)?\b|\bdrain(?:ed)?\b|stolen"), ("unlock", r"\bunlock")]
 
 
 def build(out):
@@ -255,7 +279,7 @@ def build(out):
     d["venue"] = d["source"].str.split(":").str[0]
     d["channel"] = np.where(d["venue"] == "tg", d["source"].str.split(":").str[1], None)
     full = (d["title"].fillna("") + "\n" + d["text"].fillna("")).str.strip()
-    d["coins"] = [coins_in(t, v != "tg", uni) for t, v in zip(full, d["venue"])]
+    d["coins"] = [coins_in(t, v, uni) for t, v in zip(full, d["venue"])]
     low = full.str.lower(); d["kind"] = None
     for k, pat in KEYS[::-1]:
         d.loc[low.str.contains(pat, regex=True), "kind"] = k
