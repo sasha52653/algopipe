@@ -5,14 +5,17 @@ platform and, for items the live collector saw, the time we first saw it.
 Layout under OUT (default ~/algopipe-research/text):
   raw/<source>.jsonl     one item per line, append-only: source, id, published_ms, first_seen_ms (None if backfilled), fetched_ms,
                          title, text, url, edited, views, extra
-  items.parquet          all sources, deduplicated (the earliest sighting wins), with coin tags and a rough kind
-  universe.json          tickers used for tagging (Hyperliquid perps, Binance USDT perps)
+  items.parquet          all sources, deduplicated (a live sighting wins), with coin tags, a rough kind and time_ok
+  universe.json          tickers used for tagging (Hyperliquid and Binance perps, live and from the research price panels)
+  code/                  the copy cron runs (updated deliberately, like the paper checkout); code/COMMIT names its commit
 Commands:
   textsrc.py backfill OUT [SOURCE ...]   all history the APIs give; Telegram back to 2021-01-01; resumable
   textsrc.py collect OUT                 newest page of every source; new items get first_seen_ms = now (run from cron)
   textsrc.py build OUT                   rebuild items.parquet (and refresh universe.json once a day)
-Telegram posts can be edited after publication; the web preview shows the latest version and whether it was edited. Only the
-live collector keeps the version first seen."""
+Point-in-time caveats: Telegram posts can be edited after publication; the web preview shows the latest version and whether it was
+edited, and only the live collector keeps the version first seen. Deleted posts are missing from backfilled history. OKX restamped
+its old notices when it moved its help centre (2023-03-03): those rows have time_ok = False, and OKX history is usable from 2024.
+Binance's releaseDate checks out against Binance's own Telegram channel (posted a median 0.5-1 min later, 91-98% within 5 min)."""
 from __future__ import annotations
 import fcntl, html, json, os, re, sys, time, urllib.parse, urllib.request
 from http.cookiejar import CookieJar
@@ -344,11 +347,18 @@ def build(out):
     head = full.str.split("\n", n=1).str[0].str[:240]                       # a post's first line is its headline; digests mention everything below it
     d["kind"] = kinds(d["title"].fillna("").where(d["venue"] != "tg", head))   # exchange notices: title only (bodies are empty or boilerplate)
     d["published"] = pd.to_datetime(d["published_ms"], unit="ms"); d["first_seen"] = pd.to_datetime(d["first_seen_ms"], unit="ms")
+    # bulk re-imports carry the import date, not the publication date (OKX moved its help centre on 2023-03-03 and restamped ~480 old
+    # notices); a day with 50+ items and 20x the source's usual daily count is treated as one, and its items get time_ok = False
+    day = d["published"].dt.floor("D"); per = d.groupby([d["source"], day])["id"].transform("size")
+    usual = d["source"].map(per.groupby(d["source"]).median())
+    d["time_ok"] = ~((per >= 50) & (per >= 20 * usual))
     d["lag_s"] = (d["first_seen_ms"] - d["published_ms"]) / 1000
-    keep = ["source", "venue", "channel", "id", "published", "first_seen", "lag_s", "live", "kind", "coins", "title", "text", "url", "edited", "views"]
+    keep = ["source", "venue", "channel", "id", "published", "time_ok", "first_seen", "lag_s", "live", "kind", "coins", "title", "text", "url", "edited",
+            "views"]
     d = d[keep].sort_values("published").reset_index(drop=True)
     d.to_parquet(os.path.join(out, "items.parquet"), index=False)
     s = d.groupby("source").agg(n=("id", "size"), first=("published", "min"), last=("published", "max"), live=("live", "sum"),
+                                time_ok=("time_ok", "mean"),
                                 tagged=("coins", lambda x: float(np.mean([len(c) > 0 for c in x]))))
     log(out, "build: " + json.dumps({"items": int(len(d)), "sources": int(len(s))}))
     return s
