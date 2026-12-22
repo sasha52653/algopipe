@@ -1,0 +1,12 @@
+{
+ "name": "price + news model, and an audit of the news pipeline", "frozen": "2026-12-22, before any run of this version",
+ "seen_before": "news_protocol.json results: news-only ridge IC 0.039 at 24h (t 3.5), 60-80% of it coin identity, no profit after 40 bps. The 2023-26 window has therefore been read for news already.",
+ "changes": "entry 3 minutes after publication on 1m prices (was next 4h bar); numbers kept in the text, only coin names and tickers masked; encoder BAAI/bge-base-en-v1.5 (September 2023, before the test window) instead of MiniLM (2021); positions sized by 1/volatility like the target; costs 23 bps round trip (measured 6.5 a side on the coin, 5 a side on the hedge), 40 reported",
+ "rows": "post x tagged coin, as before (1-5 coins, no BTC, eligible perps). 2021-22 rows use 4h bars (train only); 2023+ rows 1m prices",
+ "target": "coin return minus the equal-weighted 1m-panel return, from entry over 1h, 4h, 24h (primary), 72h, over 30-day volatility, clipped at +-4",
+ "price_inputs": "relative returns over 4h, 1d, 3d, 7d, 30d; volatility; volume surge; dollar volume; taker imbalance 1d and 3d; funding 3d; BTC 1d and 7d; the coin's move from 60 to 5 minutes before the post and from 5 minutes before it to entry",
+ "models": {"inputs": ["price", "news", "price+news"], "learners": "fusion net (primary): each input block through its own small layer, joined, 5 seeds averaged, early stopping on the last 20% of training; ridge; LightGBM (news as 32 principal components)"},
+ "walk_forward": "test 2024-01-01 to 2026-11-25, refit every 90 days on rows whose target ended before",
+ "rule": "for the fusion net at 24h: IC EDGE if price+news has daily statistic t >= 2 and positive in both halves (2024 to mid-2025, after). NEWS ADDS if price+news minus price has t >= 2. TRADABLE if top/bottom fifth trades sized by 1/vol earn > 0 net of 23 bps with t >= 2, positive in both halves, and > 0 on Hyperliquid coins.",
+ "audit": ["planted signal: targets shuffled, then a signal of IC 0.05 along one random direction of the embedding added; the news ridge must recover it", "delay curve: news-only ridge at 24h with entry 0, 3, 15, 60, 240 minutes after publication", "face validity: the mean score of delisting, hack and listing posts"]
+}
