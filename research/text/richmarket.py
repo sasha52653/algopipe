@@ -15,10 +15,10 @@ def rows(D):
     from bt.features import Context
     R = pd.read_parquet(f"{D}/rows.parquet"); pub = R["pub"].to_numpy(); a = R.asset.to_numpy(); X = {}
     # model C's inputs on the Binance panel
-    P = I5.pilot("pilots/council_tf_11.json", "rich", history=True); s = I5.spec_for(P, "base"); cols = s["signal"]["model_spec"]["features"]["columns"]
+    P = I5.pilot("pilots/council_tf_11.json", "main"); P.refit = dict(P.refit, seeds=list(range(16))); s = I5.spec_for(P, "base"); cols = s["signal"]["model_spec"]["features"]["columns"]
     mc = P.ml_signal(s); _, mv, cx = I5.context(P, s); mt = np.asarray(mv.times, np.int64); ma = [asset_of(i, {}) for i in mv.instruments]; i = np.searchsorted(mt, pub, side="right") - 1; j = pd.Index(ma).get_indexer(a) if len(set(ma)) == len(ma) else np.array([ma.index(x) if x in ma else -1 for x in a])
     z = np.where(cx.universe, np.asarray(mc, float), np.nan); X["mc"] = np.where((i >= 0) & (j >= 0) & (pub - mt[np.maximum(i, 0)] < H4 + MIN), z[np.maximum(i, 0), j], np.nan); print("model C score on", int(np.isfinite(X["mc"]).sum()), "rows", flush=True)
-    P.sess.panels.clear(); P.sess.ctx.clear(); del mv, cx, mc, z; gc.collect()
+    del P, mv, cx, mc, z; gc.collect(); P = I5.pilot("pilots/council_tf_11.json", "rich", history=True)      # Binance bars since December 2020
     pn = P.sess.panel("bn_dev"); mv = pn.main_view(); uni = {k: v for k, v in s["universe"].items() if k not in ("venue", "kind")}; cx = Context(mv, BU.universe_mask({"universe": uni}, mv), P.datas["bn_dev"].get("factor") or "binance:perp:BTCUSDT"); t = np.asarray(mv.times, np.int64)
     ins = pd.Series(list(mv.instruments)); ins = ins[~ins.str.contains(BAD)]; m = {}
     for k, v in ins.items(): m.setdefault(asset_of(v, {}), k)
