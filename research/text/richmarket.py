@@ -1,4 +1,4 @@
-"""Rich market data + news (rich_protocol.json, frozen before any run). Usage: rich.py rows|run DIR   (DIR holds fusion.py's rows.parquet, posts.parquet, e.npy)"""
+"""Rich market data + news (rich_protocol.json, frozen before any run). Usage: richmarket.py rows|run DIR   (DIR holds fusion.py's rows.parquet, posts.parquet, e.npy)"""
 import gc, glob, json, os, sys
 import numpy as np, pandas as pd, pyarrow.parquet as pq
 import fusion as F, newsmodel as N
