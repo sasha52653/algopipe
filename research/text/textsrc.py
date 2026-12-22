@@ -52,6 +52,8 @@ def http(url, headers=None):
             code = getattr(e, "code", None)
             if code == 404:
                 return None
+            if PATIENT:
+                print(time.strftime("%H:%M:%S"), f"retry {k + 1}: {code or str(e)[:60]} {url[:90]}", flush=True)
             time.sleep(min(600, (60 if code == 429 else 3) * 2 ** k) if PATIENT else 3)
     raise RuntimeError(f"giving up on {url}")
 
@@ -117,7 +119,7 @@ def telegram(channel, before=None):
 SOURCES = {**{f"binance:{c}": ("binance", c) for c in BINANCE}, **{f"bybit:{c}": ("bybit", c) for c in BYBIT}, **{f"okx:{c}": ("okx", c) for c in OKX},
            **{f"upbit:{c}": ("upbit", c) for c in UPBIT}, **{f"tg:{c}": ("telegram", c) for c in CHANNELS}}
 FETCH = {"binance": binance, "bybit": bybit, "okx": okx, "upbit": upbit}
-PAUSE = {"binance": 2.5, "bybit": 0.8, "okx": 1.0, "upbit": 20.0, "telegram": 1.5}   # Upbit (Cloudflare) blocks requests closer than ~10 s apart
+PAUSE = {"binance": 2.5, "bybit": 0.8, "okx": 1.0, "upbit": 45.0, "telegram": 1.5}   # Upbit (Cloudflare) throttles hard: one page per 45 s
 
 
 # ---------------------------------------------------------------- storage
@@ -350,7 +352,7 @@ def build(out):
     # bulk re-imports carry the import date, not the publication date (OKX moved its help centre on 2023-03-03 and restamped ~480 old
     # notices); a day with 50+ items and 20x the source's usual daily count is treated as one, and its items get time_ok = False
     day = d["published"].dt.floor("D"); per = d.groupby([d["source"], day])["id"].transform("size")
-    usual = d["source"].map(per.groupby(d["source"]).median())
+    usual = d["source"].map(d.groupby([d["source"], day]).size().groupby(level=0).median())     # median over days, not over rows
     d["time_ok"] = ~((per >= 50) & (per >= 20 * usual))
     d["lag_s"] = (d["first_seen_ms"] - d["published_ms"]) / 1000
     keep = ["source", "venue", "channel", "id", "published", "time_ok", "first_seen", "lag_s", "live", "kind", "coins", "title", "text", "url", "edited",
