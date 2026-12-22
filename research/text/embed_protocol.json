@@ -1,0 +1,16 @@
+{
+ "name": "does news text add anything to model C?", "frozen": "2026-12-22, before any text feature was built or any run made",
+ "baseline": "round 5's base: k1_combined on Hyperliquid (recipe of paper book top5_combined), same data, seeds, refits, costs and window (2024-10-01 04:00 to 2026-11-25)",
+ "posts": "research/text items.parquet: time_ok, not edited, no Korean text, 1 to 5 tagged coins, at least 20 characters after masking; same masked first line for the same coins within 24h: earliest only. A post counts from 5 minutes after publication.",
+ "masking": "URLs, @handles, numbers, tickers and coin names are replaced, so the encoder sees what happened and not to whom or when",
+ "encoder": "sentence-transformers/all-MiniLM-L6-v2, frozen (released 2021, before the first training row of 2022 and long before the test window); 384 numbers per post reduced to 8 by a PCA fitted on posts before 2024-10-01",
+ "inputs": "per coin and 4h bar, from its posts of the last 72h: pc0..pc7 (mean, weights halving every 24h), n24 and n72 (log of 1 + count), age (hours since the latest), surp (n72 against its own trailing 30-day mean). Missing when the coin had no post in 72h.",
+ "variants": {
+  "T1_text": "baseline + all 12 inputs (the candidate)",
+  "T2_counts": "baseline + n24, n72, age, surp only (attention without meaning; reported)",
+  "T3_placebo": "baseline + the 12 inputs as they stood 180 days earlier (noise floor)",
+  "T4_text_only": "a model on the 12 inputs alone (reported: IC only matters)"
+ },
+ "rule": "T1 against the baseline at $100k with measured costs, as in round 5: PASS if (1) Sharpe higher, (2) max drawdown at the baseline's volatility not larger, (3) paired equal-volatility difference NW t >= 2, and (4) T1's Sharpe above T3_placebo's. PROMISING (keep collecting, no change to paper) if (1), (2), (4) hold and the per-bar IC difference has NW t (18 lags) >= 2. Otherwise FAIL.",
+ "limits": "one two-year window read many times already; Telegram history misses deleted posts; exchange titles without article text; one encoder and one feature set, no tuning"
+}
