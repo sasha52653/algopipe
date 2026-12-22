@@ -71,7 +71,7 @@ def rows(D):
     del S; gc.collect()
     # 1m flow around the post (bars are stamped at their end); coins of the 1m panel only
     for n in ("vol60", "imb60", "vol8", "imb8"): X["x_" + n] = np.full(len(R), np.nan)
-    pm = -(-pub // MIN) * MIN; days = pd.Series(np.arange(len(R))[pub >= F.Y23]).groupby((pm[pub >= F.Y23] - 60 * MIN) // N.DAY).apply(lambda v: v.to_numpy())
+    pm = -(-pub // MIN) * MIN; days = {} if not (pub >= F.Y23).any() else pd.Series(np.arange(len(R))[pub >= F.Y23]).groupby((pm[pub >= F.Y23] - 60 * MIN) // N.DAY).apply(lambda v: v.to_numpy())
     for d0, ix in days.items():
         o = []
         for d in (d0, d0 + 1):

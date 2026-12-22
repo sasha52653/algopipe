@@ -1,0 +1,16 @@
+{
+ "name": "a separate model for large coins", "frozen": "2026-12-23, before any run",
+ "why": "post-hoc finding on news rows: model C's own 64 inputs, retrained on large-coin-heavy rows for the 24h return against the market, had IC 0.11 on ETH and 0.05 on five others where model C has none. Found after looking, only at news times; 2024-26 has been read for it, 2023 has not.",
+ "universe": "at every 4h bar the 10 coins with the highest median daily dollar volume of the last 90 days on Binance perps (at least 30 days of history), without BTC, stablecoins, indices, metals and equities. Membership uses past data only.",
+ "market": "equal-weighted basket of the top 50 by the same measure; the hedge leg is this basket",
+ "target": "coin return minus the basket's over the next 24h (6 bars), over 30-day volatility, clipped at +-4",
+ "models": {"L1": "LightGBM on model C's 64 inputs (primary)", "L2": "the same plus 33 inputs: open interest, positioning, funding, premium, spot, Coinbase and Korean premium",
+            "learner": "settings of the diagnostic that produced the finding: 200 trees, rate 0.03, 15 leaves, min 200 rows a leaf, 8 seeds averaged; no tuning"},
+ "walk_forward": "trained on the large coins' rows since March 2021, first test 2023-01-01, refit every 90 days on rows whose target ended before, to 2026-11-25",
+ "book": "each bar a target weight of prediction / spread of training predictions (clipped at +-2) x 1% / volatility / 10 per coin; the position is the average of the last 6 targets (24h hold); the net is hedged with the basket; 6.5 bps a side on every change of weight, actual funding",
+ "rule_L1": ["1. Binance 2023-01 to 2026-11: net daily t (Newey-West, 5 lags) >= 2, and positive in both 2023-24 and 2025-26", "2. the same signals on Hyperliquid prices and funding, October 2024 on: net > 0",
+             "3. not just a size tilt: what remains after regressing on the same book with constant +1 predictions (long large coins, short the basket) has t >= 2 on Binance", "4. a 70/30 risk-weighted mix of model C (round 5 base) and this book has a higher Sharpe than model C alone on Hyperliquid, October 2024 on"],
+ "rule_L2": "adopted instead of L1 only if it passes the same four and beats L1 with a paired equal-volatility t >= 2",
+ "reported_not_judged": "IC by coin group, results without ETH, one bar (4h) later entry, 10.4 bps a side, by year, correlation with model C",
+ "after": "a pass is a candidate for a paper book, which needs the user's word"
+}
