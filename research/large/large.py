@@ -7,7 +7,7 @@ import improve4 as I4
 from bt.data.panel import asset_of
 RAW, H4, DAY, Q = N.RAW, N.H4, N.DAY, N.Q; ts = lambda x: pd.Timestamp(x).value
 W0, MID, END, HL0, FROM = map(ts, ("2023-01-01", "2025-01-01", "2026-11-25", "2024-10-01 04:00", "2021-03-01")); TOP, BASK, K = 10, 50, 6
-OUT = {"BTC", "USDC", "FDUSD", "BTCDOM", "DEFI", "FOOTBALL", "BLUEBIRD", "XAU", "XAG", "PAXG", "XAUT", "XPT", "XPD"}
+OUT = {"BTC", "USDC", "FDUSD", "BTCDOM", "DEFI", "FOOTBALL", "BLUEBIRD", "XAU", "XAG", "PAXG", "XAUT", "XPT", "XPD", "BZ", "QQQ", "SPY", "SAMSUNG", "SKHYNIX", "DOTECO"}
 
 
 def market():
