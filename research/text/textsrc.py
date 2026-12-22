@@ -114,7 +114,7 @@ def telegram(channel, before=None):
 SOURCES = {**{f"binance:{c}": ("binance", c) for c in BINANCE}, **{f"bybit:{c}": ("bybit", c) for c in BYBIT}, **{f"okx:{c}": ("okx", c) for c in OKX},
            **{f"upbit:{c}": ("upbit", c) for c in UPBIT}, **{f"tg:{c}": ("telegram", c) for c in CHANNELS}}
 FETCH = {"binance": binance, "bybit": bybit, "okx": okx, "upbit": upbit}
-PAUSE = {"binance": 2.5, "bybit": 0.8, "okx": 1.0, "upbit": 10.0, "telegram": 1.5}   # Upbit (Cloudflare) allows about one request per 5-10 s
+PAUSE = {"binance": 2.5, "bybit": 0.8, "okx": 1.0, "upbit": 20.0, "telegram": 1.5}   # Upbit (Cloudflare) blocks requests closer than ~10 s apart
 
 
 # ---------------------------------------------------------------- storage
