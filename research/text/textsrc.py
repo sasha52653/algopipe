@@ -1,0 +1,286 @@
+"""Point-in-time text for model C: exchange announcements (Binance, Bybit, OKX, Upbit, from their own APIs) and public Telegram
+channels (read through Telegram's public web preview, t.me/s/<channel>), stored with the time each item was published by the
+platform and, for items the live collector saw, the time we first saw it.
+
+Layout under OUT (default ~/algopipe-research/text):
+  raw/<source>.jsonl     one item per line, append-only: source, id, published_ms, first_seen_ms (None if backfilled), fetched_ms,
+                         title, text, url, edited, views, extra
+  items.parquet          all sources, deduplicated (the earliest sighting wins), with coin tags and a rough kind
+  universe.json          tickers used for tagging (Hyperliquid perps, Binance USDT perps)
+Commands:
+  textsrc.py backfill OUT [SOURCE ...]   all history the APIs give; Telegram back to 2021-01-01; resumable
+  textsrc.py collect OUT                 newest page of every source; new items get first_seen_ms = now (run from cron)
+  textsrc.py build OUT                   rebuild items.parquet (and refresh universe.json once a day)
+Telegram posts can be edited after publication; the web preview shows the latest version and whether it was edited. Only the
+live collector keeps the version first seen."""
+from __future__ import annotations
+import fcntl, html, json, os, re, sys, time, urllib.parse, urllib.request
+import numpy as np, pandas as pd
+
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+TG_CUTOFF = pd.Timestamp("2021-01-01").value // 10**6
+BINANCE = {"48": "listing", "161": "delisting", "49": "news", "128": "airdrop"}
+BYBIT = {"new_crypto": "listing", "delistings": "delisting"}
+OKX = {"announcements-new-listings": "listing", "announcements-delistings": "delisting", "announcements-trading-updates": "trading_update"}
+UPBIT = {"trade": "exchange_notice"}
+CHANNELS = ["binance_announcements", "bybit_announcements", "OKXAnnouncements", "upbit_news", "CoinMarketCapAnnouncements",
+            "wublockchainenglish", "WatcherGuru", "TreeNewsFeed", "tree_news", "EquationNews", "unfolded", "spotonchain", "cointelegraph"]
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def http(url, headers=None, tries=5, pause=1.0):
+    for k in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read()
+        except Exception as e:
+            code = getattr(e, "code", None)
+            if code == 404:
+                return None
+            time.sleep(min(120, (30 if code == 429 else 3) * (k + 1)))
+    raise RuntimeError(f"giving up on {url}")
+
+
+# ---------------------------------------------------------------- sources: each returns a list of raw items, newest first
+def binance(cat, page, size=50):
+    b = http(f"https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId={cat}&pageNo={page}&pageSize={size}")
+    if b is None:
+        return []
+    cats = json.loads(b)["data"]["catalogs"]
+    return [{"id": str(a["id"]), "published_ms": int(a["releaseDate"]), "title": a["title"], "text": "",
+             "url": f"https://www.binance.com/en/support/announcement/{a['code']}", "extra": {"code": a["code"], "catalog": cat}}
+            for a in (cats[0]["articles"] if cats else [])]
+
+
+def bybit(kind, page, limit=100):
+    d = json.loads(http(f"https://api.bybit.com/v5/announcements/index?locale=en-US&limit={limit}&page={page}&type={kind}"))
+    return [{"id": a["url"].rstrip("/").rsplit("-", 1)[-1], "published_ms": int(a.get("publishTime") or a["dateTimestamp"]), "title": a["title"],
+             "text": a.get("description") or "", "url": a["url"], "extra": {"tags": a.get("tags"), "date_ms": a.get("dateTimestamp"),
+                                                                             "start_ms": a.get("startDateTimestamp")}} for a in d["result"]["list"]]
+
+
+def okx(kind, page):
+    d = json.loads(http(f"https://www.okx.com/api/v5/support/announcements?annType={kind}&page={page}"))
+    det = d["data"][0]["details"] if d.get("data") else []
+    return [{"id": a["url"].rstrip("/").rsplit("/", 1)[-1], "published_ms": int(a["pTime"]), "title": a["title"], "text": "", "url": a["url"],
+             "extra": {"business_ms": int(a["businessPTime"]) if a.get("businessPTime") else None}} for a in det]
+
+
+def upbit(kind, page, per=20):
+    d = json.loads(http(f"https://api-manager.upbit.com/api/v1/announcements?os=web&page={page}&per_page={per}&category={kind}",
+                        {"Referer": "https://upbit.com/", "Origin": "https://upbit.com", "Accept": "application/json"}))
+    return [{"id": str(a["id"]), "published_ms": int(pd.Timestamp(a["first_listed_at"] or a["listed_at"]).value // 10**6), "title": a["title"], "text": "",
+             "url": f"https://upbit.com/service_center/notice?id={a['id']}", "extra": {"listed_at": a["listed_at"], "category": a.get("category")}}
+            for a in d["data"]["notices"]]
+
+
+_MSG = re.compile(r'<div class="tgme_widget_message [^"]*"[^>]*data-post="([^"/]+)/(\d+)"(.*?)(?=<div class="tgme_widget_message_wrap|\Z)', re.S)
+
+
+def _clean(fragment: str) -> str:
+    t = re.sub(r"<br\s*/?>", "\n", fragment); t = re.sub(r"<[^>]+>", "", t); return html.unescape(t).strip()
+
+
+def telegram(channel, before=None):
+    page = http(f"https://t.me/s/{channel}" + (f"?before={before}" if before else ""))
+    out = []
+    for name, mid, body in _MSG.findall((page or b"").decode("utf-8", "replace")):
+        tm = re.search(r'tgme_widget_message_date[^>]*>\s*<time datetime="([^"]+)"', body) or re.search(r'<time datetime="([^"]+)"', body)
+        if not tm:
+            continue
+        tx = re.search(r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', body, re.S)
+        views = re.search(r'<span class="tgme_widget_message_views">([^<]*)</span>', body)
+        fwd = re.search(r'tgme_widget_message_forwarded_from_name[^>]*>(?:<span[^>]*>)?([^<]*)', body)
+        links = re.findall(r'<a href="(https?://[^"]+)"', tx.group(1)) if tx else []
+        out.append({"id": mid, "published_ms": int(pd.Timestamp(tm.group(1)).value // 10**6), "title": "", "text": _clean(tx.group(1)) if tx else "",
+                    "url": f"https://t.me/{name}/{mid}", "edited": "tgme_widget_message_edited" in body or ">edited<" in body,
+                    "views": views.group(1) if views else None, "extra": {"forwarded_from": html.unescape(fwd.group(1)).strip() if fwd else None, "links": links[:10],
+                                                                         "channel": name}})
+    return sorted(out, key=lambda x: -int(x["id"]))
+
+
+SOURCES = {**{f"binance:{c}": ("binance", c) for c in BINANCE}, **{f"bybit:{c}": ("bybit", c) for c in BYBIT}, **{f"okx:{c}": ("okx", c) for c in OKX},
+           **{f"upbit:{c}": ("upbit", c) for c in UPBIT}, **{f"tg:{c}": ("telegram", c) for c in CHANNELS}}
+FETCH = {"binance": binance, "bybit": bybit, "okx": okx, "upbit": upbit}
+PAUSE = {"binance": 0.5, "bybit": 0.5, "okx": 0.7, "upbit": 2.0, "telegram": 1.5}
+
+
+# ---------------------------------------------------------------- storage
+def raw_path(out, source):
+    return os.path.join(out, "raw", source.replace(":", "__") + ".jsonl")
+
+
+def seen_ids(out, source) -> set:
+    p = raw_path(out, source); s = set()
+    if os.path.exists(p):
+        with open(p) as f:
+            for line in f:
+                try:
+                    s.add(json.loads(line)["id"])
+                except Exception:
+                    pass
+    return s
+
+
+def append(out, source, items, live: bool, seen: set) -> int:
+    new = [it for it in items if it["id"] not in seen]
+    if not new:
+        return 0
+    p = raw_path(out, source); os.makedirs(os.path.dirname(p), exist_ok=True); t = now_ms()
+    with open(p, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        for it in new:
+            f.write(json.dumps({"source": source, **it, "first_seen_ms": t if live else None, "fetched_ms": t,
+                                "edited": it.get("edited"), "views": it.get("views")}, ensure_ascii=False) + "\n")
+            seen.add(it["id"])
+        fcntl.flock(f, fcntl.LOCK_UN)
+    return len(new)
+
+
+def log(out, msg):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    print(line, flush=True)
+    with open(os.path.join(out, "text.log"), "a") as f:
+        f.write(line + "\n")
+
+
+# ---------------------------------------------------------------- backfill and live collection
+def backfill(out, sources=None):
+    for source in sources or list(SOURCES):
+        kind, arg = SOURCES[source]; seen = seen_ids(out, source); n = 0; t0 = time.time()
+        p_state = os.path.join(out, "state", source.replace(":", "__") + ".json"); os.makedirs(os.path.dirname(p_state), exist_ok=True)
+        st = json.load(open(p_state)) if os.path.exists(p_state) else {}
+        if st.get("done"):
+            continue
+        if kind == "telegram":
+            before = st.get("before")
+            while True:
+                items = telegram(arg, before)
+                if not items:
+                    break
+                n += append(out, source, items, False, seen)
+                oldest = min(items, key=lambda x: int(x["id"])); before = int(oldest["id"])
+                json.dump({"before": before, "oldest": oldest["published_ms"]}, open(p_state, "w"))
+                if oldest["published_ms"] < TG_CUTOFF or before <= 1:
+                    break
+                time.sleep(PAUSE[kind])
+        else:
+            page = st.get("page", 1)
+            while True:
+                items = FETCH[kind](arg, page)
+                if not items:
+                    break
+                n += append(out, source, items, False, seen); page += 1
+                json.dump({"page": page}, open(p_state, "w")); time.sleep(PAUSE[kind])
+        json.dump({**(json.load(open(p_state)) if os.path.exists(p_state) else {}), "done": True}, open(p_state, "w"))
+        log(out, f"backfill {source}: {n} new items, {len(seen)} total, {time.time() - t0:.0f}s")
+    log(out, "BACKFILL DONE")
+
+
+def collect(out):
+    tot = {}
+    for source, (kind, arg) in SOURCES.items():
+        try:
+            seen = seen_ids(out, source); n = 0
+            if kind == "telegram":
+                before = None
+                for _ in range(5):                                         # a busy channel can post more than a page between runs
+                    items = telegram(arg, before)
+                    k = append(out, source, items, True, seen); n += k
+                    if not items or k < len(items):
+                        break
+                    before = min(int(x["id"]) for x in items); time.sleep(1.0)
+            else:
+                n = append(out, source, FETCH[kind](arg, 1), True, seen)
+            tot[source] = n
+        except Exception as e:
+            tot[source] = f"error {str(e)[:80]}"
+        time.sleep(0.3 if kind != "telegram" else 1.0)
+    new = {k: v for k, v in tot.items() if v}
+    if new:
+        log(out, f"collect: {new}")
+
+
+# ---------------------------------------------------------------- normalized table with coin tags
+def universe(out, refresh=False):
+    p = os.path.join(out, "universe.json")
+    if os.path.exists(p) and not refresh and time.time() - os.path.getmtime(p) < 86400:
+        return set(json.load(open(p)))
+    req = urllib.request.Request("https://api.hyperliquid.xyz/info", data=b'{"type":"meta"}', headers={"Content-Type": "application/json", "User-Agent": UA})
+    hl = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    names = {u["name"] for u in hl["universe"]}
+    names |= {n[1:] for n in names if n.startswith("k") and n[1:].isupper()}
+    bn = json.loads(http("https://fapi.binance.com/fapi/v1/exchangeInfo"))
+    for s in bn["symbols"]:
+        b = s["baseAsset"]; names.add(b); m = re.match(r"^1000+([A-Z0-9]+)$", b)
+        if m:
+            names.add(m.group(1))
+    names = {n for n in names if len(n) >= 2}
+    json.dump(sorted(names), open(p, "w")); return names
+
+
+STOP = {"USD", "USDT", "USDC", "API", "UTC", "KRW", "BTC/USDT", "NEW", "THE", "AND", "FOR", "ALL", "ETF", "SEC", "CEO", "NFT", "DEX", "CEX", "AI"}
+
+
+def coins_in(text: str, title_list: bool, uni: set) -> list:
+    """$CASHTAGS and (TICKER) anywhere; bare tickers only in exchange titles, where they are listed as such."""
+    c = set(re.findall(r"\$([A-Za-z][A-Za-z0-9]{1,14})\b", text)) | set(re.findall(r"\(([A-Z0-9]{2,15})\)", text))
+    if title_list:
+        c |= set(re.findall(r"\b([A-Z][A-Z0-9]{1,14})\b", text))
+    c = {x.upper() for x in c}
+    return sorted(x for x in c if x in uni and x not in STOP)
+
+
+KEYS = [("delist", r"delist|거래지원 종료|remove|cease"), ("monitoring", r"monitoring tag|유의 종목|investment warning|caution"),
+        ("perp_listing", r"perpetual|futures will launch|usdⓈ-m|contract"), ("spot_listing", r"will list|listing|디지털 자산 추가|now available|new listing"),
+        ("airdrop", r"airdrop|hodler|launchpool|megadrop"), ("hack", r"hack|exploit|drain|stolen"), ("unlock", r"unlock")]
+
+
+def build(out):
+    uni = universe(out); rows = []
+    for fn in sorted(os.listdir(os.path.join(out, "raw"))):
+        with open(os.path.join(out, "raw", fn)) as f:
+            for line in f:
+                try:
+                    rows.append(json.loads(line))
+                except Exception:
+                    pass
+    d = pd.DataFrame(rows)
+    d["live"] = d["first_seen_ms"].notna()
+    d = d.sort_values(["source", "id", "live"], ascending=[True, True, False]).drop_duplicates(["source", "id"], keep="first")
+    d["venue"] = d["source"].str.split(":").str[0]
+    d["channel"] = np.where(d["venue"] == "tg", d["source"].str.split(":").str[1], None)
+    full = (d["title"].fillna("") + "\n" + d["text"].fillna("")).str.strip()
+    d["coins"] = [coins_in(t, v != "tg", uni) for t, v in zip(full, d["venue"])]
+    low = full.str.lower(); d["kind"] = None
+    for k, pat in KEYS[::-1]:
+        d.loc[low.str.contains(pat, regex=True), "kind"] = k
+    d["published"] = pd.to_datetime(d["published_ms"], unit="ms"); d["first_seen"] = pd.to_datetime(d["first_seen_ms"], unit="ms")
+    d["lag_s"] = (d["first_seen_ms"] - d["published_ms"]) / 1000
+    keep = ["source", "venue", "channel", "id", "published", "first_seen", "lag_s", "live", "kind", "coins", "title", "text", "url", "edited", "views"]
+    d = d[keep].sort_values("published").reset_index(drop=True)
+    d.to_parquet(os.path.join(out, "items.parquet"), index=False)
+    s = d.groupby("source").agg(n=("id", "size"), first=("published", "min"), last=("published", "max"), live=("live", "sum"),
+                                tagged=("coins", lambda x: float(np.mean([len(c) > 0 for c in x]))))
+    log(out, "build: " + json.dumps({"items": int(len(d)), "sources": int(len(s))}))
+    return s
+
+
+if __name__ == "__main__":
+    cmd, out = sys.argv[1], os.path.expanduser(sys.argv[2] if len(sys.argv) > 2 else "~/algopipe-research/text")
+    os.makedirs(out, exist_ok=True)
+    if cmd == "backfill":
+        backfill(out, sys.argv[3:] or None)
+    elif cmd == "collect":
+        with open(os.path.join(out, ".collect.lock"), "w") as lk:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                sys.exit(0)
+            collect(out)
+    elif cmd == "build":
+        print(build(out).to_string())
