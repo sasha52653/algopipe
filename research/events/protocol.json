@@ -1,0 +1,22 @@
+{
+ "name": "announcement event study", "frozen": "2026-12-22, before any return was computed",
+ "question": "Do exchange listing, delisting and monitoring-tag announcements move perps by more than trading costs after the time we could act on them?",
+ "events": "research/text items.parquet, exchange feeds only, time_ok, coin tagged; BTC and ETH excluded; same coin and family within 7 days: first only",
+ "families": {
+  "upbit_krw_listing": "long; Upbit listing notices naming the KRW market",
+  "binance_spot_listing": "long; Binance spot listings of coins whose perp already trades",
+  "bybit_perp_listing": "long; Bybit perp listings of coins whose Binance perp already trades",
+  "binance_delist": "short; 'Binance Will Delist ...' spot token notices (not futures, margin, pairs, earn, loans, convert)",
+  "bybit_delist": "short; Bybit delistings",
+  "warning_tags": "short; Binance monitoring tag added, Upbit caution designation or Upbit end of support"
+ },
+ "prices": "Binance USDT perp 1m opens, 2023-01-01 to 2026-12-01; the coin's perp must have traded 24h before publication",
+ "entry": "open of the first minute starting at least 180 s after publication (collector lag: median ~2 min, p90 ~3 min)",
+ "holds_hours": [1, 4, 24, 72],
+ "return": "direction x (coin return - BTC return), net of 40 bps round trip (15 bps a side on the coin, 5 on BTC) and of actual Binance funding on the coin",
+ "statistics": "mean per event; t from means by UTC day",
+ "split": {"first": ["2023-01-01", "2025-07-01"], "second": ["2025-07-01", "2026-11-28"]},
+ "pass": "in the first period pick each family's hold with the highest t, which must be >= 2.0 with >= 20 events; the same hold must then have net mean > 0 with t >= 1.65 and >= 20 events in the second period; and net mean > 0 on the events whose coin traded on Hyperliquid in the 24h before publication (>= 20 events, both periods)",
+ "diagnostics_not_used_to_pass": "entry at 60 s; move from 5 min before publication to entry; excess over the equal-weighted average perp instead of BTC; 80 bps cost; median; mean without the 3 best events",
+ "caveats": "directions come from common knowledge of 2023-2026 (author is an LLM); Upbit titles are the latest version; Hyperliquid fills are not simulated, Binance prices stand in for them"
+}
