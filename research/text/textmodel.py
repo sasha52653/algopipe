@@ -76,7 +76,7 @@ def run(out, names):
         ics = ic_series(cx, sig, times); ics.to_frame("ic").to_parquet(f"{out}/{name}_ic.parquet")
         m = (times >= pd.Timestamp(I2.SET["hl"]["w0"]).value) & (times < pd.Timestamp(I2.END).value)
         if name not in ("base", "T3_placebo"):
-            v = np.asarray(cx.get("ext.text.n72") if "ext.text.n72" in getattr(mv, "fields", {}) else mv["ext.text.n72"], float); extra["universe_share_with_news"] = round(float(np.isfinite(v[m][cx.universe[m]]).mean()), 3)
+            v = np.asarray(mv["ext.text.n72"], float); extra["universe_share_with_news"] = round(float(np.isfinite(v[m][cx.universe[m]]).mean()), 3)
         try:
             import lightgbm as lgb
             from bt.validation import prediction_path
