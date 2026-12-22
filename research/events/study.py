@@ -1,5 +1,6 @@
 """Announcement event study (protocol.json, frozen before any run). Usage: study.py OUT_DIR"""
-import glob, json, os, re, sys
+import glob, io, json, os, re, sys, time, urllib.error, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np, pandas as pd, pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
 H = os.path.expanduser("~/algopipe-research"); RAW = f"{H}/btstore/snapshots/research-20261212-spot/raw"
 P = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "protocol.json")))
@@ -40,6 +41,46 @@ def events():
     return e[keep][["family", "coin", "venue", "published", "title"]].reset_index(drop=True)
 
 
+def fetch_day(job):
+    """One symbol-day of 1m klines from data.binance.vision (404 -> empty), cached."""
+    sym, day, cache = job; f = f"{cache}/{sym}-{day}.parquet"
+    if os.path.exists(f): return f
+    url = f"https://data.binance.vision/data/futures/um/daily/klines/{sym}/1m/{sym}-1m-{day}.zip"
+    for k in range(5):
+        try:
+            z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(url, timeout=30).read())); t = pd.read_csv(z.open(z.namelist()[0]), header=None, usecols=[0, 1], dtype=str)
+            t = t[t[0].str.isdigit()]; r = pd.DataFrame({"time": pd.to_datetime(t[0].astype("int64"), unit="ms"), "open": t[1].astype(float)}); break
+        except urllib.error.HTTPError as x:
+            if x.code == 404: r = pd.DataFrame({"time": pd.to_datetime([]), "open": np.array([], float)}); break
+            time.sleep(2 ** k)
+        except Exception: time.sleep(2 ** k)
+    else: raise RuntimeError(url)
+    r.to_parquet(f + ".tmp"); os.replace(f + ".tmp", f); return f
+
+
+def extra_prices(e, have, cols, out):
+    """Event days for coins outside the 1m panel (the panel holds only the most liquid ~150)."""
+    cache = f"{out}/klines"; os.makedirs(cache, exist_ok=True); D = pd.Timedelta
+    b = pd.concat([pq.read_table(f, columns=["time", "instrument", "quote_volume"]).to_pandas() for f in sorted(glob.glob(f"{RAW}/binance_archive/bars/4h/*.parquet")) if f[-15:-8] >= "2022-12"])
+    b = b[b.instrument.str.endswith("USDT")]; b["time"] = naive(b.time); b["sym"] = b.instrument.str.split(":").str[2]; b["coin"] = b.sym.map(base_of)
+    g = {c: x for c, x in b.groupby("coin")}; jobs, want = set(), {}
+    for r in e.itertuples():
+        if r.coin not in g: continue
+        x = g[r.coin]; x = x[(x.time >= r.published - D("32h")) & (x.time <= r.published)]
+        if x.empty: continue
+        ts = [getattr(r, c) for c in cols]
+        if all((t, r.coin) in have for t in ts): continue
+        sym = x.groupby("sym").quote_volume.sum().idxmax(); want.setdefault((sym, r.coin), set()).update(ts)
+        jobs |= {(sym, f"{t:%Y-%m-%d}", cache) for t in ts}
+    print("extra symbol-days", len(jobs), "symbols", len(want), flush=True)
+    with ThreadPoolExecutor(8) as ex: files = dict(zip(jobs, ex.map(fetch_day, jobs)))
+    o = []
+    for (sym, coin), ts in want.items():
+        k = pd.concat([pd.read_parquet(files[(sym, d, cache)]) for d in sorted({f"{t:%Y-%m-%d}" for t in ts})]); k["time"] = k.time.astype("datetime64[ns]")
+        o.append(k[k.time.isin(list(ts))].assign(coin=coin))
+    return pd.concat(o)
+
+
 def main(out):
     os.makedirs(out, exist_ok=True); e = events(); D = pd.Timedelta
     e["pre"] = e.published.dt.floor("min") - D("5min"); e["day_before"] = e.published.dt.floor("min") - D("24h")
@@ -57,11 +98,14 @@ def main(out):
         parts.append(t.assign(time=naive(t.time)))
     p = pd.concat(parts); p = p[p.instrument.str.startswith("binance:perp:") & p.instrument.str.endswith("USDT")]
     p["coin"] = p.instrument.str.split(":").str[2].map(base_of)
+    p = p[["time", "coin", "open"]]; x = extra_prices(e, set(zip(p.time, p.coin)), cols, out)
+    p = pd.concat([p, x])
     px = p.pivot_table(index="time", columns="coin", values="open", aggfunc="first").sort_index()
     print("price matrix", px.shape, "events before price filter", e.family.value_counts().to_dict())
     get = lambda col: np.array([px.at[t, c] if t in px.index and c in px.columns else np.nan for t, c in zip(e[col], e.coin)])
     btc = lambda col: px["BTC"].reindex(e[col]).values
     ok = np.isfinite(get("day_before")) & np.isfinite(get("in180")); e["priced"] = ok
+    print("priced", e[ok].family.value_counts().to_dict())
     # funding
     fl = pd.concat([pd.read_parquet(f) for f in sorted(glob.glob(f"{RAW}/binance_archive/funding/-/*.parquet")) if f[-15:-8] >= "2022-12"])
     print("funding columns", list(fl.columns)); val = [c for c in fl.columns if "rate" in c.lower() or c == "value"][0]
@@ -71,8 +115,8 @@ def main(out):
         if c not in fd: return 0.0
         t, s = fd[c]; i, j = np.searchsorted(t, [np.datetime64(a), np.datetime64(b)], side="right"); return s[j] - s[i]
     # Hyperliquid tradability
-    hl = pd.concat([pq.read_table(f, columns=["time", "instrument", "quote_volume"]).to_pandas() for f in sorted(glob.glob(f"{RAW}/hyperliquid_s3/bars/4h/*.parquet"))])
-    hl = hl[hl.quote_volume > 0]; hl["time"] = naive(hl.time); hl["coin"] = hl.instrument.str.split(":").str[2].map(base_of)
+    hl = pd.concat([pq.read_table(f, columns=["time", "instrument", "volume"]).to_pandas() for f in sorted(glob.glob(f"{RAW}/hyperliquid_s3/bars/4h/*.parquet"))])
+    hl = hl[hl.volume > 0]; hl["time"] = naive(hl.time); hl["coin"] = hl.instrument.str.split(":").str[2].map(base_of)
     ht = {c: np.sort(g.time.values) for c, g in hl.groupby("coin")}
     e["on_hl"] = [c in ht and (np.searchsorted(ht[c], np.datetime64(t)) - np.searchsorted(ht[c], np.datetime64(t - D("24h")))) > 0 for c, t in zip(e.coin, e.published)]
     sgn = e.family.map(DIR).values; e["pre_move"] = sgn * ((get("in180") / get("pre")) - btc("in180") / btc("pre"))
@@ -87,15 +131,15 @@ def main(out):
         r = s[["published", f"n_{x}", f"g_{x}", f"alt_{x}"]].dropna()
         if len(r) < 3: return {"n": len(r)}
         n = r[f"n_{x}"]; m = n.groupby(r.published.dt.floor("D")).mean()
-        return {"n": len(r), "days": len(m), "net_bps": round(n.mean() * 1e4), "t": round(m.mean() / (m.std() / len(m) ** .5), 2), "gross_bps": round(r[f"g_{x}"].mean() * 1e4),
-                "vs_alts_bps": round(r[f"alt_{x}"].mean() * 1e4), "median_net": round(n.median() * 1e4), "win": round((n > 0).mean(), 2),
+        return {"n": len(r), "days": len(m), "net_bps": round(n.mean() * 1e4), "t": round(float(m.mean() / (m.std() / len(m) ** .5)), 2), "gross_bps": round(r[f"g_{x}"].mean() * 1e4),
+                "vs_alts_bps": round(r[f"alt_{x}"].mean() * 1e4), "median_net": round(n.median() * 1e4), "win": round(float((n > 0).mean()), 2),
                 "ex_top3": round(n.sort_values().iloc[:-3].mean() * 1e4) if len(r) > 5 else None, "net80": round(n.mean() * 1e4 - 40)}
     res = {}
     for f in DIR:
         s = v[v.family == f]; a, b, h_ = s[s.published < MID], s[s.published >= MID], s[s.on_hl]
         r = {"pre_move_bps_mean_median": [round(s.pre_move.mean() * 1e4), round(s.pre_move.median() * 1e4)], "holds": {}}
         for h in HOLDS:
-            x = f"in180_{h}"; r["holds"][h] = {"first": st(a, x), "second": st(b, x), "hl": st(h_, x), "fast60_all": st(s, f"in60_{h}")}
+            x = f"in180_{h}"; r["holds"][h] = {"first": st(a, x), "second": st(b, x), "hl": st(h_, x), "all": st(s, x), "fast60_all": st(s, f"in60_{h}")}
         best = max(HOLDS, key=lambda h: r["holds"][h]["first"].get("t", -99)); q = r["holds"][best]
         c1 = q["first"].get("t", -9) >= 2 and q["first"]["n"] >= 20; c2 = q["second"].get("t", -9) >= 1.65 and q["second"]["n"] >= 20 and q["second"]["net_bps"] > 0
         c3 = q["hl"].get("net_bps", -9) > 0 and q["hl"]["n"] >= 20
@@ -104,7 +148,7 @@ def main(out):
     for f, r in res.items():
         print(f"\n== {f} dir {DIR[f]} pre-move {r['pre_move_bps_mean_median']} chosen {r['chosen_hold']}h first {r['first_ok']} second {r['second_ok']} hl {r['hl_ok']} PASS {r['passed']}")
         for h, q in r["holds"].items():
-            for k, z in q.items(): print(f"  {h:>2}h {k:10s} {z}")
+            for k, z in q.items(): print(f"  {h:>2}h {k:10s}", " ".join(f"{a}={b}" for a, b in z.items()))
 
 
 if __name__ == "__main__":
