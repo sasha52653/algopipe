@@ -31,7 +31,11 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def http(url, headers=None, tries=5, pause=1.0):
+PATIENT = True                                            # backfill waits out rate limits; the cron collector gives up quickly
+
+
+def http(url, headers=None):
+    tries = 6 if PATIENT else 2
     for k in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
@@ -41,7 +45,7 @@ def http(url, headers=None, tries=5, pause=1.0):
             code = getattr(e, "code", None)
             if code == 404:
                 return None
-            time.sleep(min(120, (30 if code == 429 else 3) * (k + 1)))
+            time.sleep(min(600, (60 if code == 429 else 3) * 2 ** k) if PATIENT else 3)
     raise RuntimeError(f"giving up on {url}")
 
 
@@ -106,7 +110,7 @@ def telegram(channel, before=None):
 SOURCES = {**{f"binance:{c}": ("binance", c) for c in BINANCE}, **{f"bybit:{c}": ("bybit", c) for c in BYBIT}, **{f"okx:{c}": ("okx", c) for c in OKX},
            **{f"upbit:{c}": ("upbit", c) for c in UPBIT}, **{f"tg:{c}": ("telegram", c) for c in CHANNELS}}
 FETCH = {"binance": binance, "bybit": bybit, "okx": okx, "upbit": upbit}
-PAUSE = {"binance": 0.5, "bybit": 0.5, "okx": 0.7, "upbit": 2.0, "telegram": 1.5}
+PAUSE = {"binance": 2.5, "bybit": 0.8, "okx": 1.0, "upbit": 2.5, "telegram": 1.5}
 
 
 # ---------------------------------------------------------------- storage
@@ -151,34 +155,41 @@ def log(out, msg):
 # ---------------------------------------------------------------- backfill and live collection
 def backfill(out, sources=None):
     for source in sources or list(SOURCES):
-        kind, arg = SOURCES[source]; seen = seen_ids(out, source); n = 0; t0 = time.time()
-        p_state = os.path.join(out, "state", source.replace(":", "__") + ".json"); os.makedirs(os.path.dirname(p_state), exist_ok=True)
-        st = json.load(open(p_state)) if os.path.exists(p_state) else {}
-        if st.get("done"):
-            continue
-        if kind == "telegram":
-            before = st.get("before")
-            while True:
-                items = telegram(arg, before)
-                if not items:
-                    break
-                n += append(out, source, items, False, seen)
-                oldest = min(items, key=lambda x: int(x["id"])); before = int(oldest["id"])
-                json.dump({"before": before, "oldest": oldest["published_ms"]}, open(p_state, "w"))
-                if oldest["published_ms"] < TG_CUTOFF or before <= 1:
-                    break
-                time.sleep(PAUSE[kind])
-        else:
-            page = st.get("page", 1)
-            while True:
-                items = FETCH[kind](arg, page)
-                if not items:
-                    break
-                n += append(out, source, items, False, seen); page += 1
-                json.dump({"page": page}, open(p_state, "w")); time.sleep(PAUSE[kind])
-        json.dump({**(json.load(open(p_state)) if os.path.exists(p_state) else {}), "done": True}, open(p_state, "w"))
-        log(out, f"backfill {source}: {n} new items, {len(seen)} total, {time.time() - t0:.0f}s")
+        try:
+            backfill_one(out, source)
+        except Exception as e:                                  # the state file lets a later run resume where this one stopped
+            log(out, f"backfill {source}: stopped ({str(e)[:120]}); resume later")
     log(out, "BACKFILL DONE")
+
+
+def backfill_one(out, source):
+    kind, arg = SOURCES[source]; seen = seen_ids(out, source); n = 0; t0 = time.time()
+    p_state = os.path.join(out, "state", source.replace(":", "__") + ".json"); os.makedirs(os.path.dirname(p_state), exist_ok=True)
+    st = json.load(open(p_state)) if os.path.exists(p_state) else {}
+    if st.get("done"):
+        return
+    if kind == "telegram":
+        before = st.get("before")
+        while True:
+            items = telegram(arg, before)
+            if not items:
+                break
+            n += append(out, source, items, False, seen)
+            oldest = min(items, key=lambda x: int(x["id"])); before = int(oldest["id"])
+            json.dump({"before": before, "oldest": oldest["published_ms"]}, open(p_state, "w"))
+            if oldest["published_ms"] < TG_CUTOFF or before <= 1:
+                break
+            time.sleep(PAUSE[kind])
+    else:
+        page = st.get("page", 1)
+        while True:
+            items = FETCH[kind](arg, page)
+            if not items:
+                break
+            n += append(out, source, items, False, seen); page += 1
+            json.dump({"page": page}, open(p_state, "w")); time.sleep(PAUSE[kind])
+    json.dump({**(json.load(open(p_state)) if os.path.exists(p_state) else {}), "done": True}, open(p_state, "w"))
+    log(out, f"backfill {source}: {n} new items, {len(seen)} total, {time.time() - t0:.0f}s")
 
 
 def collect(out):
@@ -312,6 +323,7 @@ if __name__ == "__main__":
                 fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 sys.exit(0)
+            PATIENT = False
             collect(out)
     elif cmd == "build":
         print(build(out).to_string())
