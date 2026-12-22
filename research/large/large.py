@@ -27,7 +27,7 @@ def prep(out):
 
 def book(Z, rows, C, bk, ret, fund, cost, sig, lag=0):
     """Z: scores per row; the staggered, hedged book's net return per bar (index = bar end)."""
-    T = C.index; P = pd.DataFrame(0.0, index=T, columns=C.columns); ok = np.isfinite(Z); i, j = T.get_indexer(rows["pub"].to_numpy()[ok]), C.columns.get_indexer(rows.asset.to_numpy()[ok]); A = P.to_numpy(); live = np.isfinite(C.to_numpy()[i, j]); A[i[live], j[live]] = (Z[ok] * .01 / rows.vol.to_numpy()[ok] / TOP)[live]
+    T = C.index; ok = np.isfinite(Z); i, j = T.get_indexer(rows["pub"].to_numpy()[ok]), C.columns.get_indexer(rows.asset.to_numpy()[ok]); A = np.zeros(C.shape); live = np.isfinite(C.to_numpy()[i, j]); A[i[live], j[live]] = (Z[ok] * .01 / rows.vol.to_numpy()[ok] / TOP)[live]
     A = pd.DataFrame(A).rolling(K, min_periods=1).mean().shift(lag).fillna(0).to_numpy(); m = (bk & C.notna()).to_numpy(float); h = m / np.maximum(m.sum(1, keepdims=True), 1); W = A - A.sum(1, keepdims=True) * h; W = np.where(np.isfinite(C.to_numpy()), W, 0)
     pr = (W[:-1] * np.nan_to_num(ret[1:])).sum(1); fu = -(W[:-1] * np.nan_to_num(fund[1:])).sum(1); d = np.abs(np.diff(np.vstack([np.zeros(W.shape[1]), W]), axis=0)).sum(1)[:-1]
     return pd.DataFrame({"gross": pr, "funding": fu, "cost": -d * cost / 1e4, "net": pr + fu - d * cost / 1e4, "to": d, "lev": np.abs(W[:-1]).sum(1)}, index=T[1:])
@@ -46,7 +46,9 @@ def run(out):
     import lightgbm as lgb
     R = pd.read_parquet(f"{out}/rows.parquet"); X = pd.read_parquet(f"{out}/rich.parquet"); C, top, bk, _ = market(); t = R["pub"].to_numpy(); y = np.clip(R.rel24.to_numpy(float) / (R.vol.to_numpy() * K ** .5), -4, 4); fin = np.isfinite(y); tend = t + K * H4; res = {}
     c = [k for k in X if k.startswith("c_")]; x = [k for k in X if k.startswith("x_") and k not in ("x_vol60", "x_imb60", "x_vol8", "x_imb8")]; print("inputs", len(c), len(x), flush=True); S = {}
+    if os.path.exists(f"{out}/scores.parquet"): q = pd.read_parquet(f"{out}/scores.parquet"); S = {k: q[k].to_numpy() for k in ("L1", "L2")}
     for nm, cols in (("L1", c), ("L2", c + x)):
+        if nm in S: continue
         M = X[cols].to_numpy(float); s = np.full(len(y), np.nan); imp = 0
         for a in range(W0, END, Q):
             tr = np.flatnonzero((tend <= a) & fin); te = np.flatnonzero((t >= a) & (t < min(a + Q, END))); p = 0; q = 0
