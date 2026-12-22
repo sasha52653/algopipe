@@ -1,0 +1,19 @@
+{
+ "name": "rich price data + news", "frozen": "2026-12-22, before any run of this version",
+ "why": "the user's 'price data' meant rich market data (flow, funding, open interest and so on); fusion_protocol.json used 15 price inputs",
+ "seen_before": "all fusion.py results on the same rows and window (2024-01 to 2026-11): news IC 0.045, thin price 0.076, joint 0.070 at 24h, none tradable. A pass here is a candidate for live logging, not proof.",
+ "rows_target_entry_costs_walkforward": "unchanged from fusion_protocol.json (3 minutes after the post, 23 bps, test from 2024-01-01, refit every 90 days)",
+ "rich_inputs": {
+  "model C's 64": "momentum and residual returns 4h-14d, volume, range, beta, taker flow, market state, and their ranks across coins, at the last closed 4h bar",
+  "positioning": "open interest over volume and its change over 1h, 4h, 1d, 3d, 7d; top-trader and all-account long/short ratios, their 1d change; taker long/short ratio 1h and 1d",
+  "funding and premium": "funding 1d, 3d, 7d, and 3d against the market; perp premium now, 1d, 7d mean",
+  "spot": "basis, Korean and Coinbase premium, spot share of volume 3d, taker imbalance in spot and perp 1d and 3d, Upbit share",
+  "around the post (1m bars)": "price move, volume burst and taker imbalance in the 60 minutes before and in the 8 minutes around the post",
+  "market": "BTC return 1d and 7d, BTC open interest change 1d, funding 3d, premium"
+ },
+ "not_used": "Hyperliquid account-level flow, order book and liquidations: they start in May 2025 (order book Sep 2023, Hyperliquid coins only), too short for this window",
+ "models": {"rich": "LightGBM and a small net on the rich inputs, scores averaged", "thin": "the same two learners on the 15 inputs of fusion.py", "news": "the news net of fusion.py",
+  "rich+news (primary)": "late fusion: non-negative weights on the two standardised scores, fitted on the last 20% of each training window, where both are out of sample", "joint": "one net on rich and news together (reported)"},
+ "rule": "at 24h: RICH EDGE if rich has daily statistic t >= 2 and both halves positive; NEWS ADDS if rich+news minus rich has t >= 2; TRADABLE if rich+news earns > 0 after 23 bps with t >= 2, in both halves and on Hyperliquid coins. 4h and 72h reported.",
+ "reported": "rich against thin; model C's own walk-forward score on the Hyperliquid rows since October 2024, alone and averaged with news"
+}
