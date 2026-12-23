@@ -10,7 +10,7 @@ E, M, WD = map(os.path.expanduser, sys.argv[1:4]); shutil.rmtree(WD, ignore_erro
 R = pd.read_parquet(f"{E}/bge/rows.parquet"); P = pd.read_parquet(f"{E}/bge/posts.parquet"); C = pd.read_parquet(f"{E}/entry/compact.parquet"); FS = np.load(f"{E}/entry/final_scores.npy"); R["ms"] = R["pub"] // 10**6; R["source"] = P.source.to_numpy()[R.post]; R["T"] = -(-(R.ms + 180_000) // (H4 * 60_000)) * H4; net = K.Joint(f"{M}/joint.npz")
 
 # ---- A: inputs and scores as of closes in November 2026 (open interest history: the last 30 days only)
-Ts = [T for T in range(mn("2026-11-08"), mn("2026-11-26"), H4) if (T // H4) % 5 == 0 or T >= mn("2026-11-23 20:00")]; mk = K.Market(WD); syms = mk.symbols(); mk.sym = {K.asset(x): x for x in syms}; mk.B = mk.fetch(max(Ts), 499, syms); print("bars", mk.B.time.nunique(), "coins", mk.B.asset.nunique(), round(time.time() - t0), "s", flush=True)
+Ts = [T for T in range(mn("2026-11-08"), mn("2026-11-26"), H4) if (T // H4) % 5 == 0 or T >= mn("2026-11-23 20:00")]; mk = K.Market(WD); syms = mk.symbols(); mk.sym = {K.asset(x): x for x in syms}; cf = os.path.dirname(WD) + "/replay_bars.pkl"; mk.B = pd.read_pickle(cf) if os.path.exists(cf) else mk.fetch(max(Ts), 499, syms); mk.B.to_pickle(cf); print("bars", mk.B.time.nunique(), "coins", mk.B.asset.nunique(), round(time.time() - t0), "s", flush=True)
 raw = {}
 for f in glob.glob(f"{K.TEXT}/raw/*.jsonl"):
     for x in map(json.loads, open(f)):
@@ -18,7 +18,7 @@ for f in glob.glob(f"{K.TEXT}/raw/*.jsonl"):
 raw = list(raw.values()); uni = set(json.load(open(f"{K.TEXT}/universe.json"))); sc = Scorer.__new__(Scorer); sc.d = os.path.expanduser("~/algopipe-news/model"); sc.tk = None; G = []
 for T in Ts:
     mk.prepare(T); rows, drop = K.entering(K.recent_posts(T, 0, raw), T, uni); out = K.score_posts(WD, T, rows, mk, sc, net, None); G += out
-    if T == Ts[0]: print("first close", len(out), "rows", round(time.time() - t0), "s", flush=True)
+    if T == Ts[0] or T % DAY == 0: print(pd.Timestamp(T * 6 * 10**10), len(out), "rows", round(time.time() - t0), "s", flush=True)
 L = {(x["source"], x["published_ms"], x["coin"]): x for x in G}; W = R[R["T"].isin(Ts)]; miss = [(s, m, a) for s, m, a in zip(W.source, W.ms, W.asset) if "score" not in L.get((s, m, a), {})]; print("backtest rows", len(W), "| not scored live:", len(miss), [(m[2], L.get(m, {}).get("drop")) for m in miss][:8], "| scored live only:", sum("score" in x and k not in set(zip(W.source, W.ms, W.asset)) for k, x in L.items()), round(time.time() - t0), "s", flush=True)
 for lab, w in (("with open interest (from 23 Nov 20:00)", W[W["T"] >= mn("2026-11-23 20:00")]), ("earlier (no open interest history)", W[W["T"] < mn("2026-11-23 20:00")])):
     ok = [(i, L[k]) for i, k in zip(w.index, zip(w.source, w.ms, w.asset)) if "score" in L.get(k, {})]; ix = [i for i, _ in ok]; a = np.array([[np.nan if v is None else v for v in x["x"]] for _, x in ok]); b = C.loc[ix, net.names].to_numpy(float); s1, s2 = np.array([x["score"] for _, x in ok]), FS[ix]; z = net.z["zsd"]; d = np.abs(a - b) / z; dm = pd.DataFrame({"median": np.nanmedian(d, 0), "p95": np.nanquantile(d, .95, 0), "missing live": np.isnan(a).mean(0), "missing before": np.isnan(b).mean(0)}, index=net.names)

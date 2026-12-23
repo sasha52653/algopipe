@@ -143,11 +143,15 @@ def score_posts(d, T, rows, mk, scorer, net, hl, log=print):
         for c in coins:
             if c != "BTC": by.setdefault(c, []).append((p, coins, full))
     def base(p, c, coins): return {"source": p["source"], "id": p["id"], "published_ms": p["published_ms"], "seen_ms": p.get("first_seen_ms"), "coin": c, "coins": coins, "entry": T}
-    for c, L in by.items():
+    def inputs(c):
         why = "not on Hyperliquid" if hl is not None and c not in hl else "no Binance perp" if c not in mk.cols or c not in mk.sym else None
-        if why is None:
-            try: F, adv0, vol = mk.coin(c, T, [p["published_ms"] for p, _, _ in L])
-            except Exception as e: why = f"inputs failed: {type(e).__name__}: {str(e)[:120]}"
+        if why: return why, None
+        try: return None, mk.coin(c, T, [p["published_ms"] for p, _, _ in by[c]])
+        except Exception as e: return f"inputs failed: {type(e).__name__}: {str(e)[:120]}", None
+    with ThreadPoolExecutor(6) as ex: got = dict(zip(by, ex.map(inputs, by)))
+    for c, L in by.items():
+        why, g = got[c]
+        if g is not None: F, adv0, vol = g
         for j, (p, coins, full) in enumerate(L):
             o = base(p, c, coins)
             if why or not (adv0[j] >= FLOOR and vol[j] > 0): out.append(o | {"drop": why or "too little volume"}); continue
