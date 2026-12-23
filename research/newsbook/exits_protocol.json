@@ -67,6 +67,7 @@
  "amendment_1": {
   "date": "2026-12-23, before its run",
   "book sizing": "daily net of the base times min(cap, target / volatility of the last 30 days, known the day before), cap 1.5 and 2, target = the book's own average; and a limit on total size at 1, 2 and 3 times its average. Reported, no verdict",
-  "tails": "worst day and worst 5 days at equal risk for the base and for stops at 2 and 3 units"
+  "tails": "worst day and worst 5 days at equal risk for the base and for stops at 2 and 3 units",
+  "result": "nothing helps clearly: sizing by 30-day volatility 1.68-1.77 against 1.67 (news_market) and 1.56 against 1.61 (news_jump); limits on total size 1.41-1.56 and 1.63-1.68; stops at 2 or 3 units leave the worst day about as bad"
  }
 }
