@@ -15,6 +15,7 @@ def get(path, tries=4, **q):
         try:
             return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=15).read())
         except Exception as e:
+            if getattr(e, "code", 0) == 400 and path.startswith("futures/data"): return []      # outside the 30 days kept, or never recorded: a missing input
             err = e; time.sleep((20 if getattr(e, "code", 0) in (418, 429) else 1) * (k + 1))
     raise RuntimeError(f"{u}: {err}")
 
