@@ -12,9 +12,15 @@
  },
  "accounting": "decided at the close T, filled one minute later at the quoted impact bid or ask; fees 4.5 bps a side on coins, 5 bps on the hedge; hourly funding on coins and hedge; marked at 4-hour mids. Logged beside it: the tests' cost assumption (half spread at T), and the same book hedged with BTC",
  "logged_not_traded": "every tagged post with its score and jump; quotes of every coin every minute, so entries 1, 3, 15 and 60 minutes after publication can be priced later",
- "benchmark": "reference.py: the same rule on the Hyperliquid minute archive, walk-forward scores, 2024-01 to 2026-11: Sharpe 1.49 (t 2.6) after quotes, fees and funding; years 0.04 / 2.90 / 1.52; 1.05 without its best 5 days; at this scale about 19% a year with 13% volatility and a worst fall of about 17%. These years were read many times, so expect less",
- "choices_made_on_the_way": "a $1M Hyperliquid volume floor was planned, gave 1.23, and was left out because the approved rules do not have it (it would have been the lower number; the choice is not evidence). Hedging with BTC instead of the market gives about 0.6, no hedge about 0.4: the edge is relative to the market",
- "probation": {"min_days": 30, "drop_t": -1.5, "promote_days": 60, "promote_t": 2.0, "on": "daily net returns, as for the other paper books"},
+ "benchmark": "reference.py: the same rule on the Hyperliquid minute archive, walk-forward scores, 2024-01 to 2026-11: Sharpe 1.62 (t 2.9) after quotes, fees and funding; years 0.01 / 2.74 / 2.16; 1.14 without its best 5 days; 0 of 200 shuffles of the scores do as well; at this scale about 22% a year with 14% volatility and a worst fall of about 20%. These years were read many times, so expect less",
+ "choices_made_on_the_way": "a $1M Hyperliquid volume floor was planned, gave 1.26, and was left out because the approved rules do not have it (the choice is not evidence). Hedging with BTC instead of the market gives 0.91, no hedge 0.80: much of the edge is relative to the market. The archive's files stop early on 310 of 6,666 closes (most of September-November 2026, parts of August-December 2024): closes were filled from Hyperliquid's 4h candles and jumps from Binance minutes; before filling the benchmark read 1.49, and the jump.py/jump2.py/jump3.py results of the same day were computed with those holes",
+ "probation": {
+  "min_days": 30,
+  "drop_t": -1.5,
+  "promote_days": 60,
+  "promote_t": 2.0,
+  "on": "daily net returns, as for the other paper books"
+ },
  "start_condition": "replay.py: old posts through the live code must give the same tags, jumps, scores and positions as the vectorised backtest",
  "changes": "none to rule, model or scale during probation; fixes to bugs are listed here with their date"
 }

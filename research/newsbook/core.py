@@ -91,13 +91,13 @@ class Closes:
 
     def vol(self, coin, t):
         """Volatility known at the last close at or before t."""
-        T = t // H4 * H4; p = np.array([self.m.get(T - H4 * k, {}).get(coin) or np.nan for k in range(180, -1, -1)], float)
+        T = t // H4 * H4; p = np.array([self.m.get(T - H4 * k, {}).get(coin) or np.nan for k in range(186, -1, -1)], float)   # 6 extra so a gap at the window's edge is carried too
         gap = 0
         for i in range(1, len(p)):                                       # a missing snapshot keeps the last price, for up to 6 closes
             gap = 0 if np.isfinite(p[i]) else gap + 1
             if 0 < gap <= 6:
                 p[i] = p[i - 1]
-        r = np.clip(p[1:] / p[:-1] - 1, -.9, 3); r = r[np.isfinite(r)]; return float(r.std(ddof=1)) if len(r) >= 36 and r.std() > 0 else None
+        p = p[-181:]; r = np.clip(p[1:] / p[:-1] - 1, -.9, 3); r = r[np.isfinite(r)]; return float(r.std(ddof=1)) if len(r) >= 36 and r.std() > 0 else None
 
 
 def market(a, b, k=MID):
