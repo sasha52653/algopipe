@@ -1,0 +1,13 @@
+{
+ "name": "trading right after the post is published", "frozen": "2026-12-23, before any return at these entries was computed",
+ "idea": "enter within the first minutes on the text alone; no jump filter, because the jump is not known yet",
+ "rows": "coin-side embeddings of target_protocol.json, stocks removed; training rows since 2021 where 1-minute prices exist",
+ "entries": "price at the end of the minute the post appeared in (0), then 1, 2, 3 and 5 minutes later", "holds_minutes": [5, 15, 60, 240],
+ "target": "coin return minus BTC's over the hold, from entry 1, over 30-day volatility scaled to the hold, clipped at +-6",
+ "models": "news net (5 seeds) for the judged cell, ridge for the whole grid; walk-forward from 2024-01-01, refit every 90 days; the cut-offs for the top and bottom fifth come from the last 20% of each training window",
+ "trade": "top fifth long, bottom fifth short, sized by 1/volatility, hedged with BTC, 30 bps round trip (10 a side on the coin, 5 on BTC); no allowance for the wider spread and slippage of the first minutes, so this flatters fast entries",
+ "judged_cell": "entry 1 minute after, hold 60 minutes: about the best a push feed could do; our present collector sees a post after a median of 107 seconds",
+ "rule": ["1. net per trade > 0 with daily t >= 2", "2. positive in both halves (to mid-2025, after)", "3. positive on Hyperliquid coins"],
+ "reported": "the grid for the ridge model, how much the price has moved before each entry, exchange notices alone, posts that later turned out to be jumps",
+ "limits": "2024-26 has been read many times"
+}
