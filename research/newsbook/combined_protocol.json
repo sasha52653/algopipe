@@ -1,0 +1,12 @@
+{
+ "name": "news_market: the combined news and market model as a second paper book", "frozen": "2026-12-23, before the compact inputs were computed",
+ "from": "research/text/entry_protocol.json: joint net on the coin-side embedding and market inputs measured at the entry close, trained on the past only: IC 0.104, Sharpe 1.66 (t 2.8) at Hyperliquid quotes 2024-26 with 140 inputs, many of which are hard to get live. The user said yes to: cut to live inputs, check against model C, then build if both pass",
+ "compact_inputs": {"from 4h bars of every Binance perp": "returns over 1-84 bars in volatility units, the same against the equal-weighted market, ranks, volatility ratio, range, volume surge, close location, beta, size, volatility, taker imbalance 4h-7d and its change, trade count and size, BTC and market returns, dispersion",
+  "per coin": "funding 1d, 3d, 7d and its change since the post; premium now, 1d, 7d and its change; open interest over volume and its change 4h, 1d, 3d, 7d; long/short accounts and their 1d change",
+  "since the post": "the 11 inputs of entry_protocol.json",
+  "left out": "spot, Korean and Coinbase series, top-trader ratios, model C's own feature code (feat.py computes everything once for backtest and live)"},
+ "check_1": "same net, refits every 90 days on the past, top 20% of |score| (cut from each fit's validation posts), Hyperliquid quotes, fees, funding, 2024-26. Pass: IC over all posts at least 0.084, net t >= 2, all three years positive",
+ "check_2": "daily returns against model C's backtest (hl_k1_combined, the enrolled top5_combined) over their common days. Pass: correlation under 0.5 and an alpha over model C with t >= 1.65",
+ "if both pass": "freeze, replay check, then a paper book next to news_jump. If one fails: report and do not build",
+ "trials_so_far": "the refreshed inputs were the third look at the combined model; the 20% cut was chosen in combo_protocol.json"
+}
