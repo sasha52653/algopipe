@@ -1,0 +1,11 @@
+{
+ "name": "better parameters for news after a price jump", "frozen": "2026-12-23, before any setting was compared",
+ "scores": "six years (2021 to 2026), each scored by a model trained on the other five (rows within 3 days of the year left out). Stocks removed. This is for comparing settings; a live model trains on the past only.",
+ "grid": {"model": ["net (current)", "ridge", "ridge72: ridge on the 72h move", "ridgejump: ridge with posts after a jump weighted 5x", "gated: LightGBM on 32 text components plus the jump's size and direction"], "jump": [1.5, 2, 3], "hold_hours": [12, 24, 48], "sizing": ["linear (score, clipped at 2)", "sign", "strong (only |score| >= 1, linear)"], "skip_repeats": ["no", "yes: cosine >= 0.80 with a post on the coin in the last 72h"], "min_daily_volume": ["$1M", "$5M", "$20M"]},
+ "current": "net, 2x, 24h, linear, no skipping, $1M",
+ "book": "as back_protocol.json (4h bars, next 4h close, one position a coin, hedged), but 10 bps a side on the coin instead of 6.5",
+ "choice": "for each year, on the other five: for every parameter take the value with the highest Sharpe averaged over all combinations of the other parameters (main effects, steadier than picking the single best combination). The six left-out years, each with its own choice, are joined into one series.",
+ "rule": "ADOPT the tuned settings (main effects over all six years) only if the joined series has a higher Sharpe than the current settings and a paired equal-volatility daily t >= 1.65. Otherwise keep the current ones.",
+ "reported": "the single best combination in hindsight and what choosing it on five years would have earned on the sixth; main effects; by year; Hyperliquid coins 2024-26; 6.5 bps",
+ "limits": "2021-26 has now been read for this idea; whatever comes out can only be confirmed live"
+}
