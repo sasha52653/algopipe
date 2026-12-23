@@ -2,8 +2,7 @@
 import os, sys, json
 import numpy as np, pandas as pd
 here = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [f"{here}/../text", here]; E = os.path.expanduser(sys.argv[1]); rsrc = open(f"{here}/reference.py").read().split("def show(")[0]; sys.argv = ["x", E, "/dev/null"]; exec(rsrc)
-D_ = np.load(f"{E}/entry/compact_daily.npz"); mc = json.load(open(os.path.expanduser("~/algopipe-research/modelc/improve4/hl_k1_combined.json")))["daily_net"]; print("model C daily_net sample", list(mc.items())[:2] if isinstance(mc, dict) else mc[:2])
-m = pd.Series(mc) if isinstance(mc, dict) else pd.Series([x[1] for x in mc], index=[x[0] for x in mc]); m.index = pd.to_datetime(m.index); m = m.astype(float); idx = pd.to_datetime(D_["days"] * DAY); out = {}
+D_ = np.load(f"{E}/entry/compact_daily.npz"); mj = json.load(open(os.path.expanduser("~/algopipe-research/modelc/improve4/hl_k1_combined.json"))); m = pd.Series(mj["daily_net"], index=pd.to_datetime(mj["days"]), dtype=float); print("model C days", m.index[0].date(), m.index[-1].date(), len(m)); idx = pd.to_datetime(D_["days"] * DAY); out = {}
 nwt2 = lambda y, x: (lambda b, u, X: b[0] / np.sqrt(np.linalg.inv(X.T @ X)[0, 0] * (u @ u) / (len(y) - 2)))(*(lambda X: (lambda b: (b, y - X @ b, X))(np.linalg.lstsq(X, y, rcond=None)[0]))(np.c_[np.ones(len(x)), x]))
 for k in ("compact", "news_jump"):
     v = pd.Series(D_[k], index=idx); j = pd.concat([v, m], axis=1).dropna(); a, b = j.iloc[:, 0].to_numpy(), j.iloc[:, 1].to_numpy(); out[k] = {"days": len(j), "corr with model C": round(float(np.corrcoef(a, b)[0, 1]), 2), "one day off": [round(float(np.corrcoef(a[1:], b[:-1])[0, 1]), 2), round(float(np.corrcoef(a[:-1], b[1:])[0, 1]), 2)], "alpha t over model C": round(float(nwt2(a, b)), 2), "sharpe alone / C / both": [sh(a), sh(b), sh(a / a.std() + b / b.std())]}; print(k, out[k], flush=True)
