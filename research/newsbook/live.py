@@ -104,6 +104,7 @@ def init(d):
     for p in sorted(ps, key=lambda p: p["published_ms"]):
         x = read_post(p, e.uni)
         if not isinstance(x, str): e.st["heads"][x[1]] = p["published_ms"]
+    now = int(time.time()) // 60 + 1                                         # the book starts here: posts published from now on count
     e.st |= {"start": now, "offsets": off, "close": now // H4 * H4}; dump(f"{d}/start.json", {"start": now, "close": now // H4 * H4, "heads": e.st["heads"], "code": open(f"{d}/code_commit").read().strip()}); e.save(); print("closes", len(bars), "coins", len(bars[max(bars)]), "headlines", len(e.st["heads"]), "start", time.strftime("%Y-%m-%d %H:%M", time.gmtime(now * 60)))
 
 
@@ -161,7 +162,7 @@ def status(d):
     for x in L: day.setdefault(str(np.datetime64(x["time"], "m") - 1)[:10], []).append(x)
     q = lambda k: np.array([sum(float(x[k]) for x in v) for v in day.values()]); v = q("net"); n = len(v); t = float(v.mean() / v.std(ddof=1) * n ** .5) if n > 2 and v.std() > 0 else None
     o = {"since": time.strftime("%Y-%m-%d %H:%M", time.gmtime(st["start"] * 60)), "days": n, "closes": len(L)} | {f"{k} %": round(float(q(k).sum() * 100), 3) if n else 0 for k in ("net", "gross", "hedge", "funding", "cost", "net_test_costs", "net_btc_hedge")} | {"t": round(t, 2) if t else None, "posts seen": len({(x["source"], x["id"]) for x in P}), "coin posts scored": sum("score" in x for x in P), "jumps": sum(abs(x.get("jump", 0)) >= JUMP for x in P), "traded": sum("entry" in x for x in P), "positions": {k: round(x, 4) for k, x in st["pos"].items()}}
-    r = protocol = json.load(open(os.path.join(core.HERE, "protocol.json")))["probation"]; o["probation"] = "dropped" if t and n >= r["min_days"] and t <= r["drop_t"] else "promoted" if t and n >= r["promote_days"] and t >= r["promote_t"] else "on probation"; early = {k: [] for k in (1, 3, 15, 60)}
+    r = json.load(open(os.path.join(core.HERE, "protocol.json")))["probation"]; o["probation"] = "dropped" if t and n >= r["min_days"] and t <= r["drop_t"] else "promoted" if t and n >= r["promote_days"] and t >= r["promote_t"] else "on probation"; early = {k: [] for k in (1, 3, 15, 60)}
     for x in P:                                                               # what entering sooner would have added before the 4-hour close, after the wider spread
         if "entry" in x and x["entry"] <= st["close"]:
             i = s.col[x["coin"]]; b, _ = s.near(x["entry"], (1, -1), st["close"] + 1)
