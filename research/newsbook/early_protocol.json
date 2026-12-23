@@ -1,15 +1,31 @@
 {
- "name": "the combined model with entries 5, 15, 30 and 60 minutes after the post", "frozen": "2026-12-23, before any of the new inputs or results was computed",
+ "name": "the combined model with entries 5, 15, 30 and 60 minutes after the post",
+ "frozen": "2026-12-23, before any of the new inputs or results was computed",
  "asked": "the user: a news bot should trade right after the news; test the combined model earlier, 'and make sure that the price features are timed correctly'",
  "decision_time": "E = publication minute (rounded up) + 5, 15, 30 or 60 minutes. Our collector sees a post after a median of 107 seconds, at most 6 minutes on the day it was measured, so 5 minutes is the practical floor",
- "inputs_at_E": {"from 4h bars": "feat.bars at the last bar closed at or before E", "since that bar": "the coin's and BTC's move from its close to E on 1-minute prices, and the minutes passed", "per coin": "funding settled by E, premium of the last closed 4h bar, open interest and long/short accounts read at least 5 minutes before E",
-  "since the post": "jump (5 minutes before to 3 after), its volume and flow, move from 3 minutes after to E, volume and flow in the same time (1-minute panel, 2023 on; missing before)"},
- "timing_checks": ["poisoned future: every value stamped after E is replaced by garbage and the inputs are computed again; they must not change", "age of the newest value used in each block, against E"],
+ "inputs_at_E": {
+  "from 4h bars": "feat.bars at the last bar closed at or before E",
+  "since that bar": "the coin's and BTC's move from its close to E on 1-minute prices, and the minutes passed",
+  "per coin": "funding settled by E, premium of the last closed 4h bar, open interest and long/short accounts read at least 5 minutes before E",
+  "since the post": "jump (5 minutes before to 3 after), its volume and flow, move from 3 minutes after to E, volume and flow in the same time (1-minute panel, 2023 on; missing before)"
+ },
+ "timing_checks": [
+  "poisoned future: every value stamped after E is replaced by garbage and the inputs are computed again; they must not change",
+  "age of the newest value used in each block, against E"
+ ],
  "fill": "one minute after E at Hyperliquid's quoted bid or ask; the return the model learns also starts at E + 1 minute, so no price is shared between inputs and return",
  "exit": "24 hours after the first 4-hour close at or after E, the same moment for the early and the present entry of nearly every post",
  "model": "the compact joint net with these inputs, one per entry time, refitted every 90 days on the past only, top 20% of |score| by each fit's validation posts; 2024-26, 20-coin hedge",
  "compared_with": "the running book's model and entry (next 4-hour close, filled a minute later) in the same event-by-event accounting",
  "judged": "15 minutes. BETTER: paired equal-volatility t >= 1.65 against the present entry. AS GOOD: Sharpe not lower and not lower in at least 2 of 3 years. Otherwise WORSE. 5, 30 and 60 minutes are reported",
  "also_reported": "IC by entry time, what is earned between the early entry and the 4-hour close, and the two-step book: early score until the 4-hour close, the present model's score from there",
- "limits": "2024-26 has been read many times; Hyperliquid's minute archive has holes (Aug-Dec 2024, Sep-Nov 2026) where the entry price is taken from Binance's move since the last 4-hour close and the spread from the last quote seen"
+ "limits": "2024-26 has been read many times; Hyperliquid's minute archive has holes (Aug-Dec 2024, Sep-Nov 2026) where the entry price is taken from Binance's move since the last 4-hour close and the spread from the last quote seen",
+ "result": {
+  "timing": "passed at 5, 15, 30 and 60 minutes: garbage after E changes no input; newest 4h bar 2 hours old at the median (its gap to E is covered by the coin's and BTC's minute prices), open interest about 30 minutes old",
+  "accounting": "with entries at the close itself the event-by-event book gives the 1.67 of exits.py",
+  "judged": "15 minutes: WORSE, Sharpe 1.08 against 1.55, paired t -1.2, lower in all three years",
+  "others": "5 min 1.10 (t -1.2), 30 min 1.29 (t -0.7), 60 min 1.68 (t 0.3; years 2.16 / 1.26 / 1.61 against 1.67 / 1.11 / 1.93)",
+  "two_steps": "early score until the close, then the present model: 1.24, 1.08, 1.20, 1.44: the second round of costs eats the gain",
+  "reading": "trades earn 9 to 15 bps before costs between the early entry and the close, but the early score picks slightly worse trades (IC 0.082 to 0.089 against 0.098). After an hour the market's reaction is known well enough and nothing is lost against waiting"
+ }
 }
