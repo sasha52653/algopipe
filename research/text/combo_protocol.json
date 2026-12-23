@@ -71,6 +71,8 @@
   "test": "take only posts whose |joint score| is above a quantile of the other years' scores (80, 90, 95%), sized by the score, same 4-hour book, 10 bps a side on Binance 2021-26 and Hyperliquid quotes 2024-26",
   "judged": "the 90% cut: net Sharpe with t >= 2 on 2021-26, positive in at least 5 of 6 years, positive at Hyperliquid quotes; then it is a candidate for a separate paper book",
   "reported": "news, price and blended scores the same way; profit by tenth of strength; without jump posts; as a second sleeve beside the current rule (half the risk each); the price score's IC when the return starts at the price that ends the jump (3 minutes) against the next 4-hour close",
-  "limits": "third look at the same scores"
- }
+  "limits": "third look at the same scores",
+  "result": "joint top 10%: Sharpe 0.20 (t 0.5) on Binance 2021-26, 3 of 6 years positive; 0.97 at Hyperliquid quotes against 2.01 for the current rule with the same scores, and mixing the two lowers it to 1.79: not a candidate"
+ },
+ "conclusion": "The combined model is not broken: over all posts its IC (0.064) beats news (0.037) and price (0.038), but that is too small to pay for trading. After a jump the price block predicts nothing (t 0.1) yet makes up half of the joint net's output, so the IC falls from 0.129 to 0.083. No pairing of news with funding, flow, open interest, premium or positioning is confirmed; only the size of the jump scales the news, and sizing by it does not improve the book."
 }
