@@ -1,19 +1,67 @@
 {
- "name": "why the combined model fails, and which pairings of news with price, funding and flow carry information", "frozen": "2026-12-23, before any result below was computed",
+ "name": "why the combined model fails, and which pairings of news with price, funding and flow carry information",
+ "frozen": "2026-12-23, before any result below was computed",
  "asked": "the user: a specific combination of news content and price/funding/flow data should have a good IC; build signals of different strength",
  "data": "all post-and-coin rows since 2021 (stocks removed), coin-side embeddings, the 117 rich inputs, jump = move from 5 minutes before to 3 after against BTC over volatility (tune.py, defined in every year)",
  "target": "24-hour return against the equal-weighted market from the next 4-hour close, over volatility, clipped at +-4: what the paper book trades, and no price shared with the jump. Stage-one models are trained on the live model's own target",
  "out_of_sample": "leave one year out, 3-day gap; second-stage models see first-stage scores of a year from fits that excluded both that year and the test year",
- "part_1_diagnosis": ["rank IC of news, price, joint and blended scores on jump and no-jump posts, by year", "how much of the joint net's output comes from each block", "the joint net with jump posts weighted 5x, and a gated net (news output x a positive gate of the market state + a price term)", "planted signals: can the joint net learn a news x state interaction worth an IC of 0.05 from this many rows, compared with a plain news effect of 0.05"],
+ "part_1_diagnosis": [
+  "rank IC of news, price, joint and blended scores on jump and no-jump posts, by year",
+  "how much of the joint net's output comes from each block",
+  "the joint net with jump posts weighted 5x, and a gated net (news output x a positive gate of the market state + a price term)",
+  "planted signals: can the joint net learn a news x state interaction worth an IC of 0.05 from this many rows, compared with a plain news effect of 0.05"
+ ],
  "part_2_pairings": {
-  "directional (does it add to the news on the same posts: y ~ s + d)": ["jump", "pre-move 1h", "return 1d", "return 7d", "funding 3d against the market", "premium 1d", "perp taker imbalance 1d", "spot taker imbalance 1d", "open interest change 1d", "long/short accounts", "price model score"],
-  "strength (does it scale the news: y ~ s + g + s*g)": ["|jump|", "|pre-move|", "|return 1d|", "|funding|", "|premium|", "|taker imbalance|", "open interest over volume", "open interest change 1d", "volume surge", "volatility", "size (log volume)", "market volatility ratio", "one coin in the post", "new (no similar post in 72h)", "|news score|"],
-  "samples": "jump posts, and all posts", "confirmed": "same sign with day-clustered |t| >= 1.65 in 2021-23 and in 2024-26 separately; about 0.3 false confirmations expected from 52 tests"},
+  "directional (does it add to the news on the same posts: y ~ s + d)": [
+   "jump",
+   "pre-move 1h",
+   "return 1d",
+   "return 7d",
+   "funding 3d against the market",
+   "premium 1d",
+   "perp taker imbalance 1d",
+   "spot taker imbalance 1d",
+   "open interest change 1d",
+   "long/short accounts",
+   "price model score"
+  ],
+  "strength (does it scale the news: y ~ s + g + s*g)": [
+   "|jump|",
+   "|pre-move|",
+   "|return 1d|",
+   "|funding|",
+   "|premium|",
+   "|taker imbalance|",
+   "open interest over volume",
+   "open interest change 1d",
+   "volume surge",
+   "volatility",
+   "size (log volume)",
+   "market volatility ratio",
+   "one coin in the post",
+   "new (no similar post in 72h)",
+   "|news score|"
+  ],
+  "samples": "jump posts, and all posts",
+  "confirmed": "same sign with day-clustered |t| >= 1.65 in 2021-23 and in 2024-26 separately; about 0.3 false confirmations expected from 52 tests"
+ },
  "part_3_graded_signal": {
-  "M0": "current rule: news score x (|jump| >= 2)", "M1": "news score x a rising step function of |jump| (isotonic on 6 bins)", "M2": "ridge on the news score, its product with the jump steps and with every strength variable",
-  "M3 (judged)": "M2 plus every directional variable, alone and on jump posts", "M4": "small boosted trees on the same variables", "M5": "the gated net of part 1",
+  "M0": "current rule: news score x (|jump| >= 2)",
+  "M1": "news score x a rising step function of |jump| (isotonic on 6 bins)",
+  "M2": "ridge on the news score, its product with the jump steps and with every strength variable",
+  "M3 (judged)": "M2 plus every directional variable, alone and on jump posts",
+  "M4": "small boosted trees on the same variables",
+  "M5": "the gated net of part 1",
   "position": "forecast in volatility units, less the round-trip cost of 30 bps in the same units, zero when nothing is left; x 1%/volatility; average over the coin's posts of the last 24 hours; hedged with the market; 10 bps a side on coins, 5 on the hedge. M0 keeps its own sizing",
   "rule": "ADOPT M3 as a second paper candidate if its book beats M0 with a paired equal-volatility t >= 1.65 and a higher Sharpe in at least 4 of 6 years; otherwise keep the current rule",
-  "strength check": "return by quintile of forecast strength; a real graded signal rises step by step"},
- "limits": "every year has been read before and the 2x jump rule was found on 2024-26, which favours M0; about 2,900 jump posts, so an extra IC below about 0.04 cannot be seen"
+  "strength check": "return by quintile of forecast strength; a real graded signal rises step by step"
+ },
+ "limits": "every year has been read before and the 2x jump rule was found on 2024-26, which favours M0; about 2,900 jump posts, so an extra IC below about 0.04 cannot be seen",
+ "amendment_1": {
+  "date": "2026-12-23, after parts 1-3 (verdict KEEP M0: M3 paired t -2.9; no pairing with funding, flow, open interest or premium confirmed on jump posts; jump size is the only confirmed scaler)",
+  "why": "the news score is one number, so a pairing that only holds for one kind of news could be hidden; and 2026 is negative over all Binance coins but positive on Hyperliquid coins",
+  "topics": "12 clusters of the embeddings (k-means without returns). For every topic and each of the 11 directional and 8 strength variables: slope of the 24h return on the variable's rank inside the topic, all posts; confirmed = same sign and day-clustered |t| >= 1.65 in 2021-23 and in 2024-26. The number confirmed is compared with 50 runs where returns are shuffled between posts of the same topic and year",
+  "outliers": "largest coin-days of M0 in 2026",
+  "graded signal on Hyperliquid": "M1 (jump-size steps from the other years, cost threshold) against M0, both with leave-one-year-out scores, in reference.py's book: real quotes, fees, funding, 2024-26. ADOPT as a second paper candidate if the paired t >= 1.65 and it is better in at least 2 of 3 years, and it is also better on Binance in 2021-23. Second look: M1's Binance result is known (paired t -0.4 over all coins; 1.55 against 1.18 on Hyperliquid coins)"
+ }
 }
