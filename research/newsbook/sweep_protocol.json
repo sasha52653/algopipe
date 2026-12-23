@@ -1,11 +1,125 @@
 {
- "name": "parameter sweep of the two news strategies", "frozen": "2026-12-23, before any result", "asked": "the user: can we run a backtest sweep through various strategy parameters",
+ "name": "parameter sweep of the two news strategies",
+ "frozen": "2026-12-23, before any result",
+ "asked": "the user: can we run a backtest sweep through various strategy parameters",
  "data": "Hyperliquid quotes, fees, funding, 2024-26, scores trained on the past only (compact joint net; news net); check sample: Binance 2021-23, all coins, leave-one-year-out scores, market hedge, 10 bps a side, no funding",
- "grid_news_market": {"smallest |score| traded": [0.5, 0.75, 0.95, 1.25, 1.5, 2.0], "hold hours": [12, 24, 36, 48, 72], "size by score": ["equal", "linear", "square"], "several posts on a coin": ["average", "sum (at most 3)", "latest"], "smallest |jump|": [0, 1, 2], "smallest 24h volume, $M": [0, 1, 5, 20], "hedge basket": [10, 20, 50]},
- "grid_news_jump": {"smallest |jump|": [1, 1.5, 2, 3, 4], "smallest |score|": [0, 0.5, 1], "hold hours": [12, 24, 36, 48, 72], "size by score": ["equal", "linear", "square"], "several posts on a coin": ["average", "sum (at most 3)", "latest"], "smallest 24h volume, $M": [0, 1, 5, 20], "hedge basket": [10, 20, 50]},
- "current": {"news_market": [0.95, 24, "linear", "average", 0, 0, 20], "news_jump": [2, 0, 24, "linear", "average", 0, 20]},
+ "grid_news_market": {
+  "smallest |score| traded": [
+   0.5,
+   0.75,
+   0.95,
+   1.25,
+   1.5,
+   2.0
+  ],
+  "hold hours": [
+   12,
+   24,
+   36,
+   48,
+   72
+  ],
+  "size by score": [
+   "equal",
+   "linear",
+   "square"
+  ],
+  "several posts on a coin": [
+   "average",
+   "sum (at most 3)",
+   "latest"
+  ],
+  "smallest |jump|": [
+   0,
+   1,
+   2
+  ],
+  "smallest 24h volume, $M": [
+   0,
+   1,
+   5,
+   20
+  ],
+  "hedge basket": [
+   10,
+   20,
+   50
+  ]
+ },
+ "grid_news_jump": {
+  "smallest |jump|": [
+   1,
+   1.5,
+   2,
+   3,
+   4
+  ],
+  "smallest |score|": [
+   0,
+   0.5,
+   1
+  ],
+  "hold hours": [
+   12,
+   24,
+   36,
+   48,
+   72
+  ],
+  "size by score": [
+   "equal",
+   "linear",
+   "square"
+  ],
+  "several posts on a coin": [
+   "average",
+   "sum (at most 3)",
+   "latest"
+  ],
+  "smallest 24h volume, $M": [
+   0,
+   1,
+   5,
+   20
+  ],
+  "hedge basket": [
+   10,
+   20,
+   50
+  ]
+ },
+ "current": {
+  "news_market": [
+   0.95,
+   24,
+   "linear",
+   "average",
+   0,
+   0,
+   20
+  ],
+  "news_jump": [
+   2,
+   0,
+   24,
+   "linear",
+   "average",
+   0,
+   20
+  ]
+ },
  "choice": "for each setting the level with the best average Sharpe over all other settings (main effects); the single best combination is reported beside it",
- "judged": ["1. chosen on two years and scored on the third, the three left-out years together beat the current settings with a paired equal-volatility t >= 1.65", "2. the choice on all three years beats the current settings on the check sample", "3. White's reality check over the whole grid (block bootstrap of daily differences at equal volatility, 1,000 draws, blocks of 10 days): p <= 0.05"],
+ "judged": [
+  "1. chosen on two years and scored on the third, the three left-out years together beat the current settings with a paired equal-volatility t >= 1.65",
+  "2. the choice on all three years beats the current settings on the check sample",
+  "3. White's reality check over the whole grid (block bootstrap of daily differences at equal volatility, 1,000 draws, blocks of 10 days): p <= 0.05"
+ ],
  "adopt": "all three: propose the settings as a separate paper book. The running books keep their frozen rules either way",
- "reported": "main effects of every setting on both samples, share of combinations above zero and above the current one, the best combination with its left-out result, and the mix of the two current books"
+ "reported": "main effects of every setting on both samples, share of combinations above zero and above the current one, the best combination with its left-out result, and the mix of the two current books",
+ "result": {
+  "news_market": "KEEP CURRENT. 9,720 combinations: practically all above zero, median Sharpe 1.29, current 1.46 (a fixed |score| cut of 0.95 instead of each fit's own), best 2.49. Settings chosen on two years and scored on the third: 0.91, paired t -1.1. Reality check p 0.75",
+  "news_jump": "KEEP CURRENT. 8,100 combinations: 92% above zero, median 0.71, current 1.61 (top 4%), best 2.40. Left-out years 0.86, paired t -1.6. Reality check p 0.91",
+  "reading": "the ranking of settings in 2024-26 says nothing about their ranking on Binance 2021-23 (rank correlation 0.05 and -0.16), so the best combination is mostly luck. That the current news_jump settings sit in the top 4% is a warning about them too: a typical setting gives about 0.7",
+  "mix": "equal risk in the two running books: 1.85, years 1.26 / 2.04 / 2.33"
+ }
 }
