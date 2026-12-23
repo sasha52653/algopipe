@@ -27,7 +27,7 @@ class Market:
 
     def fetch(self, T, n, syms):
         def one(s):
-            k = [x for x in get("fapi/v1/klines", symbol=s, interval="4h", limit=n, endTime=T * 60_000 - 1) if x[6] < T * 60_000]; time.sleep(.15); return pd.DataFrame({"time": [(x[6] + 1) // 60_000 for x in k], "asset": asset(s), "high": [float(x[2]) for x in k], "low": [float(x[3]) for x in k], "close": [float(x[4]) for x in k], "volume": [float(x[5]) for x in k], "quote_volume": [float(x[7]) for x in k], "trades": [float(x[8]) for x in k], "taker_buy_volume": [float(x[9]) for x in k]})
+            k = [x for x in get("fapi/v1/klines", symbol=s, interval="4h", limit=n, endTime=T * 60_000 - 1) if x[6] < T * 60_000]; time.sleep(.15 if n < 100 else .45); return pd.DataFrame({"time": [(x[6] + 1) // 60_000 for x in k], "asset": asset(s), "high": [float(x[2]) for x in k], "low": [float(x[3]) for x in k], "close": [float(x[4]) for x in k], "volume": [float(x[5]) for x in k], "quote_volume": [float(x[7]) for x in k], "trades": [float(x[8]) for x in k], "taker_buy_volume": [float(x[9]) for x in k]})
         with ThreadPoolExecutor(6) as ex: return pd.concat(list(ex.map(one, syms))).drop_duplicates(["time", "asset"], keep="last")
 
     def update(self, T, keep=True):
@@ -37,6 +37,9 @@ class Market:
         elif self.B is None or gap > 40 or T < self.B.time.max(): self.B = self.fetch(T, 230, syms)
         self.B = self.B[self.B.time > T - 230 * H4]
         if keep: self.B.to_pickle(self.p + ".tmp"); os.replace(self.p + ".tmp", self.p)
+        self.prepare(T)
+
+    def prepare(self, T):
         g = np.arange(T - 229 * H4, T + 1, H4); P = {c: self.B.pivot(index="time", columns="asset", values=c).reindex(g) for c in COLS}
         if not np.isfinite(P["close"]["BTC"].iloc[-1]): raise RuntimeError("the bar closing now is not there yet")
         self.F, self.sig, self.adv, self.el = X_.bars(P); self.g = g; self.C = P["close"]; self.cols = {a: i for i, a in enumerate(self.C.columns)}
