@@ -69,7 +69,7 @@ def fit_(d):
 
 
 def evaluate():
-    src = open(f"{here}/reference.py").read().split("def show(")[0]; sys.argv = ["x", E, "/dev/null"]; exec(src, globals()); R0 = pd.read_parquet(f"{D}/rows.parquet"); s0 = np.load(f"{D}/rich_scores_24h.npz")["news"][:, 0]; p0 = R0["pub"].to_numpy(); ix = np.flatnonzero((p0 >= W0) & (p0 < END) & np.isfinite(s0) & R0.asset.isin(names).to_numpy()); B0m = base // MIN; VT = np.where(el, np.nan_to_num(np.array(VL[gi // 60], float)), 0); od = np.argsort(-VT, axis=1)[:, :20]; HM = np.zeros((T, nc), bool); np.put_along_axis(HM, od, True, axis=1); HM &= VT > 0; HP = np.zeros((T, 241)); hf = np.zeros(T)
+    src = open(f"{here}/reference.py").read().split("def show(")[0]; keep = OUT; sys.argv = ["x", E, "/dev/null"]; exec(src, globals()); globals()["OUT"] = keep; R0 = pd.read_parquet(f"{D}/rows.parquet"); s0 = np.load(f"{D}/rich_scores_24h.npz")["news"][:, 0]; p0 = R0["pub"].to_numpy(); ix = np.flatnonzero((p0 >= W0) & (p0 < END) & np.isfinite(s0) & R0.asset.isin(names).to_numpy()); B0m = base // MIN; VT = np.where(el, np.nan_to_num(np.array(VL[gi // 60], float)), 0); od = np.argsort(-VT, axis=1)[:, :20]; HM = np.zeros((T, nc), bool); np.put_along_axis(HM, od, True, axis=1); HM &= VT > 0; HP = np.zeros((T, 241)); hf = np.zeros(T)
     for t in range(T - 1):
         m = np.flatnonzero(HM[t]); m = m[np.isfinite(C[t, m]) & np.isfinite(C[t + 1, m])]
         if len(m): q = np.array(mid[gi[t]:gi[t] + 241, m], float) / C[t, m]; q[0] = 1; q[240] = C[t + 1, m] / C[t, m]; HP[t] = np.nanmean(pd.DataFrame(q).ffill().to_numpy(), axis=1) - 1; hf[t] = FU[t, m].mean()
