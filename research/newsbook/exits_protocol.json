@@ -1,11 +1,72 @@
 {
- "name": "stops, targets and trailing stops on the two news strategies", "frozen": "2026-12-23, before any result", "asked": "the user: would better position management (tp, sl, trailing stop) improve the results",
+ "name": "stops, targets and trailing stops on the two news strategies",
+ "frozen": "2026-12-23, before any result",
+ "asked": "the user: would better position management (tp, sl, trailing stop) improve the results",
  "known": "model C: a stop on shorts alone changed nothing (net 54.9 to 54.6 a year, worst fall 25.4 to 27.6)",
  "base": "news_market (compact model, past-only scores, 20-coin hedge) and news_jump (past-only scores, same hedge), each trade held 24 hours, Hyperliquid quotes, fees, funding, 2024-26",
  "exits": "each post is its own slice of the coin's position. A level is a multiple of the coin's 24-hour volatility (4-hour volatility x sqrt 6) measured on the coin's own price from entry, watched every minute on mids, closed one minute later at the quoted bid or ask with its share of the hedge; the slice stays out until its 24 hours are over",
- "variants": {"stop": [0.5, 1, 1.5, 2, 3], "target": [0.5, 1, 1.5, 2, 3], "trailing": [0.5, 1, 1.5, 2, 3], "stop+target": [[1, 2], [1, 3], [1.5, 3], [2, 2]], "break-even stop after a gain of": [1], "hold instead of 24h": ["8h", "12h", "48h", "72h"]},
+ "variants": {
+  "stop": [
+   0.5,
+   1,
+   1.5,
+   2,
+   3
+  ],
+  "target": [
+   0.5,
+   1,
+   1.5,
+   2,
+   3
+  ],
+  "trailing": [
+   0.5,
+   1,
+   1.5,
+   2,
+   3
+  ],
+  "stop+target": [
+   [
+    1,
+    2
+   ],
+   [
+    1,
+    3
+   ],
+   [
+    1.5,
+    3
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "break-even stop after a gain of": [
+   1
+  ],
+  "hold instead of 24h": [
+   "8h",
+   "12h",
+   "48h",
+   "72h"
+  ]
+ },
  "why_first": "for trades that first touch -1 (and +1, and other levels): the average return still to come until the 24 hours are over, in the trade's direction and against the hedge. A stop can only help if that is negative after a loss, a target only if it is negative after a gain",
  "judged": "ADOPT an exit rule for a strategy if, choosing the best variant on the other years by Sharpe, the left-out years together beat the base with a paired equal-volatility t >= 1.65, and the variant chosen on all years also beats the base on the check sample",
  "check_sample": "Binance 2021-23, all coins, refreshed joint net and news net with leave-one-year-out scores, market hedge, 10 bps a side, levels judged on 4-hour highs and lows (stop first when both are touched, 10 bps slippage on stops)",
- "limits": "24 variants on two strategies: the best of them looks good by luck alone; archive minutes are missing on many days of Aug-Dec 2024 and Sep-Nov 2026, where levels are only seen at the 4-hour closes"
+ "limits": "24 variants on two strategies: the best of them looks good by luck alone; archive minutes are missing on many days of Aug-Dec 2024 and Sep-Nov 2026, where levels are only seen at the 4-hour closes",
+ "result": {
+  "news_market": "KEEP 24h: 5 of 24 variants above the base (1.67); a 2-unit stop is best (1.93, paired t 1.7), left-out years 1.88 (t 1.3), but on Binance 2021-23 the same stop is worse (0.16 against 0.36)",
+  "news_jump": "KEEP 24h: only longer holds are above the base (48h 2.01, 72h 2.12, t 1.0-1.1); every stop, target and trailing stop is below, also on Binance 2021-23",
+  "why": "after a loss of one unit the trades still earn a little on average (+11 and +45 bps), after a gain of one unit more (+30 and +121 bps): there is nothing for a stop to save and a target cuts the winners"
+ },
+ "amendment_1": {
+  "date": "2026-12-23, before its run",
+  "book sizing": "daily net of the base times min(cap, target / volatility of the last 30 days, known the day before), cap 1.5 and 2, target = the book's own average; and a limit on total size at 1, 2 and 3 times its average. Reported, no verdict",
+  "tails": "worst day and worst 5 days at equal risk for the base and for stops at 2 and 3 units"
+ }
 }
