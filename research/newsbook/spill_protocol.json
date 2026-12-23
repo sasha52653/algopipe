@@ -30,5 +30,11 @@
   "costs": "25 bps a round trip with the hedge (19 fees, 6 spread)",
   "judged": "CONFIRMED if the gross drift has t >= 1.65 (days as clusters) and is above the placebo coins'; TRADEABLE if also the net result is positive and, pooled with 2024-26, has t >= 1.96",
   "reported": "downward jumps, correlation 0.4 or more, 1 and 2 hours, by year"
- }
+ },
+ "amendment_2_result": "NOT CONFIRMED, narrowly: 2020-10 to 2023-11, 500 pairs on 179 days, +33.9 bps over 4 hours after upward jumps (t 1.62 against the bar of 1.65; placebo -8), -5 after downward ones, positive in 2020-21, 2022 and 2023; net of 25 bps +8.9 (t 0.4); pooled with 2024-26 net +18.1 (t 1.3)",
+ "result": {
+  "rule": "FAILS: related coins of traded posts +0.006 units over 24 hours in 2024-26 (t 0.5; placebo -0.007), +0.031 in 2021-23 (t 2.1). ETH posts: ETH itself +64 bps (t 6.0), OP +33 (t 2.3), ARB +10 (t 0.8)",
+  "model": "FAIL on all three conditions: IC 0.018 with the text against 0.026 from the related coin's own market inputs and 0.027 without the text; book Sharpe -0.50 against -0.09; half and half with news_market 0.67 against 1.62"
+ },
+ "conclusion": "News spills over, but briefly and mostly at once: 20 bps in the first 3 minutes, about 30 to 50 bps more over 4 hours after upward jumps, nothing by 24 hours. After costs too little is left, and the text does not help to predict the related coins. No book. The live minute quotes already recorded allow the fast rule to be followed without one"
 }
