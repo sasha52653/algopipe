@@ -12,7 +12,12 @@ names = json.load(open(f"{O}/names.json")); col = {s: i for i, s in enumerate(na
 mid, bid, ask = (np.load(f"{O}/{v}.npy", mmap_mode="r") for v in ("mid", "bid", "ask")); VL = np.load(f"{O}/vol24.npy")
 
 # 4h closes, returns, market, volatility (known at each close), half spreads, funding paid over the next bar
-gi = np.arange(0, len(mid), 240); T = len(gi); C = pd.DataFrame(np.array(mid[gi], float)).ffill(limit=6).to_numpy(); HS = (np.array(ask[gi], float) / np.array(bid[gi], float) - 1) / 2
+gi = np.arange(0, len(mid), 240); T = len(gi); C = np.array(mid[gi], float)
+# the archive's files stop early on many days (most of September-November 2026, parts of August-December 2024): closes from Hyperliquid's own 4h candles there
+h = pd.concat([pq.read_table(x, columns=["time", "instrument", "close"]).to_pandas() for x in sorted(glob.glob(f"{N.RAW}/hyperliquid_api/bars/4h/*.parquet"))]); h = h[h.instrument.str.startswith("hl:perp:")]; h["time"] = pd.to_datetime(h.time, utc=True).astype("int64") if h.time.dtype != np.int64 else h.time
+h["asset"] = h.instrument.map({i: asset_of(i, {}) for i in h.instrument.unique()}); K_ = h.drop_duplicates(["time", "asset"], keep="last").pivot(index="time", columns="asset", values="close").reindex(index=base + gi * MIN, columns=names).to_numpy(float); both = np.isfinite(C) & np.isfinite(K_); hole = ~np.isfinite(C[:, col["BTC"]])
+print("closes without a snapshot:", int(hole.sum()), "of", T, "| candle close against mid where both exist, median gap bps", round(float(np.median(np.abs(K_[both] / C[both] - 1)) * 1e4), 2), "| one bar off would be", round(float(np.nanmedian(np.abs(K_[1:] / C[:-1] - 1)) * 1e4), 1), "| holes filled for BTC", int(np.isfinite(K_[hole, col["BTC"]]).sum()), flush=True)
+C = np.where(np.isfinite(C), C, K_); C = pd.DataFrame(C).ffill(limit=6).to_numpy(); HS = pd.DataFrame((np.array(ask[gi], float) / np.array(bid[gi], float) - 1) / 2).ffill(limit=6).to_numpy()
 r = np.clip(C[1:] / C[:-1] - 1, -.9, 3); el = VL[gi // 60] >= 1e6; el = pd.DataFrame(np.where(np.isfinite(VL[gi // 60]), el, np.nan).astype(float)).ffill(limit=6).fillna(0).to_numpy() > 0; mkt = np.nan_to_num(np.nanmean(np.where(el[:-1], r, np.nan), axis=1))
 sv = pd.DataFrame(np.vstack([np.full(nc, np.nan), r])).rolling(180, min_periods=36).std().to_numpy()
 f = pd.concat([pd.read_parquet(x, columns=["time", "instrument", "rate"]) for x in sorted(glob.glob(f"{N.RAW}/hyperliquid_api/funding/-/*.parquet"))]); f["time"] = pd.to_datetime(f.time, utc=True).astype("int64") if f.time.dtype != np.int64 else f.time
@@ -25,7 +30,7 @@ R = pd.read_parquet(f"{D}/rows.parquet"); R["s"] = np.load(f"{D}/rich_scores_24h
 pub = R["pub"].to_numpy(); z = np.clip(R.s.to_numpy(), -2, 2); ca = np.array([col[a] for a in R.asset]); pm = (-(-pub // MIN) * MIN - base) // MIN; i0 = (-(-(pub + 180 * 10**9) // H4) * H4 - base) // H4; t0 = (pub - base) // H4
 a, b = pm - 5, pm + 3; m8 = np.empty(len(R))
 for s in range(0, len(R), 2000): q = slice(s, s + 2000); m8[q] = np.nanmean(np.where(VL[a[q] // 60] >= 1e6, np.clip(mid[b[q]] / mid[a[q]] - 1, -.9, 3), np.nan), axis=1)
-mv = mid[b, ca] / mid[a, ca] - 1 - m8; jump = mv / (sv[t0, ca] * (8 / 240) ** .5); vol_ok = np.nan_to_num(VL[pm // 60, ca]) >= 1e6; big = np.abs(jump) >= 2
+mv = mid[b, ca] / mid[a, ca] - 1 - m8; jump = mv / (sv[t0, ca] * (8 / 240) ** .5); gone = ~np.isfinite(mv); raw_n = int((np.abs(jump) >= 2).sum()); jump = np.where(gone, R.p_react.to_numpy(), jump); print("posts without Hyperliquid minutes (the Binance jump is used):", int(gone.sum()), "| jumps before filling", raw_n); vol_ok = np.nan_to_num(VL[pm // 60, ca]) >= 1e6; big = np.abs(jump) >= 2
 print("posts", len(R), "| jumps", int(big.sum()), "| with $1M of Hyperliquid volume", int((big & vol_ok).sum()), flush=True)
 
 dg = (gi[1:] - 1) // 1440 + D0; ds = np.arange(W0 // DAY, END // DAY); inw = (dg >= ds[0]) & (dg <= ds[-1]); yr = pd.to_datetime(ds * DAY).year.to_numpy(); W = np.nan_to_num(np.minimum(.01 / sv, 2)); hs = np.where(np.isfinite(HS), np.minimum(HS, .02), .0025); r0 = np.nan_to_num(r)
@@ -40,5 +45,7 @@ def show(nm, ok, hedge="market"):
     g, c, fu, G, net = book(ok, hedge); v = g + c + fu; live = G[np.isin(gi // 1440 + D0, ds)]
     o = {"posts": int(np.sum(ok)), "sharpe": sh(v), "t": round(N.I4.nwt(v, 3), 2), "without funding": sh(g + c), "before costs": sh(g), "years": [sh(v[yr == y]) for y in (2024, 2025, 2026)], "since mid-2025": sh(v[ds * DAY >= MID]), "without best 5 days": sh(np.where(np.isin(np.arange(len(v)), np.argsort(v)[-5:]), 0, v)), "return a year %": round(float(v.mean() * 36500), 1), "volatility a year %": round(float(v.std() * 365 ** .5 * 100), 1), "costs a year %": round(float(c.mean() * 36500), 1), "funding a year %": round(float(fu.mean() * 36500), 1), "worst drawdown %": round(float((np.cumsum(v) - np.maximum.accumulate(np.cumsum(v))).min() * 100), 1), "size mean / p99 / max": [round(float(x), 2) for x in (live.mean(), np.quantile(live, .99), live.max())], "share of time in the market": round(float((live > 0).mean()), 2)}
     print(nm, json.dumps(o), flush=True); return o
-res = {"live rule": show("LIVE RULE", big & vol_ok), "no volume floor": show("no volume floor", big), "Binance jump (as judged on 2021-22)": show("Binance jump", np.abs(R.p_react.to_numpy()) >= 2), "live rule, BTC hedge": show("BTC hedge", big & vol_ok, "btc"), "live rule, no hedge": show("no hedge", big & vol_ok, "none")}
-json.dump(res, open(OUT, "w"), indent=1); print("REFERENCE DONE")
+res = {"with a $1M Hyperliquid volume floor": show("with a volume floor", big & vol_ok), "approved rule (no Hyperliquid volume floor)": show("APPROVED RULE", big), "Binance jump (as judged on 2021-22)": show("Binance jump", np.abs(R.p_react.to_numpy()) >= 2), "BTC hedge": show("BTC hedge", big, "btc"), "no hedge": show("no hedge", big, "none")}
+rg = np.random.default_rng(0); ix = np.flatnonzero(big); sim = []
+for _ in range(200): zz = z.copy(); zz[ix] = z[rg.permutation(ix)]; g, c, fu, *_ = book(big, z=zz); sim.append(sh(g + c + fu))
+res["shuffled scores"] = {"mean": round(float(np.mean(sim)), 2), "max": max(sim), "share at or above the real one": float(np.mean(np.array(sim) >= res["approved rule (no Hyperliquid volume floor)"]["sharpe"]))}; print("shuffled", res["shuffled scores"]); json.dump(res, open(OUT, "w"), indent=1); print("REFERENCE DONE")
