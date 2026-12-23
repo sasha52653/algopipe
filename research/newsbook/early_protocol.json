@@ -1,0 +1,15 @@
+{
+ "name": "the combined model with entries 5, 15, 30 and 60 minutes after the post", "frozen": "2026-12-23, before any of the new inputs or results was computed",
+ "asked": "the user: a news bot should trade right after the news; test the combined model earlier, 'and make sure that the price features are timed correctly'",
+ "decision_time": "E = publication minute (rounded up) + 5, 15, 30 or 60 minutes. Our collector sees a post after a median of 107 seconds, at most 6 minutes on the day it was measured, so 5 minutes is the practical floor",
+ "inputs_at_E": {"from 4h bars": "feat.bars at the last bar closed at or before E", "since that bar": "the coin's and BTC's move from its close to E on 1-minute prices, and the minutes passed", "per coin": "funding settled by E, premium of the last closed 4h bar, open interest and long/short accounts read at least 5 minutes before E",
+  "since the post": "jump (5 minutes before to 3 after), its volume and flow, move from 3 minutes after to E, volume and flow in the same time (1-minute panel, 2023 on; missing before)"},
+ "timing_checks": ["poisoned future: every value stamped after E is replaced by garbage and the inputs are computed again; they must not change", "age of the newest value used in each block, against E"],
+ "fill": "one minute after E at Hyperliquid's quoted bid or ask; the return the model learns also starts at E + 1 minute, so no price is shared between inputs and return",
+ "exit": "24 hours after the first 4-hour close at or after E, the same moment for the early and the present entry of nearly every post",
+ "model": "the compact joint net with these inputs, one per entry time, refitted every 90 days on the past only, top 20% of |score| by each fit's validation posts; 2024-26, 20-coin hedge",
+ "compared_with": "the running book's model and entry (next 4-hour close, filled a minute later) in the same event-by-event accounting",
+ "judged": "15 minutes. BETTER: paired equal-volatility t >= 1.65 against the present entry. AS GOOD: Sharpe not lower and not lower in at least 2 of 3 years. Otherwise WORSE. 5, 30 and 60 minutes are reported",
+ "also_reported": "IC by entry time, what is earned between the early entry and the 4-hour close, and the two-step book: early score until the 4-hour close, the present model's score from there",
+ "limits": "2024-26 has been read many times; Hyperliquid's minute archive has holes (Aug-Dec 2024, Sep-Nov 2026) where the entry price is taken from Binance's move since the last 4-hour close and the spread from the last quote seen"
+}
