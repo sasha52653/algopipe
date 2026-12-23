@@ -29,5 +29,7 @@
   "rule": "RESIZE: hold 24 hours as now; at each 4-hour close from 4h to 20h after the entry reset the size to the fresh prediction (clipped at the entry score's limits, never past zero against the trade's direction); filled one minute after the close, costs on every change; missing prediction = size unchanged",
   "judged": "news_market and news_jump separately against the fixed-size 24-hour hold: ADOPT if t >= 1.96 at Hyperliquid quotes 2024-26 (a higher bar, since the idea comes from looking at these same data) and a higher Sharpe on Binance 2021-23",
   "reported": "one resize only (at 4h, at 12h), half-way resizing, the same with a 48-hour limit, turnover, 100 runs with predictions swapped between trades"
- }
+ },
+ "result_amendment_1": "news_market: resizing 1.43 against 1.62 (t -0.7), 2021-23 0.65 against 0.53; news_jump: 1.65 against 1.61 (t 0.1), 2021-23 0.52 against 0.72. KEEP fixed size for both. Predictions swapped between trades give 1.25 and 1.11, so the predictions carry information, but not enough to pay for uneven sizes and extra trading",
+ "conclusion": "The 24-hour exit stays in all three books. After the first 12 hours the profit still to come is small and nearly the same for every trade (about 0.04 daily-volatility units a day on news_market), so an exit rule has little to choose from. One candidate to follow without a book, from the recorded quotes: news_jump, trades at least half a unit in profit at 24 hours held to 72 hours (W72+): 1.83 against 1.62 and, 2021-23, 1.48 against 0.72 (t 0.5 and 2.3); it failed the pre-set bar and hurts news_market (1.22 against 1.62)"
 }
