@@ -21,5 +21,14 @@
   "why": "correlation of returns minus the market pairs coins by their low market beta: ETH's most related coins were SOL, LINK, DOGE and PAXG",
   "related": "correlation of the residuals of a regression, in the same 90-day window, on the equal-weighted market and BTC; everything else unchanged",
   "named_pairs": "described only: ETH -> ARB and OP, the user's example, in part A and part B"
+ },
+ "part_A_result": "2024-26: related coins move +20 bps in the jump's direction during the first 3 minutes (t 8) and drift another +18 bps over the next 4 hours (t 2.4); correlation over 0.4: +49 bps (t 3.2); placebo coins 0; gone by 24 hours. Exploration (spill_fast.py): the drift follows upward jumps (+48 bps at correlation 0.25 or more, t 2.8) and not downward ones (+5)",
+ "amendment_2": {
+  "frozen": "2026-12-24, after part A and its exploration on 2024-26, before reading any minute price of the related coins before 2023-11-15",
+  "rule": "FAST: an upward jump of A (at least 2x, by minute 3); buy its related coins with correlation at least 0.25 at minute 4 after the post, hold 4 hours, hedged with the 20 most traded coins",
+  "sample": "posts before 2023-11-15 (Binance minute prices, the archive already in use)",
+  "costs": "25 bps a round trip with the hedge (19 fees, 6 spread)",
+  "judged": "CONFIRMED if the gross drift has t >= 1.65 (days as clusters) and is above the placebo coins'; TRADEABLE if also the net result is positive and, pooled with 2024-26, has t >= 1.96",
+  "reported": "downward jumps, correlation 0.4 or more, 1 and 2 hours, by year"
  }
 }
