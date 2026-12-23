@@ -11,10 +11,11 @@ def rows_():
 def prep():
     rows_(); names = json.load(open(f"{E}/hlmin/names.json")); T_ = -(-(pub + 180 * 10**9) // H4) * H4; post = R.post.to_numpy(); cs = ["high", "low", "close", "volume", "quote_volume", "taker_buy_volume", "trades"]; q = pd.concat([pq.read_table(f, columns=["time", "instrument"] + cs).to_pandas() for f in sorted(glob.glob(f"{N.RAW}/binance_archive/bars/4h/*.parquet"))]); q = q[~q.instrument.str.contains("BUSD|USDC$|_")]; q["asset"] = q.instrument.map({i: asset_of(i, {}) for i in q.instrument.unique()}); q = q.drop_duplicates(["time", "asset"], keep="last"); gr = np.arange(q.time.min(), q.time.max() + H4, H4); PF = {c: q.pivot(index="time", columns="asset", values=c).reindex(gr) for c in cs}; cols = PF["close"].columns; na = len(cols); hl = np.isin(cols, names) & (cols != "BTC")
     Fb, sig, adv_, el_ = X_.bars(PF); CB, aM = PF["close"].to_numpy(), adv_.to_numpy(); ti = np.searchsorted(gr, T_); cj = cols.get_indexer(a); fwd = np.full(CB.shape, np.nan); fwd[:-6] = np.clip(CB[6:] / CB[:-6] - 1, -.9, 3); fwd = fwd - np.nanmean(np.where((aM >= 1e6) & np.isfinite(CB), fwd, np.nan), axis=1)[:, None]; sg = sig.to_numpy()
-    lr = np.log(PF["close"]).diff(); EX = (lr.sub(lr.where(el_).mean(axis=1), axis=0)).to_numpy(); WK = 7 * DAY; M0 = 4 * DAY                      # weeks start on Monday 00:00 UTC
+    lr = np.log(PF["close"]).diff(); bt_ = cols.get_loc("BTC"); mm_ = lr.where(el_).clip(-.5, .5).mean(axis=1).to_numpy(); EX = (lr.to_numpy(), np.c_[mm_, lr.to_numpy()[:, bt_]]); WK = 7 * DAY; M0 = 4 * DAY                      # weeks start on Monday 00:00 UTC
     def corr(EX_, w):
-        """Correlation of market-excess returns over the 540 bars ending at the bar stamped w (the start of the week); needs 270 common bars."""
-        k = int(np.searchsorted(gr, w, side="right")); Z = EX_[max(k - 540, 0):k]; m = np.isfinite(Z); s = np.nanstd(Z, axis=0); Z = np.nan_to_num(np.clip((Z - np.nanmean(Z, axis=0)) / np.where(s > 0, s, 1), -5, 5)); mf = m.astype(np.float32); Z = Z.astype(np.float32); n = mf.T @ mf; c = (Z.T @ Z) / np.sqrt(np.maximum((Z ** 2).T @ mf, 1e-9) * np.maximum(mf.T @ (Z ** 2), 1e-9)); return np.where(n >= 270, c, np.nan)
+        """Correlation of returns not explained by the market and BTC (amendment 1), over the 540 bars ending at the bar stamped w (the start of the week); needs 270 common bars."""
+        k = int(np.searchsorted(gr, w, side="right")); Z, Fc = EX_[0][max(k - 540, 0):k], EX_[1][max(k - 540, 0):k]; Fc = np.nan_to_num(Fc - np.nanmean(Fc, axis=0)); m = np.isfinite(Z); mf0 = m.astype(float); Z0 = np.nan_to_num(np.clip(Z, -.5, .5)); Z0 = np.where(m, Z0 - Z0.sum(0) / np.maximum(mf0.sum(0), 1), 0); f1, f2 = Fc[:, 0], Fc[:, 1]
+        s11, s22, s12 = (f1 ** 2) @ mf0, (f2 ** 2) @ mf0, (f1 * f2) @ mf0; c1_, c2_ = f1 @ Z0, f2 @ Z0; dt = s11 * s22 - s12 ** 2; dt = np.where(dt > 1e-12, dt, np.nan); b1_, b2_ = (c1_ * s22 - c2_ * s12) / dt, (c2_ * s11 - c1_ * s12) / dt; Z = np.where(m, Z0 - np.outer(f1, b1_) - np.outer(f2, b2_), np.nan); m = np.isfinite(Z); s = np.nanstd(Z, axis=0); Z = np.nan_to_num(np.clip((Z - np.nanmean(Z, axis=0)) / np.where(s > 0, s, 1), -5, 5)); mf = m.astype(np.float32); Z = Z.astype(np.float32); n = mf.T @ mf; c = (Z.T @ Z) / np.sqrt(np.maximum((Z ** 2).T @ mf, 1e-9) * np.maximum(mf.T @ (Z ** 2), 1e-9)); return np.where(n >= 270, c, np.nan)
     wkA = (T_ - M0) // WK * WK + M0; tagged = {k: set(v) for k, v in pd.Series(cj).groupby(post)}
     def choose(ix, EX_, aM_):
         """Related and placebo coins of post rows ix -> arrays (row, rank, coin, correlation, is placebo)."""
@@ -29,7 +30,7 @@ def prep():
                     if len(u): x = rg.choice(u[np.argsort(np.abs(np.log(adv[u]) - np.log(adv[j])))[:8]]); seen.add(x); o.append((i, k, x, r[x], 1))
         return np.array(o)
     Q = choose(np.flatnonzero(use), EX, aM); I, rk, J, rho, pl = Q[:, 0].astype(int), Q[:, 1].astype(int), Q[:, 2].astype(int), Q[:, 3], Q[:, 4].astype(int); tk = ti[I]; print("pairs", len(I), "| posts with related coins", len(np.unique(I[pl == 0])), "of", int(use.sum()), "| mean correlation", rho[pl == 0].mean().round(2), "placebo", rho[pl == 1].mean().round(2), round(time.time() - T00), "s", flush=True)
-    late = (pub[I] >= pd.Timestamp("2026-01-01").value) & (pl == 0); [print("  2026,", s, "->", pd.Series(cols[J[late & (a[I] == s)]]).value_counts().head(8).to_dict()) for s in ("ETH", "SOL", "DOGE", "UNI", "XRP")]
+    late = (pub[I] >= pd.Timestamp("2026-01-01").value) & (pl == 0); [print("  2026,", s, "->", pd.Series(cols[J[late & (a[I] == s)]]).value_counts().head(8).to_dict()) for s in ("ETH", "SOL", "DOGE", "UNI", "XRP", "AAVE", "SUI")]
     need = set(cols[np.unique(J)]); ns = lambda t_: t_.to_numpy() if t_.dtype == np.int64 else pd.to_datetime(t_, utc=True).astype("datetime64[ns, UTC]").astype("int64").to_numpy()
     def load(pat, cs_):
         o = []
@@ -43,7 +44,7 @@ def prep():
     for i in sm:
         lo, hi = max(ti[i] - 1000, 0), ti[i]; Z = {k: v.copy() for k, v in PF.items()}
         for k in Z: Z[k].iloc[hi + 1:] = np.abs(rg.standard_normal(Z[k].iloc[hi + 1:].shape)) * 1e3 + 1
-        l2 = np.log(Z["close"]).diff(); w_ = slice(lo, hi + 8); f2, _, ad2, e2 = X_.bars({k: v.iloc[w_] for k, v in Z.items()}); f1, _, _, _ = X_.bars({k: v.iloc[w_] for k, v in PF.items()}); a2 = aM.copy(); a2[w_] = ad2.to_numpy(); a2[:lo + 60] = aM[:lo + 60]; el2 = el_.to_numpy().copy(); el2[hi + 1:] = True; ex2 = l2.sub(l2.where(el2).mean(axis=1), axis=0).to_numpy(); q1, q2 = choose(np.array([i]), EX, aM), choose(np.array([i]), ex2, a2); same &= q1.shape == q2.shape and np.allclose(q1, q2, atol=1e-5)
+        l2 = np.log(Z["close"]).diff(); w_ = slice(lo, hi + 8); f2, _, ad2, e2 = X_.bars({k: v.iloc[w_] for k, v in Z.items()}); f1, _, _, _ = X_.bars({k: v.iloc[w_] for k, v in PF.items()}); a2 = aM.copy(); a2[w_] = ad2.to_numpy(); a2[:lo + 60] = aM[:lo + 60]; el2 = el_.to_numpy().copy(); el2[hi + 1:] = True; ex2 = (l2.to_numpy(), np.c_[l2.where(el2).clip(-.5, .5).mean(axis=1).to_numpy(), l2.to_numpy()[:, bt_]]); q1, q2 = choose(np.array([i]), EX, aM), choose(np.array([i]), ex2, a2); same &= q1.shape == q2.shape and np.allclose(q1, q2, atol=1e-5)
         for j in np.unique(J[I == i])[:4]: u, v = (X_.pick(x, np.array([hi - lo]), np.array([j])).to_numpy(float) for x in (f1, f2)); worst = max(worst, float(np.nanmax(np.abs(u - v))))
     bad = 0.0
     for i in rg.choice(len(I), 300, replace=False):
@@ -65,6 +66,11 @@ def events():
     sp = lambda q: round(float(np.nanmedian((ask[pmn[I[q]] + 4, cb[q]] - bid[pmn[I[q]] + 4, cb[q]]) / mid[pmn[I[q]] + 4, cb[q]] * 1e4)), 1); print(f"jumps {len(u)}, pairs {int((pl == 0).sum())} related, {int((pl == 1).sum())} placebo | bps in the jump's direction above the market"); out = {}
     for lab in [x for x in g if x[0] != "A"]:
         r = {"A itself": cl(g["A " + lab], pub[u] // DAY), "related": cl(g[lab][pl == 0], day[pl == 0]), "placebo": cl(g[lab][pl == 1], day[pl == 1]), "corr over 0.4": cl(g[lab][(pl == 0) & (rho >= .4)], day[(pl == 0) & (rho >= .4)]), "A = ETH": cl(g[lab][(pl == 0) & (a[I] == "ETH")], day[(pl == 0) & (a[I] == "ETH")]), "A = other": cl(g[lab][(pl == 0) & (a[I] != "ETH")], day[(pl == 0) & (a[I] != "ETH")]), "jump over 5x": cl(g[lab][(pl == 0) & (np.abs(jump[I]) >= 5)], day[(pl == 0) & (np.abs(jump[I]) >= 5)])}; out[lab] = r; print(f"  {lab:24s}", r, flush=True)
+    eth = u[a[u] == "ETH"]
+    for x in ("ARB", "OP"):
+        r = {}
+        for lab, h0, h1 in (("during (-5 to +3 min)", -5, 3), ("next 15 min", 4, 19), ("next 1 h", 4, 64), ("next 4 h", 4, 244), ("next 24 h", 4, 1444)): MK = np.concatenate([np.nanmean(np.where(VL[(pmn[z] + h0) // 60] >= 1e6, np.clip(mid[pmn[z] + h1] / mid[pmn[z] + h0] - 1, -.9, 3), np.nan), axis=1) for z in np.array_split(eth, max(len(eth) // 500, 1))]); r[lab] = cl(np.sign(jump[eth]) * np.clip((mid[pmn[eth] + h1, col[x]] / mid[pmn[eth] + h0, col[x]] - 1 - MK) * 1e4, -3000, 3000), pub[eth] // DAY)
+        print(f"  ETH jump ({len(eth)}) -> {x}:", r, flush=True); out["ETH -> " + x] = r
     print("median spread of the related coins at minute 4, bps", sp(pl == 0), "| fees for a round trip with hedge about 18"); json.dump(out, open(f"{OUT}/events.json", "w"), indent=1); print("SPILL EVENTS DONE")
 
 
@@ -103,6 +109,8 @@ def evaluate():
     for lab, w in (("2024-26", late), ("2021-23", early_)):
         r = {"related": cl(v, w & r0), "placebo": cl(v, w & ~r0), "no own news": cl(v, w & r0 & ~had), "own news": cl(v, w & r0 & had), "corr over 0.4": cl(v, w & r0 & (rho >= .4)), "corr under 0.25": cl(v, w & r0 & (rho < .25)), "A = ETH": cl(v, w & r0 & (aA == "ETH")), "A = other": cl(v, w & r0 & (aA != "ETH"))}
         p = pd.DataFrame({"v": np.where(r0, v, -v)[w], "g": r0[w], "d": t[w] // DAY}).dropna(); n1, n2 = p.g.sum(), (~p.g).sum(); m1, m2 = p.v[p.g].mean(), p.v[~p.g].mean(); e = np.where(p.g, (p.v - m1) / n1, (p.v - m2) / n2); r["related minus placebo"] = (round(float(m1 + m2), 3), round(float((m1 + m2) / np.sqrt((pd.Series(e).groupby(p.d.to_numpy()).sum() ** 2).sum())), 1)); out["rule " + lab] = r; print(" ", lab, r, flush=True)
+    ie = np.flatnonzero((R0.asset.to_numpy() == "ETH") & (zA != 0)); Te = -(-(R0["pub"].to_numpy()[ie] + 180 * 10**9) // (240 * MIN)) * (240 * MIN); tb = (Te // MIN - B0m) // 240; f_ = (tb >= 0) & (tb + 6 < T); ie, tb, Te = ie[f_], tb[f_], Te[f_]; Cg = g["C"]; mkt_ = np.array([np.nanmean(np.where(VT[z] >= 1e6, np.clip(Cg[z + 6] / Cg[z] - 1, -.9, 3), np.nan)) for z in tb])
+    for x in ("ETH", "ARB", "OP"): q = pd.DataFrame({"v": np.sign(zA[ie]) * (Cg[tb + 6, col[x]] / Cg[tb, col[x]] - 1 - mkt_) * 1e4, "t": tb, "d": Te // DAY}).dropna().groupby("t").agg(v=("v", "mean"), d=("d", "first")); mu = q.v.mean(); e = (q.v - mu).groupby(q.d).sum(); out["ETH traded -> " + x] = r = (round(float(mu), 1), round(float(mu / (np.sqrt((e ** 2).sum()) / len(q))), 1), len(q)); print(f"  ETH posts the model trades -> {x}, next 24h, bps above the market (mean, t, closes):", r)
     b1, b2 = out["rule 2024-26"], out["rule 2021-23"]; out["rule verdict"] = "HOLDS" if b1["related"][1] >= 1.96 and b1["related minus placebo"][1] >= 1.96 and b2["related"][0] > 0 else "FAILS"; print("  verdict, simple rule:", out["rule verdict"])
     print("\n== PART C: the models"); 
     def ics(nm, w, extra=None):
