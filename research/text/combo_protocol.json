@@ -74,5 +74,21 @@
   "limits": "third look at the same scores",
   "result": "joint top 10%: Sharpe 0.20 (t 0.5) on Binance 2021-26, 3 of 6 years positive; 0.97 at Hyperliquid quotes against 2.01 for the current rule with the same scores, and mixing the two lowers it to 1.79: not a candidate"
  },
- "conclusion": "The combined model is not broken: over all posts its IC (0.064) beats news (0.037) and price (0.038), but that is too small to pay for trading. After a jump the price block predicts nothing (t 0.1) yet makes up half of the joint net's output, so the IC falls from 0.129 to 0.083. No pairing of news with funding, flow, open interest, premium or positioning is confirmed; only the size of the jump scales the news, and sizing by it does not improve the book."
+ "conclusion": "The combined model is not broken: over all posts its IC (0.064) beats news (0.037) and price (0.038), but that is too small to pay for trading. After a jump the price block predicts nothing (t 0.1) yet makes up half of the joint net's output, so the IC falls from 0.129 to 0.083. No pairing of news with funding, flow, open interest, premium or positioning is confirmed; only the size of the jump scales the news, and sizing by it does not improve the book.",
+ "amendment_3": {
+  "date": "2026-12-23, before any volume of these posts was downloaded",
+  "lead": "flow in the jump minutes, 20 more pairings, none confirmed; but on jump posts of the 1-minute panel the news score works when the 8 minutes around the post carry heavy volume (IC 0.14 in 2023-24, 0.20 in 2025-26) and not when they are light (-0.05, 0.01); interaction t 1.3 and 2.7",
+  "variable": "quote volume from 5 minutes before to 3 after the post over the coin's usual volume in 8 minutes (7-day average), log, as x_vol8 of richmarket.py",
+  "clean_samples": {
+   "A": "jump posts of 2021-22: volume never looked at",
+   "B": "jump posts of 2023-26 on coins outside the 1-minute panel: volume never looked at"
+  },
+  "judged": [
+   "interaction s x rank(volume) positive in A and in B",
+   "day-clustered t >= 1.65 on A and B together",
+   "IC of the heavy half above the light half in both"
+  ],
+  "then": "if it holds: the current rule restricted to jumps with volume above a cut fixed on the found sample (the median of the panel's jump posts 2023-26), as a book on Binance 2021-22 (clean) and at Hyperliquid quotes 2024-26 (seen); proposed as a second paper book only if it beats the current rule in both",
+  "source": "data.binance.vision 1-minute klines, already used in this project"
+ }
 }
