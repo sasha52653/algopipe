@@ -1,0 +1,55 @@
+"""Audit of the price + news model (exploratory, after the fact: 2024-26 has been read many times). Usage: audit_fusion.py EMBED_DIR"""
+import glob, json, os, sys
+import numpy as np, pandas as pd, pyarrow.parquet as pq
+import fusion as F, newsmodel as N
+from bt.data.panel import asset_of
+E = os.path.expanduser(sys.argv[1]); D = f"{E}/bge_target"; HR = 3600 * 10**9; W0, END, Q, DAY = F.W0, F.END, N.Q, N.DAY
+R = pd.read_parquet(f"{D}/rows.parquet"); R0 = pd.read_parquet(f"{E}/bge/rows.parquet"); P = pd.read_parquet(f"{E}/bge/posts.parquet"); Z = pd.read_parquet(f"{D}/rich.parquet"); S = np.load(f"{D}/rich_scores_24h.npz"); e0 = np.load(f"{E}/bge/e.npy"); et = np.load(f"{D}/e.npy")
+post = R0.post.to_numpy(); a = R.asset.to_numpy(); t = R.entry.to_numpy(); pub = R["pub"].to_numpy(); vol = R.vol.to_numpy(); src = P.source.to_numpy()[post]; kind = P.kind.fillna("none").astype(str).to_numpy()[post]; day = t // DAY; te = (t >= W0) & (t < END); tr0 = t < W0
+raw = R.r_3_24h.to_numpy(float); y = np.clip(raw / (vol * 6 ** .5), -4, 4); y = y - np.nanmean(y[tr0]); ns, rs, cs = (S[k][:, 0] for k in ("news", "rich", "rich+news"))
+def stat(s, yy=None, w=None):
+    yy = y if yy is None else yy; ok = te & np.isfinite(s) & np.isfinite(yy) & (True if w is None else w); g, tt = N.byday(np.where(ok, np.clip(s, -4, 4) * yy, np.nan), t); return f"n {int(ok.sum()):5d} IC {pd.Series(s[ok]).corr(pd.Series(yy[ok]), method='spearman'):+.3f} daily {g.mean():+.4f} t {tt}"
+print("== A. what the rows are")
+hip = set().union(*[{i.split(":")[-1] for i in pq.read_table(f, columns=["instrument"]).column(0).unique().to_pylist() if i.startswith("hl:hip3:")} for f in glob.glob(f"{N.RAW}/hyperliquid_api/bars/4h/*.parquet")]); main = {asset_of(i, {}) for f in glob.glob(f"{N.RAW}/hyperliquid_s3/bars/4h/*.parquet")[-8:] for i in pq.read_table(f, columns=["instrument"]).column(0).unique().to_pylist()}
+stock = np.isin(a, list(hip - main)); print("stock or commodity rows, all / test:", int(stock.sum()), int((stock & te).sum()), pd.Series(a[stock & te]).value_counts().head(8).to_dict()); cd = pd.Series(a) + "_" + pd.Series(day).astype(str); print("test rows", int(te.sum()), "distinct coin-days", cd[te].nunique(), "| ETH share", round((a[te] == "ETH").mean(), 2), "top 6 share", round(np.isin(a[te], ["ETH", "SOL", "XRP", "BNB", "DOGE", "HYPE"]).mean(), 2))
+o = np.argsort(pub, kind="stable"); mx = np.full(len(R), np.nan); n24 = np.zeros(len(R)); n72 = np.zeros(len(R)); last = np.full(len(R), np.nan)
+for c, ix in pd.Series(np.arange(len(R))[o]).groupby(a[o]):
+    ix = ix.to_numpy(); T = pub[ix]; X = e0[post[ix]]; lo = np.searchsorted(T, T - 72 * HR); l24 = np.searchsorted(T, T - 24 * HR)
+    for k in range(len(ix)):
+        b = slice(lo[k], k); n72[ix[k]] = k - lo[k]; n24[ix[k]] = k - l24[k]
+        if k: last[ix[k]] = (T[k] - T[k - 1]) / HR
+        mx[ix[k]] = float((X[b] @ X[k]).max()) if k > lo[k] else 0.0
+print("closest earlier post on the same coin within 72h, cosine: median", round(np.median(mx[te]), 3), "| share >= .90:", round((mx[te] >= .9).mean(), 2), ">= .85:", round((mx[te] >= .85).mean(), 2), "| none in 72h:", round((mx[te] == 0).mean(), 2)); s1 = np.random.default_rng(0).permutation(np.flatnonzero(te & (mx >= .85) & (mx < .9)))[:3]
+for i in s1: print("   .85-.90 example:", a[i], "|", P.masked[post[i]][:120].replace("\n", " "))
+q3 = np.nanquantile(mx[te], [1 / 3, 2 / 3]); print("news score, most novel third:", stat(ns, w=mx <= q3[0])); print("news score, middle third:    ", stat(ns, w=(mx > q3[0]) & (mx <= q3[1]))); print("news score, least novel third:", stat(ns, w=mx > q3[1]))
+for l, w in (("exchange feeds and channels", np.array([not s.startswith("tg:") or "nnouncements" in s and "CoinMarketCap" not in s for s in src])), ("CoinMarketCap", src == "tg:CoinMarketCapAnnouncements"), ("Wu Blockchain", src == "tg:wublockchainenglish"), ("Cointelegraph", src == "tg:cointelegraph"), ("fast wires (Watcher Guru, BWE, Tree, unfolded)", np.isin(src, ["tg:WatcherGuru", "tg:EquationNews", "tg:TreeNewsFeed", "tg:unfolded"]))): print(f"news score, {l}: {stat(ns, w=w)}")
+pr = np.abs(R.p_pre.to_numpy()); rc = np.abs(R.p_react.to_numpy()); new = t >= F.Y23; print("typical size of the move, in units of normal: hour before", round(np.median(pr[new & te]), 2), "| 5 min before to entry", round(np.median(rc[new & te]), 2), "| posts with a reaction over 3x normal:", round((rc[te] > 3).mean(), 3)); big = rc > 2; print("news score where price reacted (>2x normal):", stat(ns, w=big), "\nnews score where it did not:", stat(ns, w=~big))
+print("\n== B. inputs and training (quick learners: ridge for news, LightGBM for price; same walk-forward)")
+def wf(X, yy, kindm, sw=None, Xo=None, yo=None, to=None):
+    s = np.full(len(yy), np.nan); fin = np.isfinite(yy); sw_ = np.ones(len(yy)) if sw is None else sw
+    for b in range(W0, END, Q):
+        tr = np.flatnonzero((t + DAY <= b) & fin); q = np.flatnonzero((t >= b) & (t < min(b + Q, END)))
+        if not len(q): continue
+        if kindm == "lgb": s[q] = N.lgb.train(LP, N.lgb.Dataset(X[tr], yy[tr], weight=sw_[tr]), 200).predict(X[q])
+        else:
+            cut = np.quantile(t[tr], .8); A, B = tr[t[tr] + DAY <= cut], tr[t[tr] > cut]
+            def rg(ix, l): w = np.sqrt(sw_[ix] / sw_[ix].mean()); m = np.average(X[ix], axis=0, weights=sw_[ix]); ym = np.average(yy[ix], weights=sw_[ix]); U = (X[ix] - m) * w[:, None]; G = U.T @ U; return [(m, ym, np.linalg.solve(G + v * np.eye(len(G)), U.T @ ((yy[ix] - ym) * w))) for v in l]
+            f = rg(A, N.LAM); k = int(np.argmin([np.average((yy[B] - ym - (X[B] - m) @ W) ** 2, weights=sw_[B]) for m, ym, W in f])); m, ym, W = rg(tr, [N.LAM[k]])[0]; s[q] = (X[q] - m) @ W
+        s[q] = s[q] / (np.std(s[q]) + 1e-9)
+    return s
+LP = {"objective": "l2", "learning_rate": .03, "num_leaves": 15, "min_child_samples": 200, "feature_fraction": .5, "bagging_fraction": .7, "bagging_freq": 1, "lambda_l2": 10, "verbose": -1, "num_threads": 4, "seed": 0}
+Xn = et.astype(float); Xn = (Xn - Xn[tr0].mean(0)) / Xn[tr0].std(); nb = wf(Xn, y, "ridge"); print("news, as built:                      ", stat(nb)); cdn = cd.map(cd.value_counts()).to_numpy(float); nw = wf(Xn, y, "ridge", 1 / cdn); print("news, each coin-day weighted once:   ", stat(nw))
+b = N.panel("binance_archive/bars/4h/*.parquet", "quote_volume"); C = b.pivot(index="time", columns="asset", values="close").sort_index(); V = b.pivot(index="time", columns="asset", values="quote_volume").reindex(C.index); g = np.arange(C.index[0], C.index[-1] + N.H4, N.H4); C, V = C.reindex(g), V.reindex(g); r1 = C.pct_change(fill_method=None); el = (V.rolling(42, min_periods=42).mean() * 6 >= 1e6) & C.notna(); m1 = r1.where(el).clip(-.9, 3).mean(axis=1); cov = r1.clip(-.5, .5).rolling(360, min_periods=90).cov(m1); beta = cov.div(m1.rolling(360, min_periods=90).var(), axis=0)
+gi = np.searchsorted(g, pub, side="right") - 1; ci = C.columns.get_indexer(a); be = np.clip(beta.to_numpy()[gi, ci], 0, 3); lm = np.log1p(m1.fillna(0)).cumsum(); mk = np.exp(np.interp((t + DAY).astype(float), g.astype(float), lm) - np.interp(t.astype(float), g.astype(float), lm)) - 1; rb = raw - (be - 1) * mk; yb = np.clip(rb / (vol * 6 ** .5), -4, 4); yb = yb - np.nanmean(yb[tr0]); print("market beta: ETH", round(np.nanmedian(be[a == "ETH"]), 2), "others", round(np.nanmedian(be[a != "ETH"]), 2), "| noise removed from the target by beta:", round(1 - np.nanvar(yb[te]) / np.nanvar(y[te]), 3))
+nbb = wf(Xn, yb, "ridge"); print("news, beta-adjusted target:          ", stat(nbb, yb)); print("news trained on the old target, judged on the beta-adjusted one:", stat(nb, yb)); print("rich price score as built, judged on the beta-adjusted target:  ", stat(rs, yb))
+Rx = np.hstack([R.filter(regex="^p_").to_numpy(float), Z.drop(columns="mc").to_numpy(float)]); att = np.c_[np.log1p(n24), np.log1p(n72), np.log1p(np.nan_to_num(last, nan=999)), mx, R.multi, P.masked.str.len().to_numpy()[post]]; so = pd.get_dummies(pd.Series(src)).to_numpy(float); kd = pd.get_dummies(pd.Series(kind)).to_numpy(float)
+pb = wf(Rx, y, "lgb"); pa = wf(np.hstack([Rx, att, so, kd]), y, "lgb"); print("price, 117 inputs:                   ", stat(pb)); print("price + attention, novelty, source, type:", stat(pa)); d = (N.byday(np.where(te, np.clip(pa, -4, 4) * y, np.nan), t)[0] - N.byday(np.where(te, np.clip(pb, -4, 4) * y, np.nan), t)[0]).dropna(); print("   adds: t", round(N.I4.nwt(d.to_numpy(), 3), 2)); oa = wf(np.hstack([att, so, kd]), y, "lgb"); print("attention, novelty, source, type alone:", stat(oa))
+np.savez(f"{E}/audit_scores.npz", nb=nb, nw=nw, nbb=nbb, pb=pb, pa=pa, oa=oa, mx=mx, n24=n24, beta=be)
+print("\n== C. how trades are counted (1h bars, 2023+ panel coins; 6.5 bps a side on the coin, 5 on the hedge)")
+h = pd.concat([pq.read_table(f, columns=["time", "instrument", "close"]).to_pandas() for f in sorted(glob.glob(f"{N.RAW}/binance_from_1m/bars/1h/*.parquet"))]); h["time"] = h.time if h.time.dtype == np.int64 else pd.to_datetime(h.time, utc=True).astype("datetime64[ns, UTC]").astype("int64"); h["asset"] = h.instrument.map({i: asset_of(i, {}) for i in h.instrument.unique()}); H = h.pivot_table(index="time", columns="asset", values="close", aggfunc="last"); H = H[(H.index >= W0 - DAY) & (H.index <= END + DAY)]; r = H.pct_change(fill_method=None).clip(-.9, 3); mr = r.mean(axis=1).to_numpy(); rr = np.nan_to_num((r.to_numpy() - mr[:, None])); hi = H.index.to_numpy(); hc = H.columns.get_indexer(a)
+def book(s, mode, hold=24, sel=None):
+    ok = te & np.isfinite(s) & (hc >= 0) & (True if sel is None else sel); i = np.searchsorted(hi, t[ok]); c = hc[ok]; z = np.clip(s[ok], -2, 2); A = np.zeros((len(hi) + hold + 1, H.shape[1])); K = np.zeros_like(A); np.add.at(A, (i, c), z); np.add.at(A, (i + hold, c), -z); np.add.at(K, (i, c), 1); np.add.at(K, (i + hold, c), -1); A = np.cumsum(A, 0)[:len(hi)]; K = np.cumsum(K, 0)[:len(hi)]
+    v = r.rolling(720, min_periods=100).std().to_numpy(); v = np.where(v > 0, v, np.nan); pos = (A if mode == "post" else np.where(K > .5, A / np.maximum(K, 1), 0)) * np.nan_to_num(.01 / v); gross = (pos[:-1] * rr[1:]).sum(1); dl = np.abs(np.diff(np.vstack([np.zeros(pos.shape[1]), pos]), axis=0))[:-1].sum(1); nt = pos.sum(1); dn = np.abs(np.diff(np.r_[0, nt]))[:-1]; cost = (6.5 * dl + 5 * dn) / 1e4; dd = pd.DataFrame({"g": gross, "c": cost}).groupby(hi[1:] // DAY).sum(); n = dd.g - dd.c; k = .2 / (n.std() * 365 ** .5); q = lambda x: round(float(x.mean() * 36500 * k), 1); mid = n.index < F.MID // DAY; return f"gross {q(dd.g):6.1f}% cost {q(dd.c):5.1f}% net {q(n):6.1f}%/yr at 20% vol, Sharpe {n.mean() / n.std() * 365 ** .5:+.2f} (t {N.I4.nwt(n.to_numpy(), 3):+.1f}; halves {n[mid].mean() / n[mid].std() * 19.1:+.2f} {n[~mid].mean() / n[~mid].std() * 19.1:+.2f})"
+hlr = R.on_hl.to_numpy()
+for nm, s in (("rich price", rs), ("news", ns), ("rich + news", cs), ("joint", S["joint"][:, 0]), ("price + attention etc.", pa)): print(f"{nm:24s} each post a trade: {book(s, 'post')}\n{'':24s} one position a coin: {book(s, 'state')}\n{'':24s}   Hyperliquid coins:  {book(s, 'state', sel=hlr)}", flush=True)
+print("AUDIT DONE")
