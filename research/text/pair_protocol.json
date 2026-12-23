@@ -1,0 +1,15 @@
+{
+ "name": "can a trained text model tell which coin in a post did better?", "frozen": "2026-12-23, before any reaction was computed or any model trained",
+ "question": "The frozen encoder gives the coins of one post nearly the same embedding (cosine 0.997). Does training the encoder on price reactions teach it who the news is good for?",
+ "posts": "rows of target_protocol.json: one text per post and coin ('this coin' / 'another coin', BTC visible). Test: posts with two or more traded coins, 2024-01-01 to 2026-11-25.",
+ "label": "raw return from 5 minutes before the post to 60 minutes after it, 1m Binance perp prices. In a pair the coin with the higher return is the answer; ties dropped.",
+ "training": "all earlier rows whose reaction ended before the block starts, single-coin posts included. Loss: which coin of a pair did better (weighted by the size of the gap, capped) plus the coin's reaction against BTC over its volatility (clipped at +-6).",
+ "models": "bge-base-en-v1.5 (Sept 2023; 3 seeds) and deberta-v3-base (2021; 2 seeds), upper half of the layers trained, lower half frozen; up to 4 epochs, number chosen on the last 15% of each training window, then refitted. JUDGED: the average of the two models' standardised scores. No tuning after seeing test results.",
+ "walk_forward": "six blocks of half a year; retrained before each",
+ "accuracy": "share of correct pairs inside a post, averaged over posts (each post counts once); errors clustered by UTC day",
+ "rule": ["1. accuracy >= 53% and t against 50% >= 2", "2. above 50% in both halves (2024 to mid-2025, after)", "3. better than the frozen encoder (logistic regression on embedding differences, same training rows) with paired t >= 2", "4. better than always picking the coin with the larger dollar volume, paired t >= 2"],
+ "control_not_judged": "the same bge training with the label 'which coin did better in the 24 hours before the post': shows whether the method can learn who-did-what from text at all",
+ "reported": "each model alone, by type of source, the largest third of gaps, and accuracy for returns that start 3 minutes after the post (60 minutes and 24 hours)",
+ "stop": "if it fails, no further text-model work on this history; if it passes, a full price + news version, judged on its own rule",
+ "budget": "RunPod, $10 at most"
+}
