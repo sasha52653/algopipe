@@ -1,0 +1,20 @@
+{
+ "name": "news_jump: news after a price jump, paper book on Hyperliquid",
+ "frozen": "2026-12-23, before the first live decision; approved by the user on 2026-12-23 ('ok build it')",
+ "rule": {
+  "posts": "the 23 sources of textsrc.py as first seen by the live collector; coins tagged by textsrc.coins_in; dropped: no coin, more than 5 coins, BTC only, Korean, under 20 characters once masked, the same headline (names and numbers masked) and coins within 24 hours, seen more than 60 minutes after publication",
+  "coins": "Hyperliquid main-market perps that also have a Binance USDT perp with at least $1M a day over 7 days (the floor of the tests); BTC is never traded",
+  "jump": "coin move from 5 minutes before to 3 minutes after publication (minutes rounded up), minus the equal-weighted move of Hyperliquid coins with $1M+ of 24-hour volume, over the coin's 4-hour volatility (180 bars) x sqrt(8/240); traded when the absolute value is 2 or more",
+  "score": "embed.mask_for from the coin's side, bge-base-en-v1.5, the frozen 5-seed news net of model/ ; clipped at +-2. No price input",
+  "position": "average score of the coin's qualifying posts of the last 24 hours x min(1% / 4-hour volatility, 2) x scale, set at each 4-hour close; a post enters at the first close at least 3 minutes after publication and stays 24 hours",
+  "scale": 0.25,
+  "hedge": "the opposite net amount in the equal-weighted Hyperliquid market (coins with $1M+ of 24-hour volume)"
+ },
+ "accounting": "decided at the close T, filled one minute later at the quoted impact bid or ask; fees 4.5 bps a side on coins, 5 bps on the hedge; hourly funding on coins and hedge; marked at 4-hour mids. Logged beside it: the tests' cost assumption (half spread at T), and the same book hedged with BTC",
+ "logged_not_traded": "every tagged post with its score and jump; quotes of every coin every minute, so entries 1, 3, 15 and 60 minutes after publication can be priced later",
+ "benchmark": "reference.py: the same rule on the Hyperliquid minute archive, walk-forward scores, 2024-01 to 2026-11: Sharpe 1.49 (t 2.6) after quotes, fees and funding; years 0.04 / 2.90 / 1.52; 1.05 without its best 5 days; at this scale about 19% a year with 13% volatility and a worst fall of about 17%. These years were read many times, so expect less",
+ "choices_made_on_the_way": "a $1M Hyperliquid volume floor was planned, gave 1.23, and was left out because the approved rules do not have it (it would have been the lower number; the choice is not evidence). Hedging with BTC instead of the market gives about 0.6, no hedge about 0.4: the edge is relative to the market",
+ "probation": {"min_days": 30, "drop_t": -1.5, "promote_days": 60, "promote_t": 2.0, "on": "daily net returns, as for the other paper books"},
+ "start_condition": "replay.py: old posts through the live code must give the same tags, jumps, scores and positions as the vectorised backtest",
+ "changes": "none to rule, model or scale during probation; fixes to bugs are listed here with their date"
+}
