@@ -22,5 +22,11 @@
   "on": "daily net returns, as for the other paper books"
  },
  "start_condition": "replay.py: old posts through the live code must give the same tags, jumps, scores and positions as the vectorised backtest",
- "changes": "none to rule, model or scale during probation; fixes to bugs are listed here with their date"
+ "changes": "none to rule, model or scale during probation; fixes to bugs are listed here with their date",
+ "started": {
+  "at": "2026-12-23 13:19 UTC",
+  "code": "d9f8a95",
+  "first close": "2026-12-23 16:00 UTC",
+  "replay": "replay.py on 2026-06-01 to 2026-07-07 and 2026-07-10 to 2026-08-07: MATCH on every check (1,001 backtest posts, 49 trades, 397 closes; largest gaps: jump 3e-6, score 8e-7, position 9e-8). Net of the live accounting (filled a minute later) and of the tests' cost assumption agree within about 0.3% over each window"
+ }
 }
