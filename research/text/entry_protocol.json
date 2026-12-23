@@ -56,6 +56,13 @@
   "B strongest forecasts of the refreshed joint net": "|score| above the 80% (judged) and 90% quantile of the other years, sized by the score, all posts",
   "rule A": "second paper candidate if it beats the current rule on Binance 2021-26 (paired t >= 1.65) and has a higher Sharpe at Hyperliquid quotes 2024-26",
   "rule B": "separate paper candidate if net t >= 2 on Binance 2021-26, positive in at least 5 of 6 years, and t >= 2 at Hyperliquid quotes",
-  "limits": "the three scalers were picked on the same years; only the volume one also held on posts not looked at"
+  "limits": "the three scalers were picked on the same years; only the volume one also held on posts not looked at",
+  "result": "A: news IC 0.01 / 0.05 / 0.21 in the quiet, middle and strong third of market reaction (same order in 2021-23 and 2024-26), but the graded book does not beat the current rule (Binance 0.61 against 0.55, t 0.5; Hyperliquid quotes 1.87 against 2.01): not a candidate. B: Binance 0.63 (t 1.5, 4 of 6 years) fails the rule; Hyperliquid quotes 1.83 (t 3.3), correlation 0.38 with the current rule, 2.31 together"
+ },
+ "amendment_2": {
+  "date": "2026-12-23, before the run",
+  "why": "B at Hyperliquid quotes used leave-one-year-out scores, which train on later years",
+  "test": "the same joint net and inputs refitted every 90 days on the past only, 2024-01 to 2026-11; posts above the 80% quantile of |score| on each fit's validation posts; Hyperliquid quotes, fees, funding; beside the current rule with its own walk-forward scores",
+  "reading": "B stays interesting only if net t >= 2, all three years positive, and the two together beat the current rule; since it failed on Binance 2021-26 it is at most a candidate for logging or a paper book the user decides on"
  }
 }
