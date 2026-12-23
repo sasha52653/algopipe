@@ -62,6 +62,15 @@
   "why": "the news score is one number, so a pairing that only holds for one kind of news could be hidden; and 2026 is negative over all Binance coins but positive on Hyperliquid coins",
   "topics": "12 clusters of the embeddings (k-means without returns). For every topic and each of the 11 directional and 8 strength variables: slope of the 24h return on the variable's rank inside the topic, all posts; confirmed = same sign and day-clustered |t| >= 1.65 in 2021-23 and in 2024-26. The number confirmed is compared with 50 runs where returns are shuffled between posts of the same topic and year",
   "outliers": "largest coin-days of M0 in 2026",
-  "graded signal on Hyperliquid": "M1 (jump-size steps from the other years, cost threshold) against M0, both with leave-one-year-out scores, in reference.py's book: real quotes, fees, funding, 2024-26. ADOPT as a second paper candidate if the paired t >= 1.65 and it is better in at least 2 of 3 years, and it is also better on Binance in 2021-23. Second look: M1's Binance result is known (paired t -0.4 over all coins; 1.55 against 1.18 on Hyperliquid coins)"
+  "graded signal on Hyperliquid": "M1 (jump-size steps from the other years, cost threshold) against M0, both with leave-one-year-out scores, in reference.py's book: real quotes, fees, funding, 2024-26. ADOPT as a second paper candidate if the paired t >= 1.65 and it is better in at least 2 of 3 years, and it is also better on Binance in 2021-23. Second look: M1's Binance result is known (paired t -0.4 over all coins; 1.55 against 1.18 on Hyperliquid coins)",
+  "result": "topics: 2 of 228 cells confirmed, shuffled returns give 1.1 on average and up to 3.5: nothing. Graded by jump size at Hyperliquid quotes: Sharpe 1.21 against 2.01, paired t -1.8: not adopted. 2026's loss over all Binance coins comes from squeezes in coins being delisted (VIC, RARE), none on Hyperliquid"
+ },
+ "amendment_2": {
+  "date": "2026-12-23, after amendment 1",
+  "why": "over all posts the joint net has a higher IC (0.064) than news (0.037) or price (0.038); a weak forecast can still pay in its tail",
+  "test": "take only posts whose |joint score| is above a quantile of the other years' scores (80, 90, 95%), sized by the score, same 4-hour book, 10 bps a side on Binance 2021-26 and Hyperliquid quotes 2024-26",
+  "judged": "the 90% cut: net Sharpe with t >= 2 on 2021-26, positive in at least 5 of 6 years, positive at Hyperliquid quotes; then it is a candidate for a separate paper book",
+  "reported": "news, price and blended scores the same way; profit by tenth of strength; without jump posts; as a second sleeve beside the current rule (half the risk each); the price score's IC when the return starts at the price that ends the jump (3 minutes) against the next 4-hour close",
+  "limits": "third look at the same scores"
  }
 }
