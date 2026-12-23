@@ -1,6 +1,6 @@
 """The news_market paper book (combined_protocol.json): at each 4-hour close, new posts x live market inputs -> frozen joint net -> positions and a 20-coin hedge.
 Usage: market.py init|close|status DIR   (quotes come from news_jump's recorder in ~/algopipe-news/snap)"""
-import csv, glob, json, math, os, re, sys, time, urllib.request
+import csv, glob, json, math, os, re, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, pandas as pd
 from core import Snaps, Closes, read_post, dump, add_line, lines, ceil_min, H4, DAY, NC, MID, BID, ASK, VLM, FUND, FEE, FLOOR, CAP
@@ -10,7 +10,7 @@ asset = lambda sym: re.sub(r"^(1000000|1000|k)(?=[A-Z0-9])", "", re.sub(r"(USDT|
 
 
 def get(path, tries=4, **q):
-    u = f"{FAPI}/{path}" + ("?" + "&".join(f"{k}={v}" for k, v in q.items()) if q else "")
+    u = f"{FAPI}/{path}" + ("?" + urllib.parse.urlencode(q) if q else "")
     for k in range(tries):
         try:
             return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=15).read())
