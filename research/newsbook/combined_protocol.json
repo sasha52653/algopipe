@@ -33,6 +33,7 @@
    "promote_days": 60,
    "promote_t": 2.0
   },
-  "start_condition": "market_replay.py: live inputs and scores against the backtest's (score correlation at least 0.99, same side of the cut on at least 97%), and positions and results of the live book code against a vectorised calculation"
+  "start_condition": "market_replay.py: live inputs and scores against the backtest's (score correlation at least 0.99, same side of the cut on at least 97%), and positions and results of the live book code against a vectorised calculation",
+  "start_condition_note": "2026-12-23: the first run gave a score correlation of 0.983 (30 rows with open interest) because Binance keeps 30 days of open interest, so the 1, 3 and 7 day changes of November cannot be fetched today, and because the backtest lacks the 8-minute volume of some small coins that live has. The comparison now blanks an input on both sides when either lacks it; every input present on both sides is still compared one by one (at most 1% of rows may differ by more than 0.3 standard deviations, leaving out cont, whose sign flips when the jump is zero)"
  }
 }
