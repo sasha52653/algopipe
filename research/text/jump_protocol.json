@@ -1,0 +1,13 @@
+{
+ "name": "entering right after the jump", "frozen": "2026-12-23, before any return at these entries was computed",
+ "idea": "after a post, watch the coin every minute and enter as soon as the move counts as a jump, instead of checking once after 3 minutes and waiting for the 4-hour close",
+ "prices": "Hyperliquid minute snapshots (~/hl-archive/asset_ctxs): mid for signals, impact bid and ask for trades, so the spread of that very minute is paid. Fees 4.5 bps a side on the coin, 5 bps a side on the BTC hedge",
+ "rows": "coin-side news rows with a walk-forward news score (fusion/target protocols), coins listed on Hyperliquid, stocks removed, 2024-01-01 to 2026-11-25",
+ "jump": "|move against BTC since 5 minutes before the post| >= 2 x vol(4h) x sqrt(8/240), the present rule, first seen at the end of minute 0, 1, 2 or 3; late jumps (minutes 4 to 60) use sqrt((k+5)/240) and are reported only",
+ "entry": "the minute after the jump is seen", "holds_minutes": [5, 15, 60, 240, 1440],
+ "directions": ["news: sign and size of the news score, clipped at +-2 (the present rule)", "follow: the direction of the jump, no text", "fade is the mirror of follow before costs"],
+ "judged_cell": "news direction, 24-hour hold, jump in minutes 0-3",
+ "rule": ["1. net per trade > 0 with daily t >= 2", "2. positive in both halves (to mid-2025, after)", "3. to replace the 4-hour entry: better than waiting for the 4-hour close on the same posts, paired daily t >= 2"],
+ "reported": "all holds and directions, news agreeing or disagreeing with the jump, entry no earlier than minute 4 (our present collector), the spread before the post, at entry and later",
+ "limits": "2024-26 has been read many times"
+}
