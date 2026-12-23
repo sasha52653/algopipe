@@ -1,0 +1,19 @@
+"""by_asset.py on the book's real positions: a coin's profit is that of its averaged position, and the luck test shuffles coin names between coin-days instead of single posts. Usage: by_asset2.py EMBED_DIR"""
+import os
+here = os.path.dirname(os.path.abspath(__file__)); s_ = open(f"{here}/exits.py").read(); exec(s_[:s_.index('V = [("stop"')]); rg = np.random.default_rng(0); nmA = np.array(names); MAJ = ["ETH", "SOL", "XRP", "BNB", "DOGE"]
+def dn(zz): i_, t_, c_, S2 = slices(zz); PP = np.full((len(c_), 6 * BAR + 1), 1, np.float32); PP[:, ::BAR] = C[np.c_[t_, t_[:, -1] + 1], c_[:, None]]; return PP, t_, c_, S2
+def one(zz): PP, t_, c_, S2 = dn(zz); return run(t_, c_, S2, PP, np.full(len(c_), -1))
+for nm, z_ in STRAT.items():
+    allv = one(z_); _, t, c, S_ = slices(z_); p = np.zeros((T, nc)); np.add.at(p, (t.ravel(), np.repeat(c, 6)), S_.ravel()); a_ = np.abs(p[:-1]); g = p[:-1] * (r0 - hr[:, None]) - p[:-1] * (FU - hf[:, None]); dl = np.abs(p - np.vstack([np.zeros(nc), p[:-1] * (1 + r0)]))[:-1]; g = g - dl * (4.5e-4 + hs[:-1] + 5e-4); live = np.isin((gi[1:] - 1) // 1440 + D0, ds); g, a_ = g[live], a_[live]; dd = ((gi[1:] - 1) // 1440 + D0)[live]; tot = g.sum(0); sz = a_.sum(0); days = np.array([len(np.unique(dd[a_[:, j] > 0])) for j in range(nc)]); order = np.argsort(-tot); print(f"\n== {nm}: coins held {int((days > 0).sum())}, with a profit {int((tot > 0).sum())}")
+    row = lambda j: f"{nmA[j]:8s} days held {days[j]:4d} | share of the money at work {100 * sz[j] / sz.sum():5.1f}% | share of the profit {100 * tot[j] / tot.sum():6.1f}% | profit per 24h held {1e4 * 6 * tot[j] / sz[j]:+7.0f} bps"
+    print("  best:"); [print("   ", row(j)) for j in order[:8]]; print("  worst:"); [print("   ", row(j)) for j in order[::-1][:8] if tot[j] < 0]; print("  most held:"); [print("   ", row(j)) for j in np.argsort(-sz)[:8]]
+    D_ = []                                                                # coin-days: profit and size of one coin on one day
+    for j in np.flatnonzero(days): q = pd.DataFrame({"d": dd, "g": g[:, j], "a": a_[:, j]}); q = q[q.a > 0].groupby("d").sum(); D_.append(pd.DataFrame({"c": j, "d": q.index, "g": q.g.to_numpy(), "a": q.a.to_numpy()}))
+    D_ = pd.concat(D_, ignore_index=True); n = D_.groupby("c").size(); D_ = D_[D_.c.isin(n[n >= 10].index)].reset_index(drop=True); cd = pd.factorize(D_.c)[0]; k = cd.max() + 1; G1, A1 = D_.g.to_numpy(), D_.a.to_numpy(); wk = np.bincount(cd); sp_ = lambda l: float(np.sqrt(np.average((np.bincount(l, G1, k) / np.bincount(l, A1, k) - G1.sum() / A1.sum()) ** 2, weights=wk))) * 6e4; qs = pd.to_datetime(D_.d * DAY).dt.to_period("Q").astype(str).to_numpy(); G_ = [np.flatnonzero(qs == q) for q in np.unique(qs)]; sim = []
+    for _ in range(1000):
+        l = cd.copy()
+        for i in G_: l[i] = cd[rg.permutation(i)]
+        sim.append(sp_(l))
+    print(f"  coins with 10+ days: {k} | spread of their averages {sp_(cd):.0f} bps, with shuffled names {np.mean(sim):.0f} (95th percentile {np.quantile(sim, .95):.0f}), at least as wide in {np.mean(np.array(sim) >= sp_(cd)):.2f} of shuffles"); e = D_.d.to_numpy() * DAY < MID; f = lambda m: pd.DataFrame({"c": D_.c[m], "g": D_.g[m], "a": D_.a[m]}).groupby("c").agg(n=("g", "size"), g=("g", "sum"), a=("a", "sum")); h = f(e).join(f(~e), lsuffix="1", rsuffix="2").dropna(); h = h[(h.n1 >= 5) & (h.n2 >= 5)]; u, v = h.g1 / h.a1, h.g2 / h.a2; print(f"  before and after mid-2025, {len(h)} coins: rank correlation {u.corr(v, method='spearman'):+.2f}")
+    for lab, zz in (("all coins", z_), ("only ETH", np.where(nmA[ca] == "ETH", z_, 0)), ("without ETH", np.where(nmA[ca] == "ETH", 0, z_)), ("ETH, SOL, XRP, BNB, DOGE", np.where(np.isin(nmA[ca], MAJ), z_, 0)), ("all others", np.where(np.isin(nmA[ca], MAJ), 0, z_))): v = one(zz); print(f"    book, {lab:26s} Sharpe {sh(v):+.2f} t {N.I4.nwt(v, 3):+.1f} years {[sh(v[yr == y]) for y in (2024, 2025, 2026)]}", flush=True)
+print("BY ASSET2 DONE")
