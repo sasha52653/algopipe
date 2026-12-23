@@ -1,0 +1,13 @@
+{
+ "name": "news after a price jump: test on 2021-2022", "frozen": "2026-12-23, before any 2021-22 return or reaction was looked at for this idea",
+ "finding_tested": "audit_fusion.py/audit_fusion3.py: the news score earns after costs only on posts where the coin moved more than 2x normal between 5 minutes before and 3 minutes after the post (Sharpe 1.45, t 2.6 in 2024-26; -0.99 in 2023 on 274 posts). Found after dozens of looks at 2024-26.",
+ "model": "the news net of fusion.py (one small layer block, 5 seeds, epochs chosen on the last 20% of training rows) on the coin-side embeddings (target_protocol.json), trained once on all posts from 2024-01-01 to 2026-11-25, 24h return against the market. No price input. Stock and commodity rows removed.",
+ "test": "posts from 2021-01-01 to 2022-12-31 (nothing later than 2022-12-31 is held), never used in training",
+ "reaction": "same definition; the market move is BTC's, because the 1-minute panel starts in 2023. Agreement of the two versions is reported on 2023-26.",
+ "book": "posts with |reaction| >= 2 only; one position a coin = average score of its posts of the last 24h (clipped at +-2) x 1% / volatility; entry at the next 4h close (no hourly bars before 2023), 24h hold, hedged with the equal-weighted market, 6.5 bps a side on the coin and 5 on the hedge. The same code is run on 2024-26 for reference.",
+ "expected": "if the effect is real and as strong as found, t is about 2 over two years",
+ "rule": ["1. net Sharpe > 0 with daily t >= 1.65", "2. positive in 2021 and in 2022", "3. beats at least 95 of 100 shuffles of the scores among the same posts", "4. rank IC of the score with the 24h move on these posts > 0"],
+ "reading": "PASS: propose a paper book (needs the user's word). FAIL: treat the 2024-26 result as luck and close the news work.",
+ "reported_not_judged": "ridge instead of the net; training that includes 2023; 2023 itself; posts without a jump; longs and shorts; one bar later",
+ "limits": "training on later years is not look-ahead for these posts, but a pattern of 2024-26 may simply not have existed in 2021-22; the encoder was released in September 2023 and has read text from 2021-22 (names are masked)"
+}
