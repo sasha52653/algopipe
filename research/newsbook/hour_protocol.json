@@ -1,11 +1,26 @@
 {
- "name": "news_market_1h: the combined model one hour after the post, paper book", "frozen": "2026-12-23, before the final net was trained; approved by the user ('ok')",
+ "name": "news_market_1h: the combined model one hour after the post, paper book",
+ "frozen": "2026-12-23, before the final net was trained; approved by the user ('ok')",
  "from": "early_protocol.json: entry after 60 minutes gave Sharpe 1.68 against 1.55 for the next 4-hour close (paired t 0.3: as good, not better); it was reported there, not judged, so this book exists to compare the two on live trades",
- "rule": {"posts_and_coins": "as news_market (combined_protocol.json)", "decision": "E = publication minute (rounded up) + 60; inputs of early.py at E; a post not judged within 15 minutes of E is skipped", "score": "frozen joint net trained on inputs at E, |score| at least the frozen cut, clipped at +-3",
-  "fill": "the next minute's quoted bid or ask", "exit": "24 hours after the first 4-hour close at or after E, filled one minute after that close", "position": "average score of the coin's running posts x min(1% / 4-hour volatility, 2) x 0.12, set when one of its posts starts or ends and at every 4-hour close; between those it drifts with the price",
-  "hedge": "the opposite net amount in the 20 coins with the most 24-hour volume on Hyperliquid, chosen at each 4-hour close, topped up equally whenever the net amount changes, traded at quotes"},
+ "rule": {
+  "posts_and_coins": "as news_market (combined_protocol.json)",
+  "decision": "E = publication minute (rounded up) + 60; inputs of early.py at E; a post not judged within 15 minutes of E is skipped",
+  "score": "frozen joint net trained on inputs at E, |score| at least the frozen cut, clipped at +-3",
+  "fill": "the next minute's quoted bid or ask",
+  "exit": "24 hours after the first 4-hour close at or after E, filled one minute after that close",
+  "position": "average score of the coin's running posts x min(1% / 4-hour volatility, 2) x 0.12, set when one of its posts starts or ends and at every 4-hour close; between those it drifts with the price",
+  "hedge": "the opposite net amount in the 20 coins with the most 24-hour volume on Hyperliquid, chosen at each 4-hour close, topped up equally whenever the net amount changes, traded at quotes"
+ },
  "accounting": "4.5 bps a side on every trade of the netted position, quoted bid or ask, hourly funding",
  "benchmark": "early past-only scores through this same book code on the Hyperliquid archive, 2024-26 (hour.py bench)",
  "start_condition": "hour.py replay: live inputs and scores of past posts against the backtest's (inputs missing on one side are blanked on both; correlation >= 0.99, same side of the cut >= 97%), and the benchmark's daily results against early.py's separate calculation (correlation >= 0.97)",
- "probation": {"min_days": 30, "drop_t": -1.5, "promote_days": 60, "promote_t": 2.0}, "compared_with": "news_market over the same days"
+ "probation": {
+  "min_days": 30,
+  "drop_t": -1.5,
+  "promote_days": 60,
+  "promote_t": 2.0
+ },
+ "compared_with": "news_market over the same days",
+ "benchmark_result": "fully traded hedge at quotes, 2024-26: Sharpe 1.33 (t 2.2), years 1.87 / 1.02 / 1.09, 0.89 without its best 5 days, about 18% a year with 14% volatility, worst fall 13%, 3.5 trades a day. news_market measured the same way: 1.41. So the hour version is about as good, not better, once the hedge is paid in full",
+ "start_check": "2026-12-23: scores 0.9999 correlated on 83 rows, same side of the cut on all; benchmark against early.py 0.995 daily. 3 rows of the ANTHROPIC contract could not be scored because Binance no longer lists it: a contract delisted since is excused, any other miss is not"
 }
