@@ -12,12 +12,12 @@ names = json.load(open(f"{O}/names.json")); col = {s: i for i, s in enumerate(na
 mid, bid, ask = (np.load(f"{O}/{v}.npy", mmap_mode="r") for v in ("mid", "bid", "ask")); VL = np.load(f"{O}/vol24.npy")
 
 # 4h closes, returns, market, volatility (known at each close), half spreads, funding paid over the next bar
-gi = np.arange(0, len(mid), 240); T = len(gi); C = np.array(mid[gi], float); HS = (np.array(ask[gi], float) / np.array(bid[gi], float) - 1) / 2
-r = np.clip(C[1:] / C[:-1] - 1, -.9, 3); el = VL[gi // 60] >= 1e6; mkt = np.nanmean(np.where(el[:-1], r, np.nan), axis=1)
+gi = np.arange(0, len(mid), 240); T = len(gi); C = pd.DataFrame(np.array(mid[gi], float)).ffill(limit=6).to_numpy(); HS = (np.array(ask[gi], float) / np.array(bid[gi], float) - 1) / 2
+r = np.clip(C[1:] / C[:-1] - 1, -.9, 3); el = VL[gi // 60] >= 1e6; el = pd.DataFrame(np.where(np.isfinite(VL[gi // 60]), el, np.nan).astype(float)).ffill(limit=6).fillna(0).to_numpy() > 0; mkt = np.nan_to_num(np.nanmean(np.where(el[:-1], r, np.nan), axis=1))
 sv = pd.DataFrame(np.vstack([np.full(nc, np.nan), r])).rolling(180, min_periods=36).std().to_numpy()
 f = pd.concat([pd.read_parquet(x, columns=["time", "instrument", "rate"]) for x in sorted(glob.glob(f"{N.RAW}/hyperliquid_api/funding/-/*.parquet"))]); f["time"] = pd.to_datetime(f.time, utc=True).astype("int64") if f.time.dtype != np.int64 else f.time
 f = f[f.instrument.str.startswith("hl:perp:")]; f["asset"] = f.instrument.map({i: asset_of(i, {}) for i in f.instrument.unique()}); f = f[f.asset.isin(names)].drop_duplicates(["time", "asset"], keep="last")
-k = -(-(f.time.to_numpy() - base + MIN // 2 - MIN) // H4) - 1; ok = (k >= 0) & (k < T - 1); FU = np.zeros((T - 1, nc)); np.add.at(FU, (k[ok], f.asset.map(col).to_numpy()[ok]), f.rate.to_numpy()[ok]); fm = np.nanmean(np.where(el[:-1] & np.isfinite(r), FU, np.nan), axis=1)
+k = -(-(f.time.to_numpy() - base + MIN // 2 - MIN) // H4) - 1; ok = (k >= 0) & (k < T - 1); FU = np.zeros((T - 1, nc)); np.add.at(FU, (k[ok], f.asset.map(col).to_numpy()[ok]), f.rate.to_numpy()[ok]); fm = np.nan_to_num(np.nanmean(np.where(el[:-1] & np.isfinite(r), FU, np.nan), axis=1))
 print("funding rows", int(ok.sum()), "| mean 8h rate, bps", round(float(FU[el[:-1]].mean() / 4 * 8 * 1e4), 2), flush=True)
 
 # posts: Hyperliquid jump at minute 3 against the equal-weighted Hyperliquid market
