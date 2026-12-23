@@ -1,0 +1,11 @@
+{
+ "name": "news_market_1h: the combined model one hour after the post, paper book", "frozen": "2026-12-23, before the final net was trained; approved by the user ('ok')",
+ "from": "early_protocol.json: entry after 60 minutes gave Sharpe 1.68 against 1.55 for the next 4-hour close (paired t 0.3: as good, not better); it was reported there, not judged, so this book exists to compare the two on live trades",
+ "rule": {"posts_and_coins": "as news_market (combined_protocol.json)", "decision": "E = publication minute (rounded up) + 60; inputs of early.py at E; a post not judged within 15 minutes of E is skipped", "score": "frozen joint net trained on inputs at E, |score| at least the frozen cut, clipped at +-3",
+  "fill": "the next minute's quoted bid or ask", "exit": "24 hours after the first 4-hour close at or after E, filled one minute after that close", "position": "average score of the coin's running posts x min(1% / 4-hour volatility, 2) x 0.12, set when one of its posts starts or ends and at every 4-hour close; between those it drifts with the price",
+  "hedge": "the opposite net amount in the 20 coins with the most 24-hour volume on Hyperliquid, chosen at each 4-hour close, topped up equally whenever the net amount changes, traded at quotes"},
+ "accounting": "4.5 bps a side on every trade of the netted position, quoted bid or ask, hourly funding",
+ "benchmark": "early past-only scores through this same book code on the Hyperliquid archive, 2024-26 (hour.py bench)",
+ "start_condition": "hour.py replay: live inputs and scores of past posts against the backtest's (inputs missing on one side are blanked on both; correlation >= 0.99, same side of the cut >= 97%), and the benchmark's daily results against early.py's separate calculation (correlation >= 0.97)",
+ "probation": {"min_days": 30, "drop_t": -1.5, "promote_days": 60, "promote_t": 2.0}, "compared_with": "news_market over the same days"
+}
