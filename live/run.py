@@ -83,7 +83,7 @@ def _tick(d, now, cfg, st):
     fills = V.send(ven, orders, dec); st["tries"] = st.get("tries", 0) + 1
     for f in fills: add(d, "fills.jsonl", {"at": stamp(now), "T": st["T"], "mode": ven.name, "close_mid": (st.get("close_mids") or {}).get("mids", {}).get(f["coin"]) if (st.get("close_mids") or {}).get("T") == (epoch(st["T"]) if st["T"] else None) else None, **f})
     left = [f for f in fills if (f["sz"] - f["filled"]) * m[f["coin"]] >= .6 * cfg["min_order"] or (f["reduce"] and f["filled"] < f["sz"])]
-    done = not left; pos = ven.positions(); q = {c: s * m.get(c, 0) for c, s in pos.items()}
+    done = not left; pos = ven.positions(); st["last"] = {c: m[c] for c in pos if c in m}; q = {c: s * m.get(c, 0) for c, s in pos.items()}
     if st.get("closing"):
         if not pos: open(f"{d}/HALT", "w").write(st["closing"] + "\n"); st["open"] = False; alert(d, st, "flat", "everything is closed; trading stays off until `resume`")
         return
