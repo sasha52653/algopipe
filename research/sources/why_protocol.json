@@ -1,5 +1,7 @@
 {
- "name": "why does more news not make the news model better", "written": "2026-12-24, after more_protocol.json's result and before any of these runs", "asked": "the user: let's research why more news data does not improve the model. did you retrain the embedding during the test?",
+ "name": "why does more news not make the news model better",
+ "written": "2026-12-24, after more_protocol.json's result and before any of these runs",
+ "asked": "the user: let's research why more news data does not improve the model. did you retrain the embedding during the test?",
  "kind": "diagnosis on 2024-26, years read many times; it says where to look, it does not approve any trading rule",
  "fact": "in more_protocol.json the encoder (bge-base-en-v1.5) stayed frozen; only the net on top was trained again. The encoder was trained once, in pair_protocol.json, on the first hour's reaction, and judged only inside posts naming two coins or more",
  "causes": {
@@ -12,5 +14,18 @@
   "7 old news misleads": "trained on the last 12 months only against all",
   "8 dilution in the book": "a coin's position is the average score of its running posts; new posts used only where no present trade is running on the coin",
   "9 the test cannot see it": "the smallest gain in Sharpe the comparison could have shown at t 1.65"
- }
+ },
+ "results": {
+  "1 same bets": "HOLDS: books' correlation 0.52; best mix of Sharpe 1.62 and 1.47 at that correlation is 1.78, found 1.82; 57% of the new posts are on a coin the present sources wrote about in the day before; 56% of the new trades on a coin with a present trade running. Same story in nearly the same words: 2 to 3% only (likeness 0.932, a strict line)",
+  "2 weaker posts": "HOLDS: rank corr 0.059 against 0.092; on coins without a present post in the day before 0.048",
+  "3 rows": "doubling the rows with the new posts: 0.081 against 0.089 (t -1.3). Present posts only at 25%, 50%, 100% of the weeks: 0.069, 0.065, 0.089 on present posts, 0.052, 0.048, 0.053 on new ones: noisy, no clear growth",
+  "4 machinery": "WORKS: planted effect recovered 0.29 (17,000 rows), 0.32 (32,000), 0.43 (64,000)",
+  "5 text adds little": "HOLDS, the main cause: market inputs alone 0.098, both 0.089, both with shuffled texts 0.093, text alone 0.042 (trained on present posts); trained on all: 0.095, 0.081, 0.089, 0.031. No paired difference between market alone and both reaches t 2. Books: market alone 1.75, both 1.53, shuffled 1.67, text alone -0.55 (3 seeds)",
+  "6 frozen embedding": "NOT SHOWN: encoder trained on the first hour 0.060 against frozen 0.066 on its own label (t -0.6), and -0.025 on the traded 24 hours (t -2.6): what moves the first hour partly reverses. An encoder trained on the 24 hours themselves has not been tried",
+  "7 old news misleads": "NO: last 12 months only 0.061 against 0.081 (t -2.4)",
+  "8 dilution": "NO: new posts only on coins without a running present trade 1.68, all 1.82",
+  "9 power": "gain 0.20 +- 0.38; smallest gain visible 0.63",
+  "after a jump of 2x (why_jump.py, looked at afterwards)": "text alone 0.116, market alone 0.110, both 0.126, both with shuffled texts 0.104 (real minus shuffled 0.022, t 1.2) on 1,327 present posts; same order on 2,617 new ones. Without a jump text alone 0.026"
+ },
+ "correction": "earlier reports that news + price beats price alone (entry_protocol.json: 0.085 against 0.060) compared the net with LightGBM on the price inputs; with the same net for both the advantage is gone"
 }
