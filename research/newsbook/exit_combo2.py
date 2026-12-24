@@ -16,7 +16,7 @@ def check():
     for nm in ("market", "jump"):
         b, base, sc, m = setup(nm); B = base / sc; D = (B / B[m].std())[m]; print(f"\n== news_{nm}: base", line(b, base, sc, m, np.ones((len(b.z), HMAX)), 24)); lab, X = [], []
         for kind, g, name, H, w in rules(b): v = b.book(w, H) / sc; lab.append(name); X.append((v / v[m].std())[m] - D)
-        X = np.array(X); L = X.shape[1]; mu, st = X.mean(1), X.std(1) / L ** .5; ts_ = mu / st; nw = np.array([nwt(x) for x in X]); o = np.argsort(-ts_)[:5]; print("  largest plain t:", [(lab[i], round(float(ts_[i]), 2), "NW", round(float(nw[i]), 2)) for i in o]); bk_ = 20; nb = L // bk_; Xc = X - mu[:, None]; blk = Xc[:, :nb * bk_].reshape(len(X), nb, bk_).sum(2); rg = np.random.default_rng(0); sd = (blk ** 2).sum(1) ** .5; tb = X[:, :nb * bk_].reshape(len(X), nb, bk_).sum(2).sum(1) / sd; mx = []
+        X = np.array(X); ok_ = X.std(1) > 1e-9; print('  rules that never act differently from the base, left out:', int((~ok_).sum())); X, lab = X[ok_], [l for l, k in zip(lab, ok_) if k]; L = X.shape[1]; mu, st = X.mean(1), X.std(1) / L ** .5; ts_ = mu / st; nw = np.array([nwt(x) for x in X]); o = np.argsort(-ts_)[:5]; print("  largest plain t:", [(lab[i], round(float(ts_[i]), 2), "NW", round(float(nw[i]), 2)) for i in o]); bk_ = 20; nb = L // bk_; Xc = X - mu[:, None]; blk = Xc[:, :nb * bk_].reshape(len(X), nb, bk_).sum(2); rg = np.random.default_rng(0); sd = (blk ** 2).sum(1) ** .5; tb = X[:, :nb * bk_].reshape(len(X), nb, bk_).sum(2).sum(1) / sd; mx = []
         for _ in range(1000): e = rg.choice([-1., 1.], nb); q = blk * e; mx.append(((q.sum(1)) / sd).max())
         mx = np.array(mx); print("  signs of 20-day blocks flipped at random, 1000 times: best rule's t", round(float(tb.max()), 2), lab[int(tb.argmax())], "| typical best by luck", round(float(np.median(mx)), 2), "95%", round(float(np.quantile(mx, .95)), 2), "| p", round(float((mx >= tb.max()).mean()), 3), flush=True)
         n = b.num; u = b.u
@@ -52,4 +52,18 @@ def final():
     print("FINAL DONE")
 
 
-{"check": check, "final": final}[MODE2]()
+def pool():
+    """The left-out-year streams of exit_combo.py's sweep for both strategies, alone and mixed at equal risk (reported, not judged)."""
+    st = {}
+    for nm in ("market", "jump"):
+        b, base, sc, m = setup(nm); V, lab = [], []
+        for kind, g, name, H, w in rules(b): V.append(b.book(w, H) / sc); lab.append(name)
+        V = np.array(V); left = np.zeros(b.ND)
+        for Y in YR: tr = m & (b.yd != Y); left[b.yd == Y] = V[int(np.argmax(V[:, tr].mean(1) / V[:, tr].std(1)))][b.yd == Y]
+        fam = np.zeros(b.ND)                                              # a choice that leans less on luck: the average of the 20 best rules of the other years
+        for Y in YR: tr = m & (b.yd != Y); o = np.argsort(-(V[:, tr].mean(1) / V[:, tr].std(1)))[:20]; fam[b.yd == Y] = V[o].mean(0)[b.yd == Y]
+        B = base / sc; st[nm] = [x[m] / x[m].std() for x in (B, left, fam)]; yd = b.yd[m]; e = lambda x, y: round(nwt(x / x.std() - y / y.std()), 2); print(f"news_{nm}: base {sharpe(st[nm][0]):.2f} | best rule of the other years {sharpe(st[nm][1]):.2f} (t {e(st[nm][1], st[nm][0])}) | average of the 20 best of the other years {sharpe(st[nm][2]):.2f} (t {e(st[nm][2], st[nm][0])}), by year", {Y: (round(sharpe(st[nm][2][yd == Y]), 2), round(sharpe(st[nm][0][yd == Y]), 2)) for Y in YR}, flush=True)
+    M = [st["market"][i] + st["jump"][i] for i in range(3)]; print("both strategies at equal risk: base", round(sharpe(M[0]), 2), "| best rule", round(sharpe(M[1]), 2), "t", e(M[1], M[0]), "| 20 best", round(sharpe(M[2]), 2), "t", e(M[2], M[0]), "| by year", {Y: tuple(round(sharpe(x[yd == Y]), 2) for x in M) for Y in YR}); print("POOL DONE")
+
+
+{"check": check, "final": final, "pool": pool}[MODE2]()
