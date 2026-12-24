@@ -152,5 +152,6 @@
   "verdict_combined": "NOT BETTER",
   "verdict_news_jump": "NOT BETTER"
  },
- "looked_at_afterwards": "nlf_look.py: the New Listings Feed's gain is short positions after Upbit and Bithumb listing posts, mostly after the price has already jumped (present models: Upbit 94 trades, +6.1% a trade against the market over 24 hours before costs, day t 4.1, 78% wins; retrained: Bithumb 90 trades +5.2%, t 3.3); longs and Coinbase, Robinhood, Binance and other exchanges show nothing. Same events and years as the listings study (fade.py), so not an independent confirmation. Ten one-channel comparisons were read; t 2.11 is not strong after that."
+ "looked_at_afterwards": "nlf_look.py: the New Listings Feed's gain is short positions after Upbit and Bithumb listing posts, mostly after the price has already jumped (present models: Upbit 94 trades, +6.1% a trade against the market over 24 hours before costs, day t 4.1, 78% wins; retrained: Bithumb 90 trades +5.2%, t 3.3); longs and Coinbase, Robinhood, Binance and other exchanges show nothing. Same events and years as the listings study (fade.py), so not an independent confirmation. Ten one-channel comparisons were read; t 2.11 is not strong after that.",
+ "correction, 24 December 2026": "4,981 of the 37,358 new rows are tokenised stocks (the present rows were filtered for them, the new ones not). Without them variant C: Sharpe 2.03 (years 1.96, 1.81, 2.39), paired t 0.8 against A: the verdict NOT BETTER stands by its bar, but the gain is larger and in all three years. See strong_protocol.json"
 }

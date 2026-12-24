@@ -1,8 +1,102 @@
 {
- "name": "does the text help among the strongest scores", "frozen": "2026-12-24 18:20 Dubai, before this run", "asked": "the user: why is the current ML model not fit for this?",
+ "name": "does the text help among the strongest scores",
+ "frozen": "2026-12-24 18:20 Dubai, before this run",
+ "asked": "the user: why is the current ML model not fit for this?",
  "seen_before": "tail.py: trained on present and new posts and trading only the strongest 10% of scores, market and text made a Sharpe of 2.19, market alone 1.35, market with shuffled texts 1.20; five cuts and six models were looked at, so this is a finding on the same years, not a test. The run also showed tokenised stocks among the new posts (more_protocol.json's rows were not filtered for them; the present rows were)",
  "this_run": "stocks removed from training and trading; five new seeds; three different shuffles of the texts; cuts from the scores of the year before; strongest 10% judged, 5% and 20% reported",
  "rule": "HOLDS if market and text beats market alone with a paired equal-volatility t >= 1.96 and each of the three shuffles in Sharpe, at 10%, and is also higher than all four at 5%",
  "also": "the same without any listing news in the book; more_protocol.json's variant C once more without the stocks",
- "limits": "same years as the finding: a yes says it was not the seeds, the shuffle or the stocks. Only new data can confirm it"
+ "limits": "same years as the finding: a yes says it was not the seeds, the shuffle or the stocks. Only new data can confirm it",
+ "results": {
+  "stock rows removed": "5,532, of them 4,981 among the 37,358 new rows (4,292 Market News Feed, 623 CoinNess, 53 Lookonchain, 13 New Listings Feed)",
+  "rank correlation, new posts": {
+   "both": 0.067,
+   "market": 0.075,
+   "shuffles": [
+    0.068,
+    0.07,
+    0.064
+   ]
+  },
+  "strongest 10%": {
+   "both": [
+    2.0,
+    [
+     1.8,
+     2.23,
+     1.97
+    ]
+   ],
+   "market": [
+    1.26,
+    [
+     1.85,
+     1.36,
+     0.43
+    ],
+    "t 2.11"
+   ],
+   "shuffles": [
+    [
+     1.47,
+     "t 1.50"
+    ],
+    [
+     1.47,
+     "t 1.54"
+    ],
+    [
+     1.17,
+     "t 2.36"
+    ]
+   ]
+  },
+  "strongest 5%": {
+   "both": 1.8,
+   "market": 1.32,
+   "shuffles": [
+    1.33,
+    1.34,
+    1.21
+   ]
+  },
+  "strongest 20%": {
+   "both": 1.96,
+   "market": [
+    1.02,
+    "t 2.61"
+   ],
+   "shuffles": [
+    1.16,
+    1.35,
+    1.16
+   ]
+  },
+  "verdict": "HOLDS",
+  "without listing news": {
+   "strongest 10%": {
+    "both": 1.02,
+    "market": 0.95,
+    "shuffles": [
+     1.01,
+     0.95,
+     0.84
+    ]
+   },
+   "strongest 20%": {
+    "both": 1.17,
+    "market": 0.66,
+    "shuffles": [
+     0.8,
+     0.7,
+     0.9
+    ]
+   },
+   "strongest 5%": {
+    "both": 0.82,
+    "market": 1.14
+   }
+  },
+  "variant C of more_protocol.json without the stocks": "Sharpe 2.03 [1.96, 1.81, 2.39] against the running rule's 1.62 [1.76, 1.19, 1.96], paired t 0.8: higher in all three years, still short of the bar of 1.65"
+ }
 }
