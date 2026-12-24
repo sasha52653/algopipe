@@ -30,7 +30,7 @@ def data():
 def trades_():
     """Entries of both strategies in all years, from exit_model.py's own code -> npz."""
     s = open(f"{here}/exit_model.py").read(); k = "    def chk(zz, hold):"; assert s.count(k) == 1
-    s = s.replace(k, "    zm, zj = np.where(in3, zMc, 0), np.where(in3, zJc, 0); zm[ix], zj[ix] = zM, zJ; np.savez(f'{E}/exitc/z.npz', market=zm, jump=zj, T=Q['T'], vol=vol, asset=R0.asset.to_numpy().astype(str), pub=R0['pub'].to_numpy(), hs=HS_, col=np.array(names_)); return\n" + k).replace("k = g[\"KEEP\"]; ", "k = g[\"KEEP\"]; HS_ = np.where(np.isfinite(g['HS']), np.minimum(g['HS'], .02), .0025); names_ = g['names']; ")
+    s = s.replace(k, "    zm, zj = np.where(in3, zMc, 0), np.where(in3, zJc, 0); zm[ix], zj[ix] = zM, zJ; np.savez(f'{E}/exitc/z.npz', market=zm, jump=zj, T=Q['T'], vol=vol, asset=R0.asset.to_numpy().astype(str), pub=R0['pub'].to_numpy(), hs=HS_, col=np.array(names_)); return\n" + k).replace("k = g[\"KEEP\"]; ", "k = g[\"KEEP\"]; q_ = g['np']; HS_ = q_.where(q_.isfinite(g['HS']), q_.minimum(g['HS'], .02), .0025); names_ = g['names']; ")
     argv = sys.argv; sys.argv = ["exit_model.py", "eval", E]; exec(compile(s, "exit_model.py", "exec"), {"__name__": "__main__", "__file__": f"{here}/exit_model.py"}); sys.argv = argv
 
 
