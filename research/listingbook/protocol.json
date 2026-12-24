@@ -1,0 +1,13 @@
+{
+ "name": "upbit_fade: sell a coin one hour after Upbit's listing notice, buy it back four hours later (paper book)", "frozen": "2026-12-24, before its first event", "asked": "the user, 24 December 2026: we can do that",
+ "signal": "Upbit's own notice board (collected every 3 minutes; text/raw/upbit__trade.jsonl): titles for new trading support or a further market, not end of support, warnings or changes; coins in brackets. A coin counts once in 3 days",
+ "traded": "coins with a perpetual on Hyperliquid (not delisted) and at least $0.2M of volume there in the last 24 hours at the time of entry",
+ "entry": "60 minutes after the notice (first full minute): short $1,000 of the coin at the live bids, long $1,000 of BTC at the live asks", "exit": "240 minutes after the entry, the same way back", "late": "no entry if more than 5 minutes late",
+ "costs": "fills walk the live Hyperliquid book; 4.5 bps fee on each of the four orders; the hourly funding actually paid",
+ "result of a trade": "the sum of both legs over $1,000",
+ "from the backtest": "+3.3% a trade after costs (69 events, April 2024 to September 2026, t 5.3, 75% winners, worst -7.4%, price against the short inside the four hours: median 2.5%, largest 37%); found after looking through about 100 combinations; the pre-set check on 2021 to March 2024 did not confirm it (7 usable cases)",
+ "probation": "read after 12 closed trades and after each one up to 24. Promoted: average above zero with t >= 2. Dropped: average at or below zero after 12 trades, or a total loss of 25% of one trade's size at any time. After 24 trades without a promotion: dropped",
+ "rate": "2 to 3 trades a month: a verdict in roughly five months",
+ "not changed during probation": "everything above; bug fixes only, written down here",
+ "also recorded": "both prices every minute from the notice to 13 hours after it, so other entry and exit times can be read later (not judged)"
+}
