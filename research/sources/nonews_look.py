@@ -1,0 +1,21 @@
+"""After nonews_protocol.json's verdict: is it the news, or just an active coin? And what does the market data say at news closes? A look, not a test. Usage: nonews_look.py EMBED_DIR"""
+import os, sys
+here = os.path.dirname(os.path.abspath(__file__)); src = open(f"{here}/nonews.py").read(); E_ = sys.argv[1]; sys.argv = ["x", "none", E_]; head = src[:src.index("def rows():")].replace("os.path.abspath(__file__)", repr(f"{here}/nonews.py")); body = src[src.index("def books():"):src.index('    print("\\n== books"); V = {}')]
+extra = '''
+    FZ = pd.read_parquet(f"{OUT}/all_feat.parquet"); FN = pd.read_parquet(f"{E}/entry/compact.parquet"); u = pd.DataFrame({"a": NR.asset.to_numpy()[ni], "T": NR["T"].to_numpy()[ni], "i": ni}).drop_duplicates(["a", "T"], keep="last"); u = u[[k in keyZ for k in zip(u.a, u["T"])]]; cz = ["vs_1", "vs_6", "volr"]; mz = lambda D: np.c_[D[cz].to_numpy(float), np.abs(D[["res_1", "res_6"]].to_numpy(float))]; A, B = mz(FN)[u.i.to_numpy()], mz(FZ); sd = np.nanstd(B[nn], 0); mu = np.nanmean(B[nn], 0); A, B = np.nan_to_num((A - mu) / sd), np.nan_to_num((B - mu) / sd); byc = {c: nn[v] for c, v in pd.Series(np.arange(len(nn))).groupby(Z.asset.to_numpy()[nn]).groups.items()}; TZ = Z["T"].to_numpy(); um, pick, dist = [], [], []
+    for a, t, i, x in zip(u.a, u["T"], u.i, A):
+        c = byc.get(a, np.array([], int)); c = c[np.abs(TZ[c] - t) <= 90 * DAY]
+        if len(c) < 20: continue
+        d = ((B[c] - x) ** 2).sum(1); k = np.argsort(d)[:5]; um.append(i); pick.append(c[k]); dist.append(d[k[0]])
+    um, pick = np.array(um), np.array(pick); print("\\nsame coin, within 90 days, equally active closes without news: matched", len(um)); print("  volume of the last 4 hours over usual (log), size of the 4h move: news", FN[["vs_1"]].iloc[um].mean().round(2).to_dict(), round(float(FN.res_1.iloc[um].abs().mean()), 2), "| matched", FZ[["vs_1"]].iloc[pick[:, 0]].mean().round(2).to_dict(), round(float(FZ.res_1.iloc[pick[:, 0]].abs().mean()), 2), "| all without news", FZ[["vs_1"]].iloc[nn].mean().round(2).to_dict(), round(float(FZ.res_1.iloc[nn].abs().mean()), 2))
+    for nm in ("M1", "M3"):
+        vn, _ = book([legs(NR, um, nm, 0)]); print(" ", nm, "news", ic(NR, um, nm, 0), edge(NR, um, nm, 0), "Sharpe", sh(vn)); o = []
+        for k in range(5): vv, _ = book([legs(Z, pick[:, k], nm, n1)]); o.append((ic(Z, pick[:, k], nm, n1)[:2], edge(Z, pick[:, k], nm, n1)[:2], sh(vv)))
+        print("     equally active, no news (5 nearest):", o, flush=True)
+    busy = nn[(FZ.vs_1.to_numpy()[nn] > np.nanquantile(FZ.vs_1.to_numpy()[nn], .95))]; print("  every close without news, top 5% volume surge: M1", ic(Z, busy, "M1", n1), edge(Z, busy, "M1", n1))
+    kind = NR.src.to_numpy(); n2 = np.flatnonzero((kind == "new") & (NR["T"].to_numpy() >= W0) & (NR["T"].to_numpy() < END) & NR.asset.isin(list(col)).to_numpy()); k0 = set(zip(NR.asset.to_numpy()[ni], NR["T"].to_numpy()[ni])); only = np.array([(a, t) not in k0 for a, t in zip(NR.asset.to_numpy()[n2], NR["T"].to_numpy()[n2])]); print("  news only in the new channels: M1", ic(NR, n2[only], "M1", 0), edge(NR, n2[only], "M1", 0), "| in both", ic(NR, n2[~only], "M1", 0)); cnt = pd.Series(1, index=pd.MultiIndex.from_arrays([NR.asset.to_numpy()[ni], NR["T"].to_numpy()[ni]])).groupby(level=[0, 1]).sum(); c_ = np.array([cnt[(a, t)] for a, t in zip(NR.asset.to_numpy()[um], NR["T"].to_numpy()[um])]); print("  by number of present posts on the coin in those four hours: 1", ic(NR, um[c_ == 1], "M1", 0), "2+", ic(NR, um[c_ >= 2], "M1", 0))
+    print("\\nsingle inputs: rank correlation with the next 24 hours at news closes | equally active closes without news | all without news"); y1, y2 = NR.y.to_numpy()[um], Z.y.to_numpy()[pick[:, 0]]; T_, a_ = NR["T"].to_numpy()[um], NR.asset.to_numpy()[um]; t = {c: (icw(FN[c].to_numpy(float)[um], y1, a_, T_)[:2], icw(FZ[c].to_numpy(float)[pick[:, 0]], y2, Z.asset.to_numpy()[pick[:, 0]], TZ[pick[:, 0]])[:2], icw(FZ[c].to_numpy(float)[nn], Z.y.to_numpy()[nn], Z.asset.to_numpy()[nn], TZ[nn])[:2]) for c in FN.columns}
+    for c, v in sorted(t.items(), key=lambda x: -abs(x[1][0][1]))[:16]: print(f"  {c:10s}", *v)
+    print("LOOK DONE")
+'''
+exec(head); exec(body.replace("os.path.abspath(__file__)", repr(f"{here}/nonews.py")) + extra); books()
