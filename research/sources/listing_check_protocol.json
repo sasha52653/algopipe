@@ -1,8 +1,96 @@
 {
- "name": "price and text on listing news: check on 2022-23", "frozen": "2026-12-24 19:05 Dubai, before any score was made for these years with this rule", "asked": "the user's search for news types whose reaction repeats; strong_protocol.json's look afterwards: listing news alone, strongest 10%: Sharpe 2.50 with price and text, 1.45 with price alone, in the years where it was found",
+ "name": "price and text on listing news: check on 2022-23",
+ "frozen": "2026-12-24 19:05 Dubai, before any score was made for these years with this rule",
+ "asked": "the user's search for news types whose reaction repeats; strong_protocol.json's look afterwards: listing news alone, strongest 10%: Sharpe 2.50 with price and text, 1.45 with price alone, in the years where it was found",
  "rows": "present sources only (the five new channels hardly reach back), posts whose text is about a listing or the end of one (the same word rule), 2022 and 2023, no tokenised stocks",
  "model": "the same net on 65 market inputs and 768 text numbers, trained past-only on present rows since 2021, refits every 90 days, 5 seeds; the same with market inputs alone and with the texts shuffled (three times)",
  "trades": "scores above the past-only 90% cut of the validation part (80% reported); 24 hours from the next 4-hour close, against the average coin, Binance prices because Hyperliquid's start in November 2023; 30 bps off each trade",
  "rule": "PASSED if with price and text the average trade after costs is above zero with a day-clustered t >= 2, both years are positive, and its Sharpe is above price alone and above the average of the three shuffles",
- "limits": "other exchanges than today: no Korean listing feed among the sources before 2024, so Upbit and Bithumb are missing; it tests listing news in general"
+ "limits": "other exchanges than today: no Korean listing feed among the sources before 2024, so Upbit and Bithumb are missing; it tests listing news in general",
+ "results": {
+  "posts": "603 listing rows (373 in 2022, 230 in 2023), 184 about an end of trading; crypto news channels, CoinMarketCap, Binance, OKX, Bybit; no Korean feed",
+  "listing news, strongest 10%, net bps a trade (t), Sharpe": {
+   "both": [
+    77,
+    -257,
+    1.2,
+    -0.18
+   ],
+   "market": [
+    107,
+    -100,
+    1.3,
+    -0.12
+   ],
+   "shuffles": [
+    [
+     72,
+     -298,
+     1.4,
+     -0.25
+    ],
+    [
+     68,
+     -377,
+     1.2,
+     -0.43
+    ],
+    [
+     78,
+     -194,
+     2.4,
+     -0.15
+    ]
+   ]
+  },
+  "listings only, no end of trading": {
+   "both": [
+    44,
+    56,
+    0.9,
+    0.63
+   ],
+   "market": [
+    58,
+    -20,
+    0.1,
+    0.39
+   ],
+   "shuffles": [
+    [
+     35,
+     84,
+     1.3,
+     1.06
+    ],
+    [
+     35,
+     59,
+     0.8,
+     0.23
+    ],
+    [
+     40,
+     183,
+     2.4,
+     1.38
+    ]
+   ]
+  },
+  "all other news, strongest 10%": {
+   "both": [
+    997,
+    61,
+    0.6,
+    0.74
+   ],
+   "market": [
+    1324,
+    125,
+    0.7,
+    1.34
+   ]
+  },
+  "verdict": "NOT PASSED"
+ }
 }
