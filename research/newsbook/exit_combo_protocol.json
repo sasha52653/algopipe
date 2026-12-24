@@ -1,13 +1,38 @@
 {
- "name": "exits combining position management with live price signals", "frozen": "2026-12-24, before any result", "asked": "the user: some combinations of position management and price signals could work for the exits of the news strategies",
+ "name": "exits combining position management with live price signals",
+ "frozen": "2026-12-24, before any result",
+ "asked": "the user: some combinations of position management and price signals could work for the exits of the news strategies",
  "new_against_earlier_tests": "exits_protocol.json used only the trade's own price and the clock; exit_model_protocol.json saw the market every 4 hours. Here every hour, signals and management together, six years",
  "trades": "news_market and news_jump entries as they are (2021-23: leave-one-year-out scores, all Binance coins; 2024-26: past-only scores, Hyperliquid coins); entry at the 4-hour close, base exit 24 hours later",
  "prices": "Binance hourly bars (store from 2023; 2020-11 to 2022-12 fetched from the same archive), hedge = equal-weighted 20 most traded Hyperliquid-listed coins; costs: 10 bps a side in 2021-23, 4.5 bps and the coin's Hyperliquid half-spread in 2024-26, hedge 5 bps; one unit = the coin's 24-hour volatility at entry",
- "signals_against_the_trade": {"ema12, ema24, ema48": "price relative to the hedge on the wrong side of its moving average", "mom4, mom12": "relative move over 4 or 12 hours against the trade by over half its usual size", "giveback": "the whole move since before the post is gone", "flow4, flow12": "taker flow against the trade by over half a standard deviation", "faded": "volume of the last 4 hours below its 7-day average", "revbar": "an hour against the trade on 3 times the usual volume", "climax": "a 3-hour move with the trade over 3 times the usual size", "crowded": "perp premium in the trade's direction over 1 standard deviation above its 30-day average", "oiout": "open interest down 3% or more in 12 hours", "oiagainst": "open interest up 3% or more in 12 hours while the trade is losing", "btc": "BTC's 4-hour move against the trade by over 2 times its usual size", "break12": "price beyond the previous 12 hours' extreme against the trade"},
+ "signals_against_the_trade": {
+  "ema12, ema24, ema48": "price relative to the hedge on the wrong side of its moving average",
+  "mom4, mom12": "relative move over 4 or 12 hours against the trade by over half its usual size",
+  "giveback": "the whole move since before the post is gone",
+  "flow4, flow12": "taker flow against the trade by over half a standard deviation",
+  "faded": "volume of the last 4 hours below its 7-day average",
+  "revbar": "an hour against the trade on 3 times the usual volume",
+  "climax": "a 3-hour move with the trade over 3 times the usual size",
+  "crowded": "perp premium in the trade's direction over 1 standard deviation above its 30-day average",
+  "oiout": "open interest down 3% or more in 12 hours",
+  "oiagainst": "open interest up 3% or more in 12 hours while the trade is losing",
+  "btc": "BTC's 4-hour move against the trade by over 2 times its usual size",
+  "break12": "price beyond the previous 12 hours' extreme against the trade"
+ },
  "rules": "holding limit 24, 48 or 72 hours with: management alone (stops 1, 1.5, 2, 3; trailing; break-even; targets; on the coin's price or relative to the hedge); a signal alone from hour 2, 6 or 12; a signal only when losing (0, 0.5, 1 unit) or only when winning (0.5, 1, 2 units) or either; management or a signal, whichever comes first; management only if a signal confirms; two signals together; votes of 3 to 8 signals; staying beyond 24 hours only while no signal is against (always, in profit, or half a unit up); closing half instead of all",
  "learned": "gradient-boosted trees predict the trade's next 12 hours from all signals (as numbers), age and profit so far, trained on the other years; close when the forecast is below zero: L72 (limit 72 hours) and L24 (limit 24 hours)",
  "judged": "for each strategy, leave one year out over 2021-26: the rule with the best Sharpe on the other five years (each year scaled to the base's volatility) trades the left-out year. ADOPT if these six years together beat the 24-hour exit with a paired equal-volatility t >= 1.96 and in at least 4 of 6 years, and the rule chosen on all years also beats the base at Hyperliquid quotes with a one-minute delay in 2024-26. L72 and L24: the same bar on their own left-out years",
  "reported": "what is still to come in the 12 hours after each signal; average gain by kind of rule and by signal in 2021-23 and 2024-26; rank agreement of all rules between the two halves; White's reality check",
  "timing_check": "signals recomputed on data cut at the decision hour must be identical; hourly closes must equal the 4-hour store's closes at the same stamp",
- "limits": "2024-26 has been read many times; funding is left out of the sweep and included in the final Hyperliquid check"
+ "limits": "2024-26 has been read many times; funding is left out of the sweep and included in the final Hyperliquid check",
+ "result": {
+  "news_market": "1,936 rules. Left-out years 1.37 against 0.86, better in 6 of 6 years, paired t 1.62 (bar 1.96): KEEP 24h by the rule set beforehand. Best on all years: close when the 12-hour taker flow is against the trade and it is down 0.5 or up 1 unit, limit 48h: 1.53 (t 2.1); at Hyperliquid quotes 2024-26 2.01 against 1.62 (t 1.3), the same with 5 or 30 minutes of delay",
+  "news_jump": "Left-out years 1.59 against 1.22, better in 4 of 6 years, paired t 1.30: KEEP 24h. Best on all years: after 24 hours stay until the whole move since the post is given back, limit 72h: 1.88 (t 2.5); at Hyperliquid quotes 2.29 against 1.62 (t 1.6), the same with delays",
+  "learned": "FAIL: L24 0.32 and L72 0.47 against 0.86; 0.50 and 0.94 against 1.22",
+  "luck check": "the first run printed p = 0 for both: a fault, seven rules that can never act gave an empty value. Fixed (signs of 20-day blocks flipped, 1,000 times): p 0.33 and 0.15",
+  "both strategies at equal risk, left-out years (added afterwards, not judged)": "1.86 against 1.25, paired t 2.16, better in 6 of 6 years; with the average of the 20 best rules instead of the single best 1.54 (t 1.3)",
+  "plateau": "neighbouring thresholds give 1.2 to 1.6 (news_market) and 1.5 to 1.9 (news_jump); one uneven spot: news_market with a 36-hour limit only 1.09",
+  "why": "about 6 hours in, trades with the price moving against them earn nothing over the next 12 hours in both halves (-0.012 and -0.014 units), the others +0.06 to +0.07"
+ },
+ "conclusion": "The strongest exit result so far, short of proof. The running books stay frozen. Candidates for side-by-side paper books with the same entries, if the user agrees: the two rules named above"
 }
