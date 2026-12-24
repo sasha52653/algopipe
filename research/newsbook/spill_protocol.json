@@ -36,5 +36,6 @@
   "rule": "FAILS: related coins of traded posts +0.006 units over 24 hours in 2024-26 (t 0.5; placebo -0.007), +0.031 in 2021-23 (t 2.1). ETH posts: ETH itself +64 bps (t 6.0), OP +33 (t 2.3), ARB +10 (t 0.8)",
   "model": "FAIL on all three conditions: IC 0.018 with the text against 0.026 from the related coin's own market inputs and 0.027 without the text; book Sharpe -0.50 against -0.09; half and half with news_market 0.67 against 1.62"
  },
- "conclusion": "News spills over, but briefly and mostly at once: 20 bps in the first 3 minutes, about 30 to 50 bps more over 4 hours after upward jumps, nothing by 24 hours. After costs too little is left, and the text does not help to predict the related coins. No book. The live minute quotes already recorded allow the fast rule to be followed without one"
+ "conclusion": "News spills over, but briefly and mostly at once: 20 bps in the first 3 minutes, about 30 to 50 bps more over 4 hours after upward jumps, nothing by 24 hours. After costs too little is left, and the text does not help to predict the related coins. No book. The live minute quotes already recorded allow the fast rule to be followed without one",
+ "correction_24_dec": "The rule 'not tagged in the same post' did not work: the post column is a row number, so coins tagged together were not excluded (2.6% of related pairs). Without them, 2024-26, next 4 hours: all related +19 bps (t 2.6; reported 20), upward jumps at correlation 0.25 or more +43 (t 2.7; reported 48), correlation 0.4 or more +43 (t 3.4; reported 52). Conclusion unchanged"
 }
