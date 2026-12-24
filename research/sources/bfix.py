@@ -1,7 +1,18 @@
 """Coins whose name ends in B (BNB, ARB, SHIB, TRB ...) were missing from every news data set: the filter against BUSD pairs also matched 'BNBUSDT'. This builds their rows with the right filter.
 Usage: bfix.py posts|prep|embed EMBED_DIR   (embed in the encoder's venv)"""
 import os, sys
-here = os.path.dirname(os.path.abspath(__file__)); MODE_, E_ = sys.argv[1:3]; s = open(f"{here}/news_more.py").read(); a = s.count('"BUSD|USDC$|_"'); s = s.replace('"BUSD|USDC$|_"', '"BUSD$|USDC$|_"').replace('if not any(w in i for w in ("BUSD", "_")) and not i.endswith("USDC")', 'if "_" not in i and not i.endswith(("BUSD", "USDC"))').replace('OUT = f"{O}/test"', 'OUT = f"{O}/test_b"').replace("os.path.abspath(__file__)", repr(f"{here}/news_more.py")); assert a == 1 and 'endswith(("BUSD", "USDC"))' in s and "test_b" in s; sys.argv = ["x", MODE_, E_]; exec(s[:s.index('{"posts": posts,')])
+here = os.path.dirname(os.path.abspath(__file__)); MODE_, E_ = sys.argv[1:3]; s = open(f"{here}/news_more.py").read(); a = s.count('"BUSD|USDC$|_"'); s = s.replace('"BUSD|USDC$|_"', '"BUSD$|USDC$|_"').replace('if not any(w in i for w in ("BUSD", "_")) and not i.endswith("USDC")', 'if "_" not in i and not i.endswith(("BUSD", "USDC"))').replace('OUT = f"{O}/test"', 'OUT = f"{O}/test_b"').replace("os.path.abspath(__file__)", repr(f"{here}/news_more.py")); s = s.replace("    v8 = np.log((V8[:, 0]", "    fill_btc(pm, B0, B3)\n    v8 = np.log((V8[:, 0]"); assert a == 1 and s.count("fill_btc(pm") == 1 and 'endswith(("BUSD", "USDC"))' in s and "test_b" in s; sys.argv = ["x", MODE_, E_]; exec(s[:s.index('{"posts": posts,')])
+
+
+def fill_btc(pm, B0, B3):
+    """Bitcoin's minutes before 2023 come from the cached daily klines (stamped at their start: the open is the price at that minute)."""
+    M = 60 * 10**9; DY = 1440 * M; K = os.path.expanduser("~/algopipe-research/events/klines"); i = np.flatnonzero(~np.isfinite(B0 + B3)); C = {}
+    def px(t):
+        d = t // DY
+        if d not in C: f = f"{K}/BTCUSDT-{pd.Timestamp(int(d) * DY):%Y-%m-%d}.parquet"; C[d] = (lambda x: dict(zip(x.time.astype("datetime64[ns]").astype("int64"), x.open)))(pd.read_parquet(f)) if os.path.exists(f) else {}
+        return C[d].get(t, np.nan)
+    for k in i: B0[k], B3[k] = px(pm[k] - 5 * M), px(pm[k] + 3 * M)
+    print("bitcoin filled from the older files:", int(np.isfinite(B0 + B3)[i].sum()), "of", len(i), flush=True)
 
 
 def b_posts():
