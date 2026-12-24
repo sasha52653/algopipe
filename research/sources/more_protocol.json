@@ -1,0 +1,11 @@
+{
+ "name": "do the news books get better with five more Telegram channels", "frozen": "2026-12-24 13:10 Dubai, before any return of the new posts was computed", "asked": "the user: yes to all five channels; so can we run a new back test with this data?",
+ "new_posts": "CoinNess Global (June 2023 on), Lookonchain (August 2024 on), New Listings Feed (March 2024 on), Hyperliquid announcements (August 2023 on), Market News Feed (18 December 2025 on, all that Telegram shows); same reading, masking, coin tags, 24-hour headline rule (also against the posts in use), text model and volume floor as now; machine-made posts left out (price alerts, liquidation counts, long/short ratios, transfers, mints, market open and close lines)",
+ "inputs": "the 65 market inputs at the 4-hour close T of newsbook/feat.py and the coin-side embedding; checked by rebuilding 2,000 rows of the present data set with the new code, and with garbage after T",
+ "variants": {"A": "present posts, present models (the running rule)", "B": "present and new posts, present models: nothing is trained on the new posts", "C": "present and new posts, models trained on both", "D": "present posts, models trained on both"},
+ "book": "news_market's rule: past-only refits every 90 days, scores above the past-only top-20% cut, entry at T, 24 hours, 20-coin hedge, Hyperliquid quotes, fees, funding, 2024-26",
+ "judged": "C against A: BETTER if the paired equal-volatility t >= 1.65 and the Sharpe is higher in at least 2 of 3 years. If C fails, B against A with t >= 1.96",
+ "news_jump": "the same comparison A and B only (the news net as it is, posts with a jump of 2x or more): BETTER if t >= 1.65 and higher in at least 2 of 3 years",
+ "reported": "rank correlation of score and outcome by source, with days as clusters; trades a day; years; B and C with one channel at a time; Market News Feed separately on its one year",
+ "limits": "the new channels have no history before mid-2023, so there is no check sample in 2021-23; deleted and edited posts are missing from history; 2024-26 has been read many times"
+}
