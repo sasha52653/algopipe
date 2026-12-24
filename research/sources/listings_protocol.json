@@ -1,9 +1,25 @@
 {
- "name": "exchange listings from New Listings Feed", "frozen": "2026-12-24, before any price was read for these events", "asked": "the user: yes, to adding the channels and testing whether listings can be traded after the first jump",
+ "name": "exchange listings from New Listings Feed",
+ "frozen": "2026-12-24, before any price was read for these events",
+ "asked": "the user: yes, to adding the channels and testing whether listings can be traded after the first jump",
  "known": "research/events/study.log, 138 Upbit KRW listings 2023-26: entry 3 minutes after the notice, 1 hour: +33 bps net (t 0.6); entry after 60 seconds: +308 (t 2.9); 24 hours: negative. Bithumb, Coinbase and Robinhood were never tested",
  "events": "posts of tg:NewListingsFeed from 2024-03-16, first line, cashtags; the coin's Binance perp must have traded 24 hours before; BTC and ETH out; same coin and group within 7 days: first only; no post after 2026-12-22",
- "groups": {"bithumb": "listed on Bithumb spot", "us": "listed on / added to / live on Coinbase spot, Coinbase roadmap, Robinhood", "upbit": "listed on Upbit spot (known, repeated as a check)", "others": "Binance spot, Bybit, OKX, Binance alpha: described only"},
+ "groups": {
+  "bithumb": "listed on Bithumb spot",
+  "us": "listed on / added to / live on Coinbase spot, Coinbase roadmap, Robinhood",
+  "upbit": "listed on Upbit spot (known, repeated as a check)",
+  "others": "Binance spot, Bybit, OKX, Binance alpha: described only"
+ },
  "trade": "buy, open of the first minute starting at least 60 s after the post (needs polling every few seconds) and at least 180 s (what the collector manages now); hold 1, 4, 24 hours; against BTC; 40 bps a round trip as in the earlier study",
  "judged": "bithumb and us, entry after 60 s, 1 hour: TRADEABLE FAST if net mean > 0 with t >= 2.24 (two groups; days as clusters), positive in both halves (split 2025-08-01), positive without the 3 best events, and net mean > 0 on coins with Hyperliquid volume that day (at least 20). The same at 180 s: TRADEABLE NOW",
- "reported": "move from 5 minutes before to entry; median; share of winners; coins on both Korean exchanges; how many seconds after publication Telegram's web page shows a post"
+ "reported": "move from 5 minutes before to entry; median; share of winners; coins on both Korean exchanges; how many seconds after publication Telegram's web page shows a post",
+ "result": "FAIL for both, fast and now. Bithumb, entry after 60 s, 1 hour: -39 bps net (152 events, t -0.7); Coinbase and Robinhood: -80 (161, t -2.3). Upbit now -22 (175). Buying a listing after the post loses",
+ "amendment_1": {
+  "frozen": "2026-12-24, after the result, before any price of the check events was read",
+  "seen": "after Upbit listings, coins with Hyperliquid volume: bought after 60 s and held 4 hours -368 net (75 events, t -4.9); after 180 s -318 (t -4.5). Coins not on Hyperliquid: no such fall",
+  "rule": "FADE: sell a coin 180 s after an Upbit KRW listing notice, hold 4 hours, against BTC, 40 bps a round trip; only coins with a liquid perp: 7-day average daily Binance volume before the notice at least the lower quartile of the 75 events above",
+  "check": "Upbit's own notices (text/raw/upbit__trade.jsonl) from 2021-01-01 to 2024-03-15; the coin's Binance perp must have traded 24 hours before",
+  "judged": "CONFIRMED if the check events (at least 20) give a net mean > 0 with t >= 1.65, also without the 3 best",
+  "reported": "2024-26 events at Hyperliquid's own bid and ask with its funding, entry after 3, 15 and 60 minutes; worst trades; by year; 1, 12 and 24 hours"
+ }
 }
