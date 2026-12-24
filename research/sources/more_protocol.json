@@ -1,11 +1,156 @@
 {
- "name": "do the news books get better with five more Telegram channels", "frozen": "2026-12-24 13:10 Dubai, before any return of the new posts was computed", "asked": "the user: yes to all five channels; so can we run a new back test with this data?",
+ "name": "do the news books get better with five more Telegram channels",
+ "frozen": "2026-12-24 13:10 Dubai, before any return of the new posts was computed",
+ "asked": "the user: yes to all five channels; so can we run a new back test with this data?",
  "new_posts": "CoinNess Global (June 2023 on), Lookonchain (August 2024 on), New Listings Feed (March 2024 on), Hyperliquid announcements (August 2023 on), Market News Feed (18 December 2025 on, all that Telegram shows); same reading, masking, coin tags, 24-hour headline rule (also against the posts in use), text model and volume floor as now; machine-made posts left out (price alerts, liquidation counts, long/short ratios, transfers, mints, market open and close lines)",
  "inputs": "the 65 market inputs at the 4-hour close T of newsbook/feat.py and the coin-side embedding; checked by rebuilding 2,000 rows of the present data set with the new code, and with garbage after T",
- "variants": {"A": "present posts, present models (the running rule)", "B": "present and new posts, present models: nothing is trained on the new posts", "C": "present and new posts, models trained on both", "D": "present posts, models trained on both"},
+ "variants": {
+  "A": "present posts, present models (the running rule)",
+  "B": "present and new posts, present models: nothing is trained on the new posts",
+  "C": "present and new posts, models trained on both",
+  "D": "present posts, models trained on both"
+ },
  "book": "news_market's rule: past-only refits every 90 days, scores above the past-only top-20% cut, entry at T, 24 hours, 20-coin hedge, Hyperliquid quotes, fees, funding, 2024-26",
  "judged": "C against A: BETTER if the paired equal-volatility t >= 1.65 and the Sharpe is higher in at least 2 of 3 years. If C fails, B against A with t >= 1.96",
  "news_jump": "the same comparison A and B only (the news net as it is, posts with a jump of 2x or more): BETTER if t >= 1.65 and higher in at least 2 of 3 years",
  "reported": "rank correlation of score and outcome by source, with days as clusters; trades a day; years; B and C with one channel at a time; Market News Feed separately on its one year",
- "limits": "the new channels have no history before mid-2023, so there is no check sample in 2021-23; deleted and edited posts are missing from history; 2024-26 has been read many times"
+ "limits": "the new channels have no history before mid-2023, so there is no check sample in 2021-23; deleted and edited posts are missing from history; 2024-26 has been read many times",
+ "data": {
+  "new_rows": 37358,
+  "by_source": {
+   "CoinnessGL": 23922,
+   "marketfeed": 6681,
+   "lookonchainchannel": 5625,
+   "NewListingsFeed": 798,
+   "hyperliquid_announcements": 332
+  },
+  "checks": "2,000 present rows rebuilt with the new code: every input correlation 1.0, outcomes equal; garbage after T changes nothing; present posts scored again equal the running rule's backtest to 3e-6; news net against the running book's scores corr 0.9994"
+ },
+ "results": {
+  "rank_correlation_present_models": {
+   "present": [
+    0.092,
+    7.4
+   ],
+   "all new": [
+    0.059,
+    5.9
+   ],
+   "CoinnessGL": [
+    0.072,
+    6.5
+   ],
+   "NewListingsFeed": [
+    0.256,
+    6.1
+   ],
+   "lookonchainchannel": [
+    0.075,
+    3.9
+   ],
+   "marketfeed": [
+    0.001,
+    0.0
+   ],
+   "hyperliquid_announcements": [
+    -0.056,
+    -0.8
+   ]
+  },
+  "combined_model_sharpe_by_year_t_against_A": {
+   "A": [
+    1.62,
+    [
+     1.76,
+     1.19,
+     1.96
+    ],
+    null
+   ],
+   "B": [
+    1.82,
+    [
+     2.47,
+     1.2,
+     1.69
+    ],
+    0.52
+   ],
+   "C": [
+    1.9,
+    [
+     2.17,
+     1.78,
+     1.68
+    ],
+    0.55
+   ],
+   "D": [
+    1.92,
+    [
+     2.3,
+     1.34,
+     2.14
+    ],
+    0.81
+   ]
+  },
+  "B_one_channel_t": {
+   "CoinnessGL": [
+    1.89,
+    0.76
+   ],
+   "NewListingsFeed": [
+    1.86,
+    2.11
+   ],
+   "hyperliquid_announcements": [
+    1.59,
+    -0.59
+   ],
+   "lookonchainchannel": [
+    1.46,
+    -0.8
+   ],
+   "marketfeed": [
+    1.42,
+    -1.87
+   ]
+  },
+  "C_one_channel_t": {
+   "CoinnessGL": [
+    2.01,
+    0.79
+   ],
+   "NewListingsFeed": [
+    2.44,
+    2.02
+   ],
+   "hyperliquid_announcements": [
+    1.9,
+    0.75
+   ],
+   "lookonchainchannel": [
+    1.54,
+    -0.2
+   ],
+   "marketfeed": [
+    1.71,
+    0.24
+   ]
+  },
+  "news_jump": {
+   "A": [
+    1.62,
+    null
+   ],
+   "B": [
+    1.33,
+    -0.59
+   ]
+  },
+  "verdict_combined": "NOT BETTER",
+  "verdict_news_jump": "NOT BETTER"
+ },
+ "looked_at_afterwards": "nlf_look.py: the New Listings Feed's gain is short positions after Upbit and Bithumb listing posts, mostly after the price has already jumped (present models: Upbit 94 trades, +6.1% a trade against the market over 24 hours before costs, day t 4.1, 78% wins; retrained: Bithumb 90 trades +5.2%, t 3.3); longs and Coinbase, Robinhood, Binance and other exchanges show nothing. Same events and years as the listings study (fade.py), so not an independent confirmation. Ten one-channel comparisons were read; t 2.11 is not strong after that."
 }
