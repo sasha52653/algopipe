@@ -1,0 +1,10 @@
+{
+ "name": "which news types repeat: text cluster and price state, chosen on one period, checked on the next", "frozen": "2026-12-24 19:20 Dubai, before any cluster was made", "asked": "the user, 24 December 2026: we can do that (search the past examples for more types like Upbit listings, choosing on one set of years, checking on another)",
+ "rows": "present and new sources, coins only (no tokenised stocks, no BTC), one row per coin, 4-hour close and type",
+ "choose": "January 2024 to June 2025", "check": "July 2025 to 24 November 2026",
+ "types": "60 text clusters (k-means on the frozen coin-side embeddings of the choosing period only; later posts go to the nearest centre) times three price states in the 8 minutes around the post: up 2 or more, down 2 or more, neither",
+ "outcome": "24 hours from the next 4-hour close against the average coin, Binance prices, in basis points, single trades clipped at 30%",
+ "chosen": "types with at least 25 coin-closes on at least 15 days and a day-clustered |t| >= 2.5 in the choosing period; the direction is the sign there",
+ "rule": "PASSED if all chosen types traded together earn more than 30 bps a trade in the checking period with a day-clustered t >= 2 above that cost; also reported type by type, and without Korean listings",
+ "luck": "the same choice after mixing the cluster labels inside each price state, 200 times: how many types would be chosen and what they would earn later"
+}
