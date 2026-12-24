@@ -1,0 +1,8 @@
+{
+ "name": "does the text help among the strongest scores", "frozen": "2026-12-24 18:20 Dubai, before this run", "asked": "the user: why is the current ML model not fit for this?",
+ "seen_before": "tail.py: trained on present and new posts and trading only the strongest 10% of scores, market and text made a Sharpe of 2.19, market alone 1.35, market with shuffled texts 1.20; five cuts and six models were looked at, so this is a finding on the same years, not a test. The run also showed tokenised stocks among the new posts (more_protocol.json's rows were not filtered for them; the present rows were)",
+ "this_run": "stocks removed from training and trading; five new seeds; three different shuffles of the texts; cuts from the scores of the year before; strongest 10% judged, 5% and 20% reported",
+ "rule": "HOLDS if market and text beats market alone with a paired equal-volatility t >= 1.96 and each of the three shuffles in Sharpe, at 10%, and is also higher than all four at 5%",
+ "also": "the same without any listing news in the book; more_protocol.json's variant C once more without the stocks",
+ "limits": "same years as the finding: a yes says it was not the seeds, the shuffle or the stocks. Only new data can confirm it"
+}
