@@ -1,0 +1,9 @@
+{
+ "name": "similar news with similar price behaviour in the past: does the combined pattern tell what comes next", "frozen": "2026-12-24 17:45 Dubai, before any neighbour was computed", "asked": "the user: verify my logic (the model finds a similar pattern in the history, similar news combined with similar price behaviour, and decides on the combined pattern; then it is not important that the news is fresh)",
+ "method": "for every post and coin, among all earlier rows (present and new sources) whose 24 hours were over, the 100 most similar ones; the score is their average outcome minus the average outcome of all earlier rows. Text likeness: cosine of the frozen coin-side embeddings. Price likeness: minus the mean squared gap in 14 standardised inputs (jump, since, whole, vol8, imb8, own moves 4h, 1d, 7d, volatility ratio, volume surge, buyers' share, funding, open interest, bitcoin's day). Both put on one scale (spread over random pairs) and added",
+ "variants": ["text only", "price only", "both", "both, with the texts shuffled between posts"],
+ "outcome": "24 hours from the next 4-hour close against the average coin, as always",
+ "rule": "CONFIRMED if 'both' beats 'price only' and 'both, shuffled' in rank correlation, each with t >= 2.24, on all posts or on posts with a jump of 2x (two tries), 2024-26. Also read on 2022-23, not judged",
+ "freshness": "the present models' rank correlation by the time between post and trade, in thirds; the logic says it should not fall with age",
+ "k": "100 is judged; 30 and 300 are reported"
+}
