@@ -1,0 +1,136 @@
+import json, os, sys, time
+import pytest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "live"))
+import core, venue, run
+
+CFG = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "live", "modelc.json")))
+COINS = [f"C{i}" for i in range(10)]; META = {c: (1, False) for c in COINS} | {"OLD": (0, True)}; MID = {c: 2.0 for c in COINS}
+W = {c: (.06 if i < 5 else -.06) for i, c in enumerate(COINS)}
+
+
+def test_plan_reaches_targets_and_then_rests():
+    o, _ = core.plan(W, {}, 2500, MID, META, CFG); assert len(o) == 10 and all(abs(x["usd"] - 150) < 1 for x in o)
+    pos = {x["coin"]: x["sz"] * (1 if x["buy"] else -1) for x in o}; assert core.plan(W, pos, 2500, MID, META, CFG)[0] == []
+
+
+def test_small_changes_wait_or_go_at_the_minimum():
+    p = lambda usd: core.plan({"C0": usd / 2500}, {}, 2500, MID, META, CFG)[0]
+    assert p(5.9) == [] and p(6.1)[0]["usd"] >= 10 and p(9.44)[0]["usd"] >= 10 and abs(p(40)[0]["usd"] - 40) < .2
+
+
+def test_no_ping_pong_after_a_minimum_order():
+    for usd in (6.1, 7.5, 9.44, 9.99):
+        o = core.plan({"C0": usd / 2500}, {}, 2500, MID, META, CFG)[0][0]; assert core.plan({"C0": usd / 2500}, {"C0": o["sz"]}, 2500, MID, META, CFG)[0] == []
+
+
+def test_closing_is_reduce_only_first_and_complete():
+    o, _ = core.plan({"C1": .06}, {"C0": 1.3}, 2500, MID, META, CFG); assert o[0] == {"coin": "C0", "buy": False, "sz": 1.3, "reduce": True, "usd": 2.6} and not o[1]["reduce"]
+
+
+def test_reducing_never_crosses_zero_and_flipping_does():
+    o = core.plan({"C0": .002}, {"C0": 5.4}, 2500, MID, META, CFG)[0]; assert o == [] or o[0]["sz"] <= 5.4
+    o = core.plan({"C0": -.06}, {"C0": 75.0}, 2500, MID, META, CFG)[0][0]; assert not o["buy"] and not o["reduce"] and abs(o["sz"] - 150) < .11
+
+
+def test_size_is_capped_at_the_capital():
+    big = {c: w * 4 for c, w in W.items()}; o, n = core.plan(big, {}, 2500, MID, META, CFG); assert abs(sum(x["usd"] for x in o) - 2500) < 5 and "scaled" in n[0]
+
+
+def test_delisted_or_unknown_coins_are_left_alone():
+    o, n = core.plan({"OLD": .1, "NEW": .1}, {}, 2500, MID | {"OLD": 1.0}, META, CFG); assert o == [] and len(n) == 2
+
+
+def test_bad_decisions_are_refused():
+    ok = lambda w, c=CFG["code"]: core.check_decision(w, c, CFG); assert ok(W) is None and "code" in ok(W, "other") and ok(dict(list(W.items())[:4])) and ok({c: abs(w) for c, w in W.items()}) and ok({c: w * 5 for c, w in W.items()}) and ok(W | {"C0": float("nan")})
+
+
+def test_walk_and_prices():
+    b = [[{"px": "1.99", "sz": "10"}, {"px": "1.98", "sz": "10"}], [{"px": "2.01", "sz": "5"}, {"px": "2.02", "sz": "5"}, {"px": "2.5", "sz": "99"}]]
+    assert core.walk(b, True, 8, 2.05) == (8, pytest.approx((5 * 2.01 + 3 * 2.02) / 8)) and core.walk(b, True, 50, 2.05)[0] == 10 and core.walk(b, False, 5, 1.995)[0] == 0; assert core.round_px(0.0155237, 0) == 0.015524 and core.round_px(95123.4, 5) == 95123
+
+
+def test_loss_limits():
+    assert core.breach(2300, 2500, 2500, CFG) is None and "today" in core.breach(2249, 2500, 2600, CFG) and "since the start" in core.breach(1999, 2050, 2500, CFG)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    d = str(tmp_path); T0 = 1_798_099_200; w = {"mids": dict(MID), "depth": 1e6, "spread": .001, "rate": 0.0, "decisions": [], "sent": 0}      # 2026-12-24 08:00 UTC
+    cfg = CFG | {"decisions": f"{d}/dec.jsonl", "ledger": f"{d}/led.csv"}; json.dump(cfg, open(f"{d}/config.json", "w")); open(f"{d}/dec.jsonl", "w").close()
+    def info(b, tries=3):
+        k = b["type"]
+        if k == "allMids": return {c: str(p) for c, p in w["mids"].items()}
+        if k == "meta": return {"universe": [{"name": c, "szDecimals": v[0], "isDelisted": v[1]} for c, v in META.items()]}
+        if k == "l2Book": w["sent"] += 1; p = w["mids"][b["coin"]]; return {"levels": [[{"px": str(p * (1 - w["spread"] / 2)), "sz": str(w["depth"])}], [{"px": str(p * (1 + w["spread"] / 2)), "sz": str(w["depth"])}]]}
+        if k == "metaAndAssetCtxs": return [{"universe": [{"name": c} for c in w["mids"]]}, [{"oraclePx": str(p)} for p in w["mids"].values()]]
+        if k == "fundingHistory": return [{"fundingRate": str(w["rate"])}]
+        raise AssertionError(k)
+    monkeypatch.setattr(venue, "info", info)
+    def decide(h, weights, code=CFG["code"]): open(f"{d}/dec.jsonl", "a").write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M", time.gmtime(T0 + h * 3600)), "book": "top5_combined", "weights": {f"hl:perp:{c}": x for c, x in weights.items()}, "code": code}) + "\n")
+    w.update(d=d, T0=T0, decide=decide, tick=lambda h, m=10: run.tick(d, T0 + h * 3600 + m * 60), state=lambda: json.load(open(f"{d}/state.json")), alerts=lambda: [a["msg"] for a in run.lines(f"{d}/alerts.jsonl")]); return w
+
+
+def test_a_decision_is_traded_once(world):
+    world["decide"](0, W); world["tick"](0); s = world["state"](); assert len(s["pos"]) == 10 and not s["open"]; n = world["sent"]; world["tick"](0, 11); world["tick"](1); assert world["sent"] == n and world["alerts"]() == []
+
+
+def test_thin_book_is_finished_over_several_minutes(world):
+    world["depth"] = 30; world["decide"](0, W); world["tick"](0); assert world["state"]()["open"]; [world["tick"](0, m) for m in (11, 12, 13)]; s = world["state"](); assert not s["open"] and all(abs(abs(v) - 75) < 1 for v in s["pos"].values())
+
+
+def test_wide_spread_is_not_paid(world):
+    world["spread"] = .03; world["decide"](0, W); [world["tick"](0, m) for m in range(10, 21)]; s = world["state"](); assert s["pos"] == {} and not s["open"] and "not filled" in world["alerts"]()[0]
+
+
+def test_loss_limit_closes_everything_and_stays_off(world):
+    world["decide"](0, W); world["tick"](0); [world["mids"].__setitem__(c, 1.0 if i < 5 else 2.4) for i, c in enumerate(COINS)]; world["tick"](1); s = world["state"](); assert s["pos"] == {} and os.path.exists(world["d"] + "/HALT"); world["decide"](4, W); world["tick"](4); assert world["state"]()["pos"] == {}
+
+
+def test_refused_late_and_missing_decisions(world):
+    world["decide"](0, W); world["tick"](0); p = world["state"]()["pos"]; world["decide"](4, W, "changed"); world["tick"](4); assert world["state"]()["pos"] == p and "code changed" in world["alerts"]()[0]
+    world["tick"](14); assert any("has not decided" in a for a in world["alerts"]()) and world["state"]()["pos"] == p; world["tick"](29); assert world["state"]()["pos"] == {} and any("no new decision" in a for a in world["alerts"]())
+
+
+def test_funding_is_booked_once_an_hour(world):
+    world["decide"](0, W | {"C0": .08}); world["rate"] = .001; world["tick"](0); c = world["state"]()["cash"]; world["tick"](1); a = world["state"]()["cash"]; world["tick"](1, 20); s = world["state"](); q = sum(v * 2 for v in s["pos"].values()); assert a - c == pytest.approx(-q * .001) and s["cash"] == a
+
+
+def test_one_failing_order_does_not_stop_the_rest_or_lose_track(world, monkeypatch):
+    real = venue.info
+    def shaky(b, tries=3):
+        if b["type"] == "l2Book" and b["coin"] == "C3" and not world.get("healed"): raise TimeoutError("no answer")
+        return real(b)
+    monkeypatch.setattr(venue, "info", shaky); world["decide"](0, W); world["tick"](0); s = world["state"](); assert len(s["pos"]) == 9 and s["open"]; world["healed"] = True; world["tick"](0, 11); s = world["state"](); assert len(s["pos"]) == 10 and not s["open"]
+
+
+def test_a_vanished_coin_keeps_its_last_price(world):
+    world["decide"](0, W); world["tick"](0); world["mids"].pop("C0"); world["tick"](1); s = world["state"](); assert s["fails"] == 0 and "C0" in s["pos"] and s["last"]["C0"] == 2.0
+
+
+def test_a_dry_folder_never_turns_live(world):
+    world["decide"](0, W); world["tick"](0); c = json.load(open(world["d"] + "/config.json")); json.dump(c | {"mode": "live"}, open(world["d"] + "/config.json", "w")); n = world["sent"]; world["decide"](4, {}); world["tick"](4); assert world["state"]()["fails"] == 1 and world["sent"] == n
+
+
+def test_flatten_and_resume(world, monkeypatch):
+    world["decide"](0, W); world["tick"](0); open(world["d"] + "/FLATTEN", "w").close(); world["tick"](1); assert world["state"]()["pos"] == {} and os.path.exists(world["d"] + "/HALT")
+
+
+def test_verify_rebuilds_the_account(world, monkeypatch):
+    world["decide"](0, W); world["tick"](0); world["tick"](1); st, ledger = world["state"](), run.lines(world["d"] + "/fills.jsonl"); cash = 2500 + sum(x["usd"] for x in run.lines(world["d"] + "/funding.jsonl"))
+    for x in ledger: cash -= (1 if x["buy"] else -1) * x["filled"] * x["px"] + x["fee"]
+    assert cash == pytest.approx(st["cash"])
+
+
+def test_live_mode_refuses_without_the_user(world):
+    pytest.importorskip("hyperliquid"); from eth_account import Account; d = world["d"]; k = Account.create(); main = Account.create().address; key = f"{d}/key"; open(key, "w").write(k.key.hex()); cfg = json.load(open(f"{d}/config.json")) | {"mode": "live", "key_file": key}
+    for change, word in (({}, "no account address"), ({"address": main}, "not armed")):
+        with pytest.raises(RuntimeError, match=word): venue.Live({}, cfg | change, d)
+    open(f"{d}/ARMED", "w").write(main); os.chmod(key, 0o644)
+    with pytest.raises(RuntimeError, match="read by others"): venue.Live({}, cfg | {"address": main}, d)
+    os.chmod(key, 0o600); open(f"{d}/ARMED", "w").write(k.address)
+    with pytest.raises(RuntimeError, match="main wallet"): venue.Live({}, cfg | {"address": k.address}, d)
+
+
+def test_orders_are_signed_as_hyperliquid_expects():
+    pytest.importorskip("hyperliquid"); from eth_account import Account; from hyperliquid.utils import signing as s; k = Account.create()
+    a = s.order_wires_to_order_action([s.order_request_to_order_wire({"coin": "X", "is_buy": True, "sz": 10.5, "limit_px": core.round_px(0.0155237, 0), "order_type": {"limit": {"tif": "Ioc"}}, "reduce_only": False}, 7)]); g = s.sign_l1_action(k, a, None, 1, None, True); assert s.recover_agent_or_user_from_l1_action(a, g, None, 1, None, True) == k.address and a["orders"][0]["p"] == "0.015524"
