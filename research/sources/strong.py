@@ -20,7 +20,7 @@ def fits():
 
 body = src[src.index("def books():"):src.index("    rg = np.random.default_rng(0); bl = 10")].replace("os.path.abspath(__file__)", h_).replace('Wy = np.load(f"{OUT}/why_scores.npz")', 'Wy = dict(np.load(f"{OUT}/strong.npz"))')
 extra = '''
-    R1 = pd.read_parquet(f"{OUT}/rows.parquet"); P0_ = pd.read_parquet(os.path.expanduser("~/algopipe-research/text/pair/pairs.parquet"), columns=["text"]).text.to_numpy(); low = pd.Series(np.r_[P0_, R1.raw.to_numpy()].astype(str)).str.lower(); lst = low.str.contains(r"\\\\blist(?:s|ed|ing)?\\\\b|delist|new trading pair|launchpool|will add").to_numpy(); print("listing news share", round(float(lst.mean()), 3)); ret = (D.y * D.vol * 6 ** .5 * 1e4).to_numpy(); T_ = D["T"].to_numpy(); late = (T_ >= W0) & (T_ < END); M = ("both", "market", "shuffle 1", "shuffle 2", "shuffle 3"); V = {}
+    R1 = pd.read_parquet(f"{OUT}/rows.parquet"); P0_ = pd.read_parquet(os.path.expanduser("~/algopipe-research/text/pair/pairs.parquet"), columns=["text"]).text.to_numpy(); low = pd.Series(np.r_[P0_, R1.raw.to_numpy()].astype(str)).str.lower(); lst = low.str.contains(r"\\blist(?:s|ed|ing)?\\b|delist|new trading pair|launchpool|will add").to_numpy(); print("listing news share", round(float(lst.mean()), 3)); ret = (D.y * D.vol * 6 ** .5 * 1e4).to_numpy(); T_ = D["T"].to_numpy(); late = (T_ >= W0) & (T_ < END); M = ("both", "market", "shuffle 1", "shuffle 2", "shuffle 3"); V = {}
     def cuts(s, q):
         c = np.full(len(s), np.inf)
         for a0 in range(int(pd.Timestamp("2024-04-01").value), END, 30 * DAY):
