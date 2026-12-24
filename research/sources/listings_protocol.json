@@ -1,0 +1,9 @@
+{
+ "name": "exchange listings from New Listings Feed", "frozen": "2026-12-24, before any price was read for these events", "asked": "the user: yes, to adding the channels and testing whether listings can be traded after the first jump",
+ "known": "research/events/study.log, 138 Upbit KRW listings 2023-26: entry 3 minutes after the notice, 1 hour: +33 bps net (t 0.6); entry after 60 seconds: +308 (t 2.9); 24 hours: negative. Bithumb, Coinbase and Robinhood were never tested",
+ "events": "posts of tg:NewListingsFeed from 2024-03-16, first line, cashtags; the coin's Binance perp must have traded 24 hours before; BTC and ETH out; same coin and group within 7 days: first only; no post after 2026-12-22",
+ "groups": {"bithumb": "listed on Bithumb spot", "us": "listed on / added to / live on Coinbase spot, Coinbase roadmap, Robinhood", "upbit": "listed on Upbit spot (known, repeated as a check)", "others": "Binance spot, Bybit, OKX, Binance alpha: described only"},
+ "trade": "buy, open of the first minute starting at least 60 s after the post (needs polling every few seconds) and at least 180 s (what the collector manages now); hold 1, 4, 24 hours; against BTC; 40 bps a round trip as in the earlier study",
+ "judged": "bithumb and us, entry after 60 s, 1 hour: TRADEABLE FAST if net mean > 0 with t >= 2.24 (two groups; days as clusters), positive in both halves (split 2025-08-01), positive without the 3 best events, and net mean > 0 on coins with Hyperliquid volume that day (at least 20). The same at 180 s: TRADEABLE NOW",
+ "reported": "move from 5 minutes before to entry; median; share of winners; coins on both Korean exchanges; how many seconds after publication Telegram's web page shows a post"
+}
