@@ -21,5 +21,14 @@
   "check": "Upbit's own notices (text/raw/upbit__trade.jsonl) from 2021-01-01 to 2024-03-15; the coin's Binance perp must have traded 24 hours before",
   "judged": "CONFIRMED if the check events (at least 20) give a net mean > 0 with t >= 1.65, also without the 3 best",
   "reported": "2024-26 events at Hyperliquid's own bid and ask with its funding, entry after 3, 15 and 60 minutes; worst trades; by year; 1, 12 and 24 hours"
+ },
+ "result_amendment_1": "NOT CONFIRMED at the frozen rule: 2021 to March 2024 has only 8 events with a perp, 7 liquid enough; sold after 3 minutes for 4 hours the median trade loses 163 bps (at 12 and 24 hours 6 of 7 win)",
+ "found_afterwards": {
+  "rule": "sell a coin that trades on Hyperliquid (at least $0.2M volume in the last 24 hours) 60 minutes after Upbit's listing notice, buy back 4 hours later, against BTC",
+  "fade.py": "Hyperliquid bid and ask, fees, funding: +295 bps (70 events, t 4.9, 80% winners); after 15 minutes +209 (t 3.3); held 12 hours +339 (t 2.3)",
+  "fade2.py": "Binance prices: +319 (73, t 5.6), every half-year 2024H1 to 2026H2 positive (76-86% winners from mid-2024); December 2026, outside the Hyperliquid store: STABLE +27%, STRK +10%; coins not on Hyperliquid -12; Bithumb -57, Coinbase and Robinhood -93: nothing",
+  "audit (separate code, events from Upbit's own notices)": "+3.32% a trade (69 events, 60 days, t 5.3, 75% winners, worst -7.4%); one coin a day +3.67% (t 6.0); 9 of 10 quarters positive; the same coins at the same hour on other days -0.32%; coins up 8% or more in an hour without a notice -0.10% (4,705 cases); price against the short inside the 4 hours: median 2.5%, 90% 8.5%, largest 37%; median coin volume $4.2M a day",
+  "caution": "found by looking through about 100 combinations, so the size is probably flattered; the pre-set check on older data did not confirm; about 2 to 3 trades a month",
+  "status": "proposed to the user as a paper book; not started"
  }
 }
