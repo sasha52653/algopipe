@@ -1,0 +1,16 @@
+{
+ "name": "why does more news not make the news model better", "written": "2026-12-24, after more_protocol.json's result and before any of these runs", "asked": "the user: let's research why more news data does not improve the model. did you retrain the embedding during the test?",
+ "kind": "diagnosis on 2024-26, years read many times; it says where to look, it does not approve any trading rule",
+ "fact": "in more_protocol.json the encoder (bge-base-en-v1.5) stayed frozen; only the net on top was trained again. The encoder was trained once, in pair_protocol.json, on the first hour's reaction, and judged only inside posts naming two coins or more",
+ "causes": {
+  "1 same bets": "the new posts trade the same coins on the same days. Seen as: high correlation of the two books, few new coin-closes, many new posts with an earlier post on the same story. The Sharpe expected from the two books' own Sharpes and their correlation is compared with the one found",
+  "2 weaker posts": "a new post tells less than a present one even when it is the first on its story. Seen as: lower rank correlation on first reports",
+  "3 the net does not need more rows": "learning curve with 25%, 50% and 100% of the training weeks, present posts only and both, always read on the same test posts. Flat means more rows of this kind cannot help",
+  "4 the net cannot use more rows": "control: a planted effect in a random direction of the frozen embedding (correlation 0.05 with the outcome). If its recovery grows with the new rows while the real signal does not, the machinery works and the news itself is the limit",
+  "5 the text adds little": "market inputs alone, text alone, both, and both with the texts shuffled between posts",
+  "6 the frozen embedding loses it": "the scores of the encoder trained in pair_protocol.json, read over all posts for the first time, against a net on the frozen embedding with the same label and the same blocks: first-hour reaction and the traded 24 hours",
+  "7 old news misleads": "trained on the last 12 months only against all",
+  "8 dilution in the book": "a coin's position is the average score of its running posts; new posts used only where no present trade is running on the coin",
+  "9 the test cannot see it": "the smallest gain in Sharpe the comparison could have shown at t 1.65"
+ }
+}
