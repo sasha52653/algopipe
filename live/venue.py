@@ -74,44 +74,79 @@ class Dry:
         self.st["cash"] += tot; return tot
 
 
+OURS = "0xa1901c"                                                              # every order of this bot carries a client id that starts like this
+
+
+def account_value(address: str) -> float:
+    """Unified and portfolio-margin accounts keep everything, open profit included, in the spot USDC balance; their perp figures mean nothing."""
+    if info({"type": "userAbstraction", "user": address}) in ("unifiedAccount", "portfolioMargin"):
+        return next((float(b["total"]) for b in info({"type": "spotClearinghouseState", "user": address})["balances"] if b["coin"] == "USDC"), 0.0)
+    return float(info({"type": "clearinghouseState", "user": address})["marginSummary"]["accountValue"])
+
+
 class Live:
-    """Real orders. Refuses to start unless the user has armed it: see README.md."""
+    """Real orders. Refuses to start unless the user has armed it: see README.md. Its own money is `capital` plus what its trades made; the rest of the account, deposits and withdrawals do not change its sizes or loss limits."""
     name = "live"
 
     def __init__(self, st: dict, cfg: dict, d: str):
-        from eth_account import Account; from hyperliquid.exchange import Exchange; from hyperliquid.info import Info
-        self.st, self.cfg = st, cfg; key = os.path.expanduser(cfg["key_file"]); armed = f"{d}/ARMED"; addr = (cfg.get("address") or "").lower()
+        from eth_account import Account; from hyperliquid.exchange import Exchange
+        key = os.path.expanduser(cfg["key_file"]); armed = f"{d}/ARMED"; addr = (cfg.get("address") or "").lower()
         if not addr: raise RuntimeError("no account address in the config")
         if not os.path.exists(armed) or open(armed).read().strip().lower() != addr: raise RuntimeError("not armed: the ARMED file must hold the account address, written by the user")
         if stat.S_IMODE(os.stat(key).st_mode) & 0o077: raise RuntimeError("the key file can be read by others")
         w = Account.from_key(open(key).read().strip())
         if w.address.lower() == addr: raise RuntimeError("this is the main wallet's key; only an agent key may be used")
-        self.info = Info(skip_ws=True, timeout=10)
-        if w.address.lower() not in [a["address"].lower() for a in self.info.extra_agents(cfg["address"])]: raise RuntimeError("the agent key is not approved for this account")
-        self.addr = cfg["address"]; self.x = Exchange(w, account_address=self.addr, timeout=10); st.setdefault("lev", [])
+        if w.address.lower() not in [a["address"].lower() for a in info({"type": "extraAgents", "user": cfg["address"]}) or []]: raise RuntimeError("the agent key is not approved for this account")
+        self.begin(st, cfg, d, Exchange(w, account_address=cfg["address"], timeout=10))
+
+    def begin(self, st, cfg, d, exchange):
+        self.st, self.cfg, self.d, self.x, self.addr = st, cfg, d, exchange, cfg["address"]
+        if "live" not in st:
+            if self.read(): raise RuntimeError("the account already has open positions; it must be empty at the start")
+            v = account_value(self.addr)
+            if v < cfg["capital"]: raise RuntimeError(f"the account holds ${v:.0f}, less than the capital of ${cfg['capital']}")
+            st["live"] = {"real": 0.0, "since": int(time.time() * 1000), "tids": [], "fund": int(time.time() * 1000), "lev": [], "n": 0}
+        self.sync()
+
+    def read(self) -> dict:
+        self.raw = {p["position"]["coin"]: (float(p["position"]["szi"]), float(p["position"]["entryPx"])) for p in info({"type": "clearinghouseState", "user": self.addr})["assetPositions"] if float(p["position"]["szi"]) != 0}; return self.raw
+
+    def sync(self):
+        """Book new fills and funding; stop if a fill is not ours."""
+        L = self.st["live"]; new = [f for f in info({"type": "userFillsByTime", "user": self.addr, "startTime": L["since"]}) if f["tid"] not in L["tids"]]
+        for f in new: L["real"] += float(f["closedPnl"]) - float(f["fee"])
+        if new: t = max(f["time"] for f in new); L["tids"] = [f["tid"] for f in new if f["time"] == t] + (L["tids"] if t == L["since"] else []); L["since"] = t
+        other = [f for f in new if not str(f.get("cloid") or "").startswith(OURS)]
+        if other and not os.path.exists(f"{self.d}/HALT"):
+            f = other[0]; open(f"{self.d}/HALT", "w").write(("position liquidated by the exchange: " if f.get("liquidation") else "something else trades on this account: ") + f"{f['dir']} {f['sz']} {f['coin']}\n")
+        z = info({"type": "userFunding", "user": self.addr, "startTime": L["fund"] + 1})
+        if z: L["real"] += sum(float(x["delta"]["usdc"]) for x in z); L["fund"] = max(x["time"] for x in z)
+        self.read()
 
     def positions(self) -> dict:
-        return {p["position"]["coin"]: float(p["position"]["szi"]) for p in self.info.user_state(self.addr)["assetPositions"] if float(p["position"]["szi"]) != 0}
+        return {c: s for c, (s, _) in self.raw.items()}
 
     def equity(self, m: dict) -> float:
-        return float(self.info.user_state(self.addr)["marginSummary"]["accountValue"])
+        return self.cfg["capital"] + self.st["live"]["real"] + sum(s * (m[c] - e) for c, (s, e) in self.raw.items())
 
     def one(self, o: dict, dec: dict) -> dict:
-        c = o["coin"]; b = info({"type": "l2Book", "coin": c})["levels"]; s = 1 if o["buy"] else -1; why, mid = usable(b, self.cfg)
+        from hyperliquid.utils.types import Cloid
+        c, L = o["coin"], self.st["live"]; b = info({"type": "l2Book", "coin": c})["levels"]; s = 1 if o["buy"] else -1; why, mid = usable(b, self.cfg)
         if why: return {"filled": 0.0, "note": why}
-        if c not in self.st["lev"] and not o["reduce"]: self.x.update_leverage(self.cfg["margin_leverage"], c, True); self.st["lev"].append(c)
-        lim = round_px(mid * (1 + s * self.cfg["max_slip_bps"] / 1e4), dec[c][0]); r = self.x.order(c, o["buy"], o["sz"], lim, {"limit": {"tif": "Ioc"}}, reduce_only=o["reduce"])
+        if c not in L["lev"] and not o["reduce"]: self.x.update_leverage(self.cfg["margin_leverage"], c, True); L["lev"].append(c)
+        L["n"] += 1; cl = f"{OURS}{int(time.time() * 1000):012x}{L['n']:014x}"; lim = round_px(mid * (1 + s * self.cfg["max_slip_bps"] / 1e4), dec[c][0]); r = self.x.order(c, o["buy"], o["sz"], lim, {"limit": {"tif": "Ioc"}}, reduce_only=o["reduce"], cloid=Cloid.from_str(cl))
         try: z = r["response"]["data"]["statuses"][0]
         except Exception: z = {"error": json.dumps(r)[:200]}
         f = z.get("filled")
-        if not f: return {"filled": 0.0, "mid": mid, "limit": lim, "note": str(z.get("error", z))[:200]}
-        q, px = float(f["totalSz"]), float(f["avgPx"]); return {"filled": q, "px": px, "mid": mid, "fee": q * px * self.cfg["fee_bps"] / 1e4, "limit": lim}
+        if not f: return {"filled": 0.0, "mid": mid, "limit": lim, "cloid": cl, "note": str(z.get("error", z))[:200]}
+        q, px = float(f["totalSz"]), float(f["avgPx"]); return {"filled": q, "px": px, "mid": mid, "fee": q * px * self.cfg["fee_bps"] / 1e4, "limit": lim, "cloid": cl}
 
     def funding(self, since_ms: int) -> float:
-        return 0.0                                                             # already inside the account value
+        return 0.0                                                             # booked by sync
 
 
 def preflight(address: str, agent: str | None = None) -> dict:
     """What the user should see before going live; public data only."""
     u = info({"type": "clearinghouseState", "user": address}); sp = info({"type": "spotClearinghouseState", "user": address}); ag = info({"type": "extraAgents", "user": address}) or []
-    return {"perp account value": u["marginSummary"]["accountValue"], "withdrawable": u["withdrawable"], "open positions": len(u["assetPositions"]), "open orders": len(info({"type": "openOrders", "user": address})), "spot USDC": next((b["total"] for b in sp["balances"] if b["coin"] == "USDC"), "0"), "agent wallets": [(a["name"], a["address"], time.strftime("%Y-%m-%d", time.gmtime(a["validUntil"] / 1000))) for a in ag], "this agent approved": None if agent is None else agent.lower() in [a["address"].lower() for a in ag]}
+    last = info({"type": "userFills", "user": address})[:1]
+    return {"account mode": info({"type": "userAbstraction", "user": address}), "account value": round(account_value(address), 2), "last trade": last and time.strftime("%Y-%m-%d %H:%M", time.gmtime(last[0]["time"] / 1000)), "open positions": len(u["assetPositions"]), "open orders": len(info({"type": "openOrders", "user": address})), "spot USDC": next((b["total"] for b in sp["balances"] if b["coin"] == "USDC"), "0"), "agent wallets": [(a["name"], a["address"], time.strftime("%Y-%m-%d", time.gmtime(a["validUntil"] / 1000))) for a in ag], "this agent approved": None if agent is None else agent.lower() in [a["address"].lower() for a in ag]}

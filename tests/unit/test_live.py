@@ -134,3 +134,57 @@ def test_live_mode_refuses_without_the_user(world):
 def test_orders_are_signed_as_hyperliquid_expects():
     pytest.importorskip("hyperliquid"); from eth_account import Account; from hyperliquid.utils import signing as s; k = Account.create()
     a = s.order_wires_to_order_action([s.order_request_to_order_wire({"coin": "X", "is_buy": True, "sz": 10.5, "limit_px": core.round_px(0.0155237, 0), "order_type": {"limit": {"tif": "Ioc"}}, "reduce_only": False}, 7)]); g = s.sign_l1_action(k, a, None, 1, None, True); assert s.recover_agent_or_user_from_l1_action(a, g, None, 1, None, True) == k.address and a["orders"][0]["p"] == "0.015524"
+
+
+class Exchange:
+    """A small stand-in for Hyperliquid: one unified account, immediate fills at the book's price."""
+    def __init__(self, w): self.w, self.pos, self.fills, self.funding, self.usdc, self.lose, self.t = w, {}, [], [], 4864.0, set(), int(time.time() * 1000)
+    def update_leverage(self, *a): pass
+    def trade(self, c, buy, sz, px, cloid=None, **k):
+        s, e = self.pos.get(c, (0.0, 0.0)); q = sz if buy else -sz; gain = 0.0
+        if s * q < 0: x = min(abs(q), abs(s)) * (1 if s > 0 else -1); gain = x * (px - e); n = s + q; self.pos[c] = (n, e if n * s > 0 else px)
+        else: self.pos[c] = (s + q, (s * e + q * px) / (s + q))
+        if abs(self.pos[c][0]) < 1e-9: del self.pos[c]
+        self.t += 1; fee = sz * px * .00045; self.usdc += gain - fee; self.fills.append({"coin": c, "px": str(px), "sz": str(sz), "time": self.t, "tid": self.t, "closedPnl": str(gain), "fee": str(fee), "dir": "x", **({"cloid": cloid} if cloid else {}), **k})
+    def order(self, c, buy, sz, px, kind, reduce_only=False, cloid=None):
+        p = self.w["mids"][c]; self.trade(c, buy, sz, p, cloid.to_raw())
+        if c in self.lose: self.lose.discard(c); raise TimeoutError("answer lost")
+        return {"response": {"data": {"statuses": [{"filled": {"totalSz": str(sz), "avgPx": str(p), "oid": 1}}]}}}
+
+
+@pytest.fixture
+def live(world, monkeypatch):
+    pytest.importorskip("hyperliquid"); x = Exchange(world); real = venue.info; d = world["d"]
+    def info(b, tries=3):
+        k = b["type"]
+        if k == "userAbstraction": return "unifiedAccount"
+        if k == "spotClearinghouseState": return {"balances": [{"coin": "USDC", "total": str(x.usdc + sum(s * (world["mids"][c] - e) for c, (s, e) in x.pos.items()))}]}
+        if k == "clearinghouseState": return {"marginSummary": {"accountValue": "0.0"}, "assetPositions": [{"position": {"coin": c, "szi": str(s), "entryPx": str(e)}} for c, (s, e) in x.pos.items()]}
+        if k == "userFillsByTime": return [f for f in x.fills if f["time"] >= b["startTime"]]
+        if k == "userFunding": return [f for f in x.funding if f["time"] >= b["startTime"]]
+        return real(b)
+    monkeypatch.setattr(venue, "info", info); monkeypatch.setattr(venue.Live, "__init__", lambda self, st, cfg, d: self.begin(st, cfg, d, x)); c = json.load(open(f"{d}/config.json")); json.dump(c | {"mode": "live", "address": "0xabc"}, open(f"{d}/config.json", "w")); world["x"] = x; return world
+
+
+def test_live_trades_its_capital_only_in_a_unified_account(live):
+    live["decide"](0, W); live["tick"](0); x = live["x"]; assert len(x.pos) == 10 and all(abs(abs(s) * 2 - 150) < 1 for s, _ in x.pos.values()) and live["alerts"]() == [] and all(f["cloid"].startswith(venue.OURS) and len(f["cloid"]) == 34 for f in x.fills)
+
+
+def test_live_result_ignores_deposits_and_matches_the_account(live):
+    live["decide"](0, W); live["tick"](0); x = live["x"]; live["mids"]["C0"] = 2.2; x.funding.append({"time": x.t + 5, "delta": {"usdc": "-1.5"}}); x.usdc -= 1.5; live["tick"](4, 5); s = live["state"](); mine = s["live"]["real"] + 75 * .2; real = x.usdc + 75 * .2 - 4864; assert mine == pytest.approx(real, abs=.01); x.usdc += 1000; live["decide"](4, W); live["tick"](4, 10); assert not os.path.exists(live["d"] + "/HALT") and sum(abs(q) * live["mids"][c] for c, (q, _) in x.pos.items()) < 1520
+
+
+def test_a_lost_answer_does_not_buy_twice(live):
+    x = live["x"]; x.lose = {"C2"}; live["decide"](0, W); live["tick"](0); live["tick"](0, 11); s = live["state"](); assert abs(x.pos["C2"][0]) == pytest.approx(75, abs=1) and not s["open"] and sum(f["coin"] == "C2" for f in x.fills) == 1
+
+
+def test_another_bot_on_the_account_switches_it_off(live):
+    live["decide"](0, W); live["tick"](0); x = live["x"]; n = len(x.fills); x.trade("C1", True, 5, 2.0); live["decide"](4, {c: -w for c, w in W.items()}); live["tick"](4); assert "something else trades" in open(live["d"] + "/HALT").read() and len(x.fills) == n + 1 and any("switched off" in a for a in live["alerts"]())
+
+
+def test_live_starts_only_on_an_empty_account_with_enough_money(live):
+    x = live["x"]; x.trade("C1", True, 5, 2.0); live["decide"](0, W); live["tick"](0); assert live["state"]()["fails"] == 1 and len(x.fills) == 1; x.pos.clear(); x.usdc = 2000; live["tick"](0, 11); assert live["state"]()["fails"] == 2 and len(x.fills) == 1
+
+
+def test_live_loss_limit_counts_against_its_capital(live):
+    live["decide"](0, W); live["tick"](0); [live["mids"].__setitem__(c, 1.0 if i < 5 else 2.4) for i, c in enumerate(COINS)]; live["tick"](1); assert live["x"].pos == {} and os.path.exists(live["d"] + "/HALT")
