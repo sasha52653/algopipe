@@ -58,6 +58,7 @@ class Dry:
         why, mid = usable(b, self.cfg)
         if why: return {"filled": 0.0, "note": why}
         lim = round_px(mid * (1 + s * self.cfg["max_slip_bps"] / 1e4), dec[c][0]); q, px = walk(b, o["buy"], o["sz"], lim)
+        if o["sz"] * lim < 10 and not o["reduce"]: return {"filled": 0.0, "mid": mid, "limit": lim, "note": "Order must have minimum value of $10"}        # the exchange values an order at its limit price
         fee = q * px * self.cfg["fee_bps"] / 1e4; self.st["cash"] -= s * q * px + fee; p = round(self.st["pos"].get(c, 0.0) + s * q, dec[c][0])
         if p == 0: self.st["pos"].pop(c, None)
         else: self.st["pos"][c] = p

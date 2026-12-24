@@ -15,11 +15,11 @@ def test_plan_reaches_targets_and_then_rests():
 
 def test_small_changes_wait_or_go_at_the_minimum():
     p = lambda usd: core.plan({"C0": usd / 2500}, {}, 2500, MID, META, CFG)[0]
-    assert p(5.9) == [] and p(6.1)[0]["usd"] >= 10 and p(9.44)[0]["usd"] >= 10 and abs(p(40)[0]["usd"] - 40) < .2
+    assert p(6.2) == [] and p(6.4)[0]["usd"] >= 10.5 and p(9.44)[0]["usd"] >= 10 and abs(p(40)[0]["usd"] - 40) < .2
 
 
 def test_no_ping_pong_after_a_minimum_order():
-    for usd in (6.1, 7.5, 9.44, 9.99):
+    for usd in (6.4, 7.5, 9.44, 10.4):
         o = core.plan({"C0": usd / 2500}, {}, 2500, MID, META, CFG)[0][0]; assert core.plan({"C0": usd / 2500}, {"C0": o["sz"]}, 2500, MID, META, CFG)[0] == []
 
 
@@ -68,6 +68,10 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(venue, "info", info)
     def decide(h, weights, code=CFG["code"]): open(f"{d}/dec.jsonl", "a").write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M", time.gmtime(T0 + h * 3600)), "book": "top5_combined", "weights": {f"hl:perp:{c}": x for c, x in weights.items()}, "code": code}) + "\n")
     w.update(d=d, T0=T0, decide=decide, tick=lambda h, m=10: run.tick(d, T0 + h * 3600 + m * 60), state=lambda: json.load(open(f"{d}/state.json")), alerts=lambda: [a["msg"] for a in run.lines(f"{d}/alerts.jsonl")]); return w
+
+
+def test_smallest_orders_pass_the_exchange_minimum_at_their_limit_price(world):
+    small = {c: (.0042 if i < 5 else -.0042) for i, c in enumerate(COINS)}; world["decide"](0, small); world["tick"](0); s = world["state"](); assert len(s["pos"]) == 10 and not s["open"] and all(f["sz"] * f["limit"] >= 10 for f in run.lines(world["d"] + "/fills.jsonl"))
 
 
 def test_a_decision_is_traded_once(world):

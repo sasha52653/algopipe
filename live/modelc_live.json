@@ -6,7 +6,7 @@
  "code": "5877d20b83e250c1",
  "capital": 2500,
  "max_gross": 1.0,
- "min_order": 10.0,
+ "min_order": 10.5,
  "fee_bps": 4.5,
  "max_slip_bps": 40,
  "max_spread_bps": 100,
