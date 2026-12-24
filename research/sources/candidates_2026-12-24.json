@@ -1,0 +1,12 @@
+{
+ "asked": "the user: find more quality sources in Telegram", "looked_at": "about 210 channel names, 32 with a live feed worth scoring; the last 20 days (4 to 23 Dec 2026) scored with the books' own coin reader and Binance minute prices; jump = 5 minutes before to 3 minutes after the post against BTC, at least 2x the usual size; the same at random times: 3.0%",
+ "now": {"our English sources": "13.1 posts a day on a tradable coin, 10.3% with a jump", "our Korean notices (skipped by the books)": "1.7 a day, 47% with a jump"},
+ "recommended": {
+  "NewListingsFeed": "Upbit, Bithumb, Coinbase, Robinhood listings in English in the same minute as the exchange; 8 coin posts, 5 of 7 with a jump",
+  "CoinnessGL": "CoinNess, Korean news wire in English: 43 news posts a day on tradable coins without its automatic price alerts, 6.4% with a jump; on 70 stories shared with our sources first 64% of the time, median 14 minutes earlier",
+  "marketfeed": "Market News Feed: 256 posts a day, mostly macro; 3 a day on coins, 12% with a jump; had the GALA exploit and Eigen news our sources lacked"},
+ "optional": {"lookonchainchannel": "7 a day, 4.8%, barely above chance; stands in for spotonchain", "hyperliquid_announcements": "official, 7 posts in 3 weeks", "coin_listing": "backup for listings, 100% of a handful"},
+ "rejected": "CoinDesk, Decrypt, CryptoSlate, U.Today, Crypto Briefing, Coin Bureau, ICO Drops, CryptoRank, Leviathan, OnchainLens, WhaleBot, KuCoin, Bitget, HTX: no more jumps than chance, promotions or transfer alerts; Infinity Hedge, Aggr News, Zoomer News, Phoenix News: nearly silent; Chinese and Korean wires: the text model reads English only",
+ "caution": "the running books read every file in text/raw: new sources must be collected into a separate folder, or the three trials change",
+ "next": "with the user's approval: collect the chosen channels separately, fetch their history and run the books' backtest with and without them"
+}
