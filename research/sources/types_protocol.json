@@ -1,10 +1,27 @@
 {
- "name": "which news types repeat: text cluster and price state, chosen on one period, checked on the next", "frozen": "2026-12-24 19:20 Dubai, before any cluster was made", "asked": "the user, 24 December 2026: we can do that (search the past examples for more types like Upbit listings, choosing on one set of years, checking on another)",
+ "name": "which news types repeat: text cluster and price state, chosen on one period, checked on the next",
+ "frozen": "2026-12-24 19:20 Dubai, before any cluster was made",
+ "asked": "the user, 24 December 2026: we can do that (search the past examples for more types like Upbit listings, choosing on one set of years, checking on another)",
  "rows": "present and new sources, coins only (no tokenised stocks, no BTC), one row per coin, 4-hour close and type",
- "choose": "January 2024 to June 2025", "check": "July 2025 to 24 November 2026",
+ "choose": "January 2024 to June 2025",
+ "check": "July 2025 to 24 November 2026",
  "types": "60 text clusters (k-means on the frozen coin-side embeddings of the choosing period only; later posts go to the nearest centre) times three price states in the 8 minutes around the post: up 2 or more, down 2 or more, neither",
  "outcome": "24 hours from the next 4-hour close against the average coin, Binance prices, in basis points, single trades clipped at 30%",
  "chosen": "types with at least 25 coin-closes on at least 15 days and a day-clustered |t| >= 2.5 in the choosing period; the direction is the sign there",
  "rule": "PASSED if all chosen types traded together earn more than 30 bps a trade in the checking period with a day-clustered t >= 2 above that cost; also reported type by type, and without Korean listings",
- "luck": "the same choice after mixing the cluster labels inside each price state, 200 times: how many types would be chosen and what they would earn later"
+ "luck": "the same choice after mixing the cluster labels inside each price state, 200 times: how many types would be chosen and what they would earn later",
+ "results": {
+  "types big enough": 73,
+  "chosen": 4,
+  "by luck": "1.5 on average, 95% up to 4; later +26 bps, 95% up to 202",
+  "chosen types": [
+   "SELL jump up, 'Bithumb to list ...' : 45 trades -744 bps (t -6.2); later 68 trades +462 after costs (t 2.7), wins 0.74",
+   "SELL jump up, Upbit and Korean won markets: 32 trades -495 (t -3.2); later 51 trades +466 (t 2.7), wins 0.78",
+   "SELL jump up, 'listed on ... spot' (53% Korean): 135 trades -282 (t -2.6); later 213 trades +350 (t 4.7), wins 0.72",
+   "BUY no jump, institutions adopting crypto: 387 trades +61 (t 3.0); later 902 trades -20 (t -1.0)"
+  ],
+  "together, July 2025 to November 2026": "1,234 trades, +91 bps after costs, t 3.1",
+  "without Korean listings": "997 trades, -16 bps, t -1.3",
+  "verdict": "PASSED: all of it from Korean listings"
+ }
 }
