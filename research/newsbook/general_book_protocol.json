@@ -27,5 +27,13 @@
    "text against market alone, t": 1.17
   },
   "note": "the lead of text over market data alone is smaller with these coins (2.03 against 1.58, t 1.2) than without (2.00 against 1.26, t 2.1)"
+ },
+ "started": {
+  "at": "2026-12-24 18:45 UTC",
+  "code": "3a31d4e",
+  "first close": "2026-12-24 20:00 UTC",
+  "replay": "MATCH: 268 backtest rows of 23 closes in November 2026, none missing, none unknown, score correlation 1.0, the same 27 above the cut",
+  "cut": 1.119,
+  "trained on": "69,880 rows to 24 November 2026"
  }
 }
