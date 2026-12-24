@@ -1,0 +1,10 @@
+{
+ "name": "the text model itself trained on the traded 24 hours, together with the market inputs", "frozen": "2026-12-24 22:00 Dubai, before any training", "asked": "the user, 24 December 2026: ok do both (the paper book of the general model, and training the text model on the 24-hour outcome, under $5)",
+ "model": "bge-base-en-v1.5, upper six of twelve layers trained (lower six and the word table fixed), its 768 numbers and the 65 market inputs into the same small net as now, everything trained in one go on the 24 hours after the next 4-hour close against the average coin (squared error); no hint about any news type",
+ "training": "present and new posts, no tokenised stocks; past-only refits every 90 days from January 2024; up to 5 passes, number chosen on the last fifth of each training window, then refitted on all of it; encoder rate 2e-5, net 1e-3; batches of 64; 5 seeds",
+ "control": "the same loop with the encoder left as it is (tells training the encoder from the change of loop)",
+ "trades": "strongest 10% of scores, cut from the year before, Hyperliquid quotes, fees, funding, hedge; 5% and 20% reported",
+ "rule": "BETTER if against the present general model (strong_protocol.json's net) the paired equal-volatility t over 2024-26 is at least 1.65 and the Sharpe is higher in at least 2 of the 3 years. The average of the two scores is reported, not judged",
+ "no tuning": "one set of settings, run once", "budget": "$5 at most on RunPod; the pod is deleted at the end",
+ "limits": "2024-26 has been read many times; the encoder was trained by its makers on text up to 2023"
+}
