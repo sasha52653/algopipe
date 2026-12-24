@@ -167,19 +167,19 @@ def live(world, monkeypatch):
 
 
 def test_live_trades_its_capital_only_in_a_unified_account(live):
-    live["decide"](0, W); live["tick"](0); x = live["x"]; assert len(x.pos) == 10 and all(abs(abs(s) * 2 - 150) < 1 for s, _ in x.pos.values()) and live["alerts"]() == [] and all(f["cloid"].startswith(venue.OURS) and len(f["cloid"]) == 34 for f in x.fills)
+    live["decide"](0, W); live["tick"](0); x = live["x"]; assert len(x.pos) == 1; live["tick"](0, 11); assert len(x.pos) == 10 and all(abs(abs(s) * 2 - 150) < 1 for s, _ in x.pos.values()) and live["alerts"]() == [] and all(f["cloid"].startswith(venue.OURS) and len(f["cloid"]) == 34 for f in x.fills)
 
 
 def test_live_result_ignores_deposits_and_matches_the_account(live):
-    live["decide"](0, W); live["tick"](0); x = live["x"]; live["mids"]["C0"] = 2.2; x.funding.append({"time": x.t + 5, "delta": {"usdc": "-1.5"}}); x.usdc -= 1.5; live["tick"](4, 5); s = live["state"](); mine = s["live"]["real"] + 75 * .2; real = x.usdc + 75 * .2 - 4864; assert mine == pytest.approx(real, abs=.01); x.usdc += 1000; live["decide"](4, W); live["tick"](4, 10); assert not os.path.exists(live["d"] + "/HALT") and sum(abs(q) * live["mids"][c] for c, (q, _) in x.pos.items()) < 1520
+    live["decide"](0, W); live["tick"](0); live["tick"](0, 11); x = live["x"]; live["mids"]["C0"] = 2.2; x.funding.append({"time": x.t + 5, "delta": {"usdc": "-1.5"}}); x.usdc -= 1.5; live["tick"](4, 5); s = live["state"](); mine = s["live"]["real"] + 75 * .2; real = x.usdc + 75 * .2 - 4864; assert mine == pytest.approx(real, abs=.01); x.usdc += 1000; live["decide"](4, W); live["tick"](4, 10); assert not os.path.exists(live["d"] + "/HALT") and sum(abs(q) * live["mids"][c] for c, (q, _) in x.pos.items()) < 1520
 
 
 def test_a_lost_answer_does_not_buy_twice(live):
-    x = live["x"]; x.lose = {"C2"}; live["decide"](0, W); live["tick"](0); live["tick"](0, 11); s = live["state"](); assert abs(x.pos["C2"][0]) == pytest.approx(75, abs=1) and not s["open"] and sum(f["coin"] == "C2" for f in x.fills) == 1
+    x = live["x"]; live["decide"](0, W); live["tick"](0); x.lose = {"C2"}; live["tick"](0, 11); live["tick"](0, 12); s = live["state"](); assert abs(x.pos["C2"][0]) == pytest.approx(75, abs=1) and not s["open"] and sum(f["coin"] == "C2" for f in x.fills) == 1
 
 
 def test_another_bot_on_the_account_switches_it_off(live):
-    live["decide"](0, W); live["tick"](0); x = live["x"]; n = len(x.fills); x.trade("C1", True, 5, 2.0); live["decide"](4, {c: -w for c, w in W.items()}); live["tick"](4); assert "something else trades" in open(live["d"] + "/HALT").read() and len(x.fills) == n + 1 and any("switched off" in a for a in live["alerts"]())
+    live["decide"](0, W); live["tick"](0); live["tick"](0, 11); x = live["x"]; n = len(x.fills); x.trade("C1", True, 5, 2.0); live["decide"](4, {c: -w for c, w in W.items()}); live["tick"](4); assert "something else trades" in open(live["d"] + "/HALT").read() and len(x.fills) == n + 1 and any("switched off" in a for a in live["alerts"]())
 
 
 def test_live_starts_only_on_an_empty_account_with_enough_money(live):
@@ -187,4 +187,18 @@ def test_live_starts_only_on_an_empty_account_with_enough_money(live):
 
 
 def test_live_loss_limit_counts_against_its_capital(live):
-    live["decide"](0, W); live["tick"](0); [live["mids"].__setitem__(c, 1.0 if i < 5 else 2.4) for i, c in enumerate(COINS)]; live["tick"](1); assert live["x"].pos == {} and os.path.exists(live["d"] + "/HALT")
+    live["decide"](0, W); live["tick"](0); live["tick"](0, 11); [live["mids"].__setitem__(c, 1.0 if i < 5 else 2.4) for i, c in enumerate(COINS)]; live["tick"](1); assert live["x"].pos == {} and os.path.exists(live["d"] + "/HALT")
+
+
+def test_a_failing_first_order_stops_before_the_rest(live, monkeypatch):
+    x = live["x"]; monkeypatch.setattr(x, "order", lambda *a, **k: {"status": "err", "response": "Must deposit before performing actions"}); live["decide"](0, W); [live["tick"](0, m) for m in range(10, 16)]; assert x.fills == [] and "first test order" in open(live["d"] + "/HALT").read()
+
+
+def test_arming_needs_the_word_and_a_safe_account(live, monkeypatch, capsys):
+    class A: address = "0xAgent"
+    monkeypatch.setattr(venue, "agent", lambda cfg: A); monkeypatch.setattr(venue, "preflight", lambda a: {"open positions": 0, "open orders": 0, "account value": 4864.0}); d = live["d"]
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    with pytest.raises(SystemExit): run.arm(d)
+    assert not os.path.exists(f"{d}/ARMED"); monkeypatch.setattr("builtins.input", lambda _: "START"); run.arm(d); assert open(f"{d}/ARMED").read().strip() == "0xabc"
+    os.remove(f"{d}/ARMED"); monkeypatch.setattr(venue, "preflight", lambda a: {"open positions": 1, "open orders": 0, "account value": 4864.0})
+    with pytest.raises(SystemExit): run.arm(d)

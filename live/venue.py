@@ -84,20 +84,29 @@ def account_value(address: str) -> float:
     return float(info({"type": "clearinghouseState", "user": address})["marginSummary"]["accountValue"])
 
 
+def agent(cfg: dict):
+    """The trading key, only if it is safe to use. Its value is never printed or logged."""
+    from eth_account import Account
+    key = os.path.expanduser(cfg["key_file"])
+    if not os.path.exists(key): raise RuntimeError(f"no key file at {cfg['key_file']}")
+    if stat.S_IMODE(os.stat(key).st_mode) & 0o077: raise RuntimeError("the key file can be read by others")
+    try: w = Account.from_key(open(key).read().strip())
+    except Exception: raise RuntimeError("the key file does not hold a valid key") from None
+    if w.address.lower() == cfg["address"].lower(): raise RuntimeError("this is the main wallet's key; only an agent key may be used")
+    if w.address.lower() not in [a["address"].lower() for a in info({"type": "extraAgents", "user": cfg["address"]}) or []]: raise RuntimeError(f"the agent wallet {w.address} is not approved for this account")
+    return w
+
+
 class Live:
     """Real orders. Refuses to start unless the user has armed it: see README.md. Its own money is `capital` plus what its trades made; the rest of the account, deposits and withdrawals do not change its sizes or loss limits."""
     name = "live"
 
     def __init__(self, st: dict, cfg: dict, d: str):
-        from eth_account import Account; from hyperliquid.exchange import Exchange
-        key = os.path.expanduser(cfg["key_file"]); armed = f"{d}/ARMED"; addr = (cfg.get("address") or "").lower()
+        from hyperliquid.exchange import Exchange
+        armed = f"{d}/ARMED"; addr = (cfg.get("address") or "").lower()
         if not addr: raise RuntimeError("no account address in the config")
         if not os.path.exists(armed) or open(armed).read().strip().lower() != addr: raise RuntimeError("not armed: the ARMED file must hold the account address, written by the user")
-        if stat.S_IMODE(os.stat(key).st_mode) & 0o077: raise RuntimeError("the key file can be read by others")
-        w = Account.from_key(open(key).read().strip())
-        if w.address.lower() == addr: raise RuntimeError("this is the main wallet's key; only an agent key may be used")
-        if w.address.lower() not in [a["address"].lower() for a in info({"type": "extraAgents", "user": cfg["address"]}) or []]: raise RuntimeError("the agent key is not approved for this account")
-        self.begin(st, cfg, d, Exchange(w, account_address=cfg["address"], timeout=10))
+        w = agent(cfg); self.begin(st, cfg, d, Exchange(w, account_address=cfg["address"], timeout=10))
 
     def begin(self, st, cfg, d, exchange):
         self.st, self.cfg, self.d, self.x, self.addr = st, cfg, d, exchange, cfg["address"]

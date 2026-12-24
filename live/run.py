@@ -1,5 +1,5 @@
 """The live executor of one paper book. Cron runs `tick` every minute; it does nothing until the paper book logs a new decision, then trades the account to it.
-Usage: run.py tick|status|verify|halt|flatten|resume|preflight DIR        (DIR/config.json holds the settings; see README.md)"""
+Usage: run.py tick|status|verify|halt|flatten|resume|preflight|arm DIR        (DIR/config.json holds the settings; see README.md)"""
 from __future__ import annotations
 import calendar, csv, json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -80,10 +80,17 @@ def _tick(d, now, cfg, st):
     dec = V.meta(); pos = ven.positions(); orders, notes = core.plan(target, pos, eq, m, dec, cfg)
     for n in notes:
         if "no market" in n: alert(d, st, n, n)
+    test = ven.name == "live" and not st["live"].get("proved") and orders and not st.get("closing")
+    if test: orders = [min(orders, key=lambda o: o["usd"])]                     # the very first real order goes alone, the smallest one
     fills = V.send(ven, orders, dec); st["tries"] = st.get("tries", 0) + 1
     for f in fills: add(d, "fills.jsonl", {"at": stamp(now), "T": st["T"], "mode": ven.name, "close_mid": (st.get("close_mids") or {}).get("mids", {}).get(f["coin"]) if (st.get("close_mids") or {}).get("T") == (epoch(st["T"]) if st["T"] else None) else None, **f})
     left = [f for f in fills if (f["sz"] - f["filled"]) * m[f["coin"]] >= .6 * cfg["min_order"] or (f["reduce"] and f["filled"] < f["sz"])]
     if ven.name == "live" and fills: ven.sync()
+    if test:
+        f = fills[0]
+        if f["filled"] > 0 and f["coin"] in ven.positions(): st["live"]["proved"] = stamp(now); st["tries"] = 0; return         # the rest follows in a minute
+        if st["tries"] >= 3: open(f"{d}/HALT", "w").write(f"the first test order did not work: {f.get('note', 'no fill')}\n")
+        return
     done = not left; pos = ven.positions(); st["last"] = {c: m[c] for c in pos if c in m}; q = {c: s * m.get(c, 0) for c, s in pos.items()}
     if st.get("closing"):
         if not pos: open(f"{d}/HALT", "w").write(st["closing"] + "\n"); st["open"] = False; alert(d, st, "flat", "everything is closed; trading stays off until `resume`")
@@ -129,10 +136,26 @@ def verify(d):
     out = {"at": stamp(time.time())[:16], "fills checked": n, "decisions traded": len(R), "bad": bad[:20], "n_bad": len(bad)}; json.dump(out, open(f"{d}/verify.json", "w")); print(json.dumps(out)); [add(d, "alerts.jsonl", {"at": out["at"], "msg": "verify: " + b}) for b in bad[:5]]
 
 
+def arm(d):
+    """The user's own last step, at the user's own keyboard."""
+    cfg = json.load(open(f"{d}/config.json")); a = cfg["address"]
+    if cfg["mode"] != "live": sys.exit("this folder is not a live one")
+    try: w = V.agent(cfg)
+    except RuntimeError as e: sys.exit(f"Not started: {e}.")
+    p = V.preflight(a)
+    if p["open positions"] or p["open orders"]: sys.exit("Not started: the account has open positions or orders; close them first.")
+    if p["account value"] < cfg["capital"]: sys.exit(f"Not started: the account holds ${p['account value']}, less than ${cfg['capital']}.")
+    print(f"Account        {a}  (${p['account value']})\nTrading wallet {w.address}  approved\nThe bot trades with ${cfg['capital']} and REAL orders. It closes everything at -{cfg['day_loss']:.0%} in a day or -{cfg['total_loss']:.0%} in all.")
+    if w.address.lower() in [x.lower() for x in cfg.get("exposed", [])]: print("WARNING: this key was posted in a chat. Anyone who has it can trade this account. Better: stop here and make a new one.")
+    if input("Type START to begin: ").strip() != "START": sys.exit("Not started.")
+    open(f"{d}/ARMED", "w").write(a + "\n"); print("Started. The first $10 test order goes out within a minute if the last decision is fresh, otherwise after the next 4-hour close.")
+
+
 if __name__ == "__main__":
     if MODE == "tick": tick(D)
     elif MODE == "status": status(D)
     elif MODE == "verify": verify(D)
+    elif MODE == "arm": arm(D)
     elif MODE == "preflight": print(json.dumps(V.preflight(json.load(open(f"{D}/config.json"))["address"]), indent=1))
     elif MODE == "halt": open(f"{D}/HALT", "w").write("halted by hand\n"); print("no more orders; positions are kept")
     elif MODE == "flatten": open(f"{D}/FLATTEN", "w").close(); os.path.exists(f"{D}/HALT") and os.remove(f"{D}/HALT"); print("closing everything at the next minute, then off")
