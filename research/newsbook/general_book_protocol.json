@@ -1,8 +1,31 @@
 {
- "name": "news_general: one general model of news text and market data, all sources, strongest scores only (paper book)", "frozen": "2026-12-24, before its first close", "asked": "the user, 24 December 2026: ok do both",
+ "name": "news_general: one general model of news text and market data, all sources, strongest scores only (paper book)",
+ "frozen": "2026-12-24, before its first close",
+ "asked": "the user, 24 December 2026: ok do both",
  "from": "research/sources/strong_protocol.json and general_protocol.json: at Hyperliquid quotes 2024-26 Sharpe 2.00 (1.80, 2.23, 1.97), July 2025 to November 2026 2.14; market data alone 1.26 and 0.82; news_market's rule 1.62 and 1.78",
  "same as news_market (combined_protocol.json)": "4-hour closes, coins, 65 market inputs, coin-side text, frozen encoder, position = average traded score of the coin's posts of the last 24 hours x min(1% / 4-hour volatility, 2) x 0.12, hedge in the 20 most traded coins, fills, fees, funding, accounting, probation (dropped at t <= -1.5 after 30 days, promoted at t >= 2.0 after 60 days)",
- "different": {"sources": "the present ones and CoinNess Global, New Listings Feed, Lookonchain, Hyperliquid announcements, Market News Feed (text_more/raw), read by the rules of more_protocol.json: machine-made posts left out, a headline seen on any source in the 24 hours before counts as a repeat for a new channel's post; the present sources are read exactly as in news_market", "model": "the same net trained on present and new posts to 24 November 2026, no tokenised stocks, 5 seeds; nothing about any news type is given to it", "cut": "strongest 10%: the 90% quantile of the walk-forward scores of the last 360 days; frozen"},
+ "different": {
+  "sources": "the present ones and CoinNess Global, New Listings Feed, Lookonchain, Hyperliquid announcements, Market News Feed (text_more/raw), read by the rules of more_protocol.json: machine-made posts left out, a headline seen on any source in the 24 hours before counts as a repeat for a new channel's post; the present sources are read exactly as in news_market",
+  "model": "the same net trained on present and new posts to 24 November 2026, no tokenised stocks, 5 seeds; nothing about any news type is given to it",
+  "cut": "strongest 10%: the 90% quantile of the walk-forward scores of the last 360 days; frozen"
+ },
  "start condition": "replay of November 2026 closes through the live code: score correlation with the backtest at least 0.99 and the same side of the cut on at least 97% of the rows, inputs further apart than 0.3 sd on at most 1%",
- "compared with": "news_market over the same closes"
+ "compared with": "news_market over the same closes",
+ "found before the start": {
+  "what": "every news data set so far lacked the coins whose name ends in B (BNB, ARB, SHIB, TRB, ...): the filter against BUSD pairs also matched 'BNBUSDT'. The live books trade them. First replay: scores identical, but 22 of 279 live rows unknown to the backtest",
+  "fix": "their 4,010 rows added (research/sources/bfix.py, bfit.py); inputs of the other rows change by nothing that matters (correlation at least 0.996)",
+  "backtest with them, strongest 10%": {
+   "sharpe": 2.03,
+   "years": [
+    1.8,
+    2.93,
+    1.25
+   ],
+   "since July 2025": 2.02,
+   "without best 5 days": 1.63,
+   "market data alone": 1.58,
+   "text against market alone, t": 1.17
+  },
+  "note": "the lead of text over market data alone is smaller with these coins (2.03 against 1.58, t 1.2) than without (2.00 against 1.26, t 2.1)"
+ }
 }
