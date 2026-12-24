@@ -1,0 +1,10 @@
+{
+ "name": "one general model that finds the patterns in news and price by itself: which build does it best", "frozen": "2026-12-24 19:30 Dubai, before any of the new builds was trained", "asked": "the user, 24 December 2026: I don't want to single out any specific pattern, I want the ML model to be able to detect patterns from news sources and price data",
+ "given to the model": "nothing about exchanges, listings or any other type: only the 768 text numbers of the coin-side post and the 65 market inputs, as before; all sources, no tokenised stocks",
+ "builds": {"base": "the present net: text to 24, market to 24, joined, squared error (scores of strong_protocol.json)", "confidence": "the same net also says how uncertain it is (Gaussian likelihood); score = expected move over its uncertainty", "product": "the joined layer also gets the products of the text and market features, so a text can mean different things in different price states", "experts": "eight small experts and a gate on text and market that decides which of them speaks: the net makes its own types", "trees": "LightGBM on the 65 inputs and the 32 main directions of the text (past-only), leaves of 50 posts or more: can cut out small sharp patterns", "average": "the mean of the five standardised scores"},
+ "training": "past-only refits every 90 days, present and new posts, 5 seeds for the nets; target: 24 hours from the next 4-hour close against the average coin",
+ "trades": "the strongest 10% of scores (cut from the year before), Hyperliquid quotes, fees, funding, hedge; 5% and 20% reported",
+ "choose": "the new build or average with the best Sharpe from April 2024 to June 2025", "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; otherwise base stays",
+ "also": "the base and the chosen build against the rule running in paper (news_market) in the checking period; every build without posts naming Upbit or Bithumb, to see whether it finds anything else",
+ "limits": "both periods have been read before with the base; five tries"
+}
