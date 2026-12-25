@@ -1,0 +1,7 @@
+"""news_general's net once more with the weeks since its training data ended (general_month.py). Usage: MONTH_DIR=... general_refit.py EMBED_DIR NEW_MODEL_DIR"""
+import os, sys
+here = os.path.dirname(os.path.abspath(__file__)); s = open(f"{here}/general_freeze.py").read().replace("os.path.abspath(__file__)", repr(f"{here}/general_freeze.py")); MD = os.path.expanduser(os.environ["MONTH_DIR"])
+add = '''MR = pd.read_parquet(f"{MD}/month_rows.parquet"); mT = MR["T"].to_numpy() * 60 * 10**9; ok &= T_ + DAY <= F.END; n_old = int(ok.sum()); T_ = np.r_[T_, mT]; yy = np.r_[yy, np.nan_to_num(MR.y.to_numpy())]; ok = np.r_[ok, np.isfinite(MR.y.to_numpy())]; bad = np.r_[bad, np.zeros(len(MR), bool)]; XT = np.vstack([XT, np.load(f"{MD}/month_x.npy").astype(float)]); XX = np.vstack([XX, np.load(f"{MD}/month_e.npy").astype(float)]); ENDN = int(mT.max()) + DAY + 1; print("rows before", n_old, "added", int(np.isfinite(MR.y.to_numpy()).sum()), "to", pd.Timestamp(int(mT.max())))
+'''
+a = "tr = np.flatnonzero(ok & (T_ + DAY <= F.END))"; b = 'wf = W_["both"]; last = (T_ >= F.END - 360 * DAY) & (T_ < F.END) & np.isfinite(wf)'; c = 'np.save(f"{M_}/../final_scores.npy", fs)'; assert s.count(a) == 1 and s.count(b) == 1 and s.count(c) == 1
+s = s.replace(a, add + "tr = np.flatnonzero(ok & (T_ + DAY <= ENDN))").replace(b, 'wf = np.r_[W_["both"], MR.score.to_numpy()]; last = (T_ >= ENDN - 360 * DAY) & (T_ < ENDN) & np.isfinite(wf)').replace(c, 'np.save(f"{M_}/final_scores.npy", fs)'); exec(s)
