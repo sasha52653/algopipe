@@ -31,3 +31,11 @@ def test_edited_new_posts_are_left_out(): assert run(post("tg:lookonchainchannel
 
 def test_a_stock_is_never_traded(monkeypatch):
     monkeypatch.setattr(G, "_score", lambda *a, **k: [{"coin": "NVDA", "score": 5.0, "z": 3.0}, {"coin": "ETH", "score": 4.0, "z": 3.0}]); monkeypatch.setattr(G, "STOCKS", {"NVDA"}); o = G.score_posts("d", T, []); assert "z" not in o[0] and o[0]["drop"] == "tokenised stock" and o[1]["z"] == 3.0
+
+
+def test_breakdown_by_part(tmp_path):
+    import json, time; d = str(tmp_path); now = int(time.time() * 1000); w = lambda f, rows: open(f"{d}/{f}", "w").write("".join(json.dumps(r) + "\n" for r in rows)); p = lambda i, c, z, t, T0=T: {"source": "tg:x", "id": i, "published_ms": now, "coin": c, "entry": T0, "score": z, "z": z, "text": t}
+    w("posts.jsonl", [p("1", "ETH", 2.0, "this coin funds see inflows"), p("2", "STRK", -2.0, "this coin listed on Upbit spot (KRW)"), p("3", "AAVE", 1.5, "this coin passes a vote"), {"source": "tg:x", "id": "4", "published_ms": now, "coin": "SOL", "entry": T, "score": .2, "text": "nothing"}])
+    w("decisions.jsonl", [{"T": T, "news": {"ETH": .1, "STRK": -.2, "AAVE": .1}}, {"T": T + 240, "news": {"ETH": .1}}, {"T": T + 480, "news": {}}]); w("closes.jsonl", [{"t": T, "mid": {"ETH": 100, "STRK": 1.0, "AAVE": 10}}, {"t": T + 240, "mid": {"ETH": 101, "STRK": .9, "AAVE": 9}}, {"t": T + 480, "mid": {"ETH": 100.495}}]); json.dump({"tg:x:3": True}, open(f"{d}/edited.json", "w"))
+    o = G.breakdown(d, now); r = o["result by part, % of the book, before hedge, funding and costs (coin periods, sum)"]; assert r["ETH"] == [2, pytest.approx(.05, abs=1e-3)] and r["Korean listings"] == [1, pytest.approx(2.0)] and r["other coins"] == [1, pytest.approx(-1.0)] and r["shorts"] == [1, pytest.approx(2.0)] and r["longs"][0] == 3 and r["posts edited later"] == [1, pytest.approx(-1.0)]
+    assert o["traded posts"] == {"Korean listings": 1, "ETH": 1, "other coins": 1, "longs": 2, "shorts": 1, "edited later": 1, "checked for edits": 1} and o["scored"] == 4 and o["share"] == .75 and o["warning"] is None

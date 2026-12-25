@@ -202,7 +202,7 @@ def verify(d):
     import tempfile, shutil
     s, C, sc, net = parts(d); P, D = lines(f"{d}/posts.jsonl"), lines(f"{d}/decisions.jsonl"); st = json.load(open(f"{d}/start.json")); bad = []; cut = int(time.time() // 60) - 2 * DAY
     for x in P:
-        if "score" in x and x["entry"] >= cut and abs(float(net(sc.embed(x["text"]), [np.nan if v is None else v for v in x["x"]])[0]) - x["score"]) > 1e-3: bad.append(f"score differs: {x['id']} {x['coin']}")
+        if "score" in x and x["entry"] >= max(cut, st.get("model_from", 0)) and abs(float(net(sc.embed(x["text"]), [np.nan if v is None else v for v in x["x"]])[0]) - x["score"]) > 1e-3: bad.append(f"score differs: {x['id']} {x['coin']}")
     tmp = tempfile.mkdtemp(); C2 = Closes(f"{tmp}/closes.jsonl", s); [C2.add(x["t"], x["mid"], False) for x in lines(f"{d}/closes.jsonl") if x["t"] <= st["last_close_before"]]; b = Book(tmp, s, C2)
     for x in D:
         n = b.decide(x["T"], x["decided"], running(P, x["T"]), x["decided"] + 1)

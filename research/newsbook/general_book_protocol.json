@@ -54,5 +54,12 @@
    "dependencies": "quotes from news_jump's recorder; Telegram's public web pages; New Listings Feed alone carries 11.5% of what is earned; stocks list fixed on 12 December; alerts go to a file only; the book code has a replay check and a daily verify but no unit tests of its own",
    "evidence": "2024-26 only, cut chosen after looking, text against market data alone t 1.2, related checks on 2021-23 failed"
   }
- }
+ },
+ "amendments": [
+  {
+   "at": "2026-12-25",
+   "asked": "the user: add it. and retrain now",
+   "what": "(1) status also prints where the result comes from (ETH, Korean listings, other coins, longs, shorts, posts edited later, share of posts above the threshold): reporting only. (2) the net is trained again with the rows since 24 November 2026, built by the live code (general_month.py, general_refit.py); the threshold by the same rule (90% quantile of the past-only scores of the last 360 days, the weeks since 24 November scored by the old net); used from the first close after the change, positions already open keep their size; verify scores again only the posts since the change. Nothing else changes"
+  }
+ ]
 }
