@@ -1,9 +1,22 @@
 {
- "name": "two model-side changes judged on the four weeks no backtest has seen", "frozen": "2026-12-25 17:05 Dubai, before either was trained", "asked": "the user, 25 December 2026: Yes (more training runs averaged; a stronger text model)",
+ "name": "two model-side changes judged on the four weeks no backtest has seen",
+ "frozen": "2026-12-25 17:05 Dubai, before either was trained",
+ "asked": "the user, 25 December 2026: Yes (more training runs averaged; a stronger text model)",
  "train": "the rows of the net that ran until today: present and new sources and the coins ending in B, outcomes known by 25 November 2026 (69,880 rows); same net, same settings",
  "test": "the 2,622 rows of 24 November to 24 December 2026 built by the live code (general_month.py); read per coin and close on coins Hyperliquid lists; outcome 24 hours against the average coin, before costs",
  "measures": "rank correlation of score and outcome (days as clusters); the strongest 10% of coin-closes by size of score: basis points a trade in the score's direction",
- "1 seeds": {"what": "30 training runs; ensembles of 5 (six of them), 15 (two) and 30", "rule": "STABLER if two ensembles of 15 agree better than two of 5 by at least 0.05 in correlation; USE 30 if also the 30's result in the strongest 10% is not below the average over the six ensembles of 5"},
- "2 larger text model": {"what": "bge-large-en-v1.5 (1,024 numbers, released 2023) in place of bge-base-en-v1.5, the same masked texts, 30 runs each", "rule": "BETTER if the rank correlation is higher with a paired day-clustered t of at least 1.65 and the strongest 10% earn more"},
- "limits": "one month, about 100 trades in the strongest 10%: only a large difference can show. This month is spent after these two looks"
+ "1 seeds": {
+  "what": "30 training runs; ensembles of 5 (six of them), 15 (two) and 30",
+  "rule": "STABLER if two ensembles of 15 agree better than two of 5 by at least 0.05 in correlation; USE 30 if also the 30's result in the strongest 10% is not below the average over the six ensembles of 5"
+ },
+ "2 larger text model": {
+  "what": "bge-large-en-v1.5 (1,024 numbers, released 2023) in place of bge-base-en-v1.5, the same masked texts, 30 runs each",
+  "rule": "BETTER if the rank correlation is higher with a paired day-clustered t of at least 1.65 and the strongest 10% earn more"
+ },
+ "limits": "one month, about 100 trades in the strongest 10%: only a large difference can show. This month is spent after these two looks",
+ "results, 25 December 2026": {
+  "1 seeds": "NOT STABLER by the rule: agreement of two ensembles 0.94 (5 runs) to 0.98 (15 runs), a gain of 0.037; the same strongest 10%: 53% (1 run), 76% (5), 88% (15). Strongest 10%, bps a trade: 1 run 186, 5 runs 207 (165 to 245 over six), 15 runs 227 and 219, 30 runs 218; rank correlation 0.030, 0.036, 0.041 and 0.036, 0.040",
+  "2 larger text model": "NOT BETTER: rank correlation 0.036 against 0.040 (difference -0.004, t -0.2); strongest 10%: 239 against 218 bps on 120 trades each; agreement of the two 0.92, the same strongest 10% 71%; both averaged 0.041 and 217",
+  "how": "embeddings of bge-large made on a rented RTX 4090 (about 7 minutes, about $0.10; the user asked for RunPod), equal to the server's own on the 19,200 texts both had made (cosine at least 0.9999); nothing in any running book was changed"
+ }
 }
