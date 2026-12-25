@@ -83,6 +83,17 @@
     },
     "old against new net on the 17 posts scored live": "correlation 0.79; the one post above the old threshold (SOL, 1.15) gets 0.34 from the new net"
    }
+  },
+  {
+   "at": "2026-12-25",
+   "asked": "the user: yes let's average",
+   "what": "the net is the average of 30 training runs in place of 5 (general_freeze.py, SEEDS=30): the same rows (to 24 December 2026 04:00 UTC, 72,502), the same settings, the same threshold rule and value (1.139). Reason: research/sources/month_test_protocol.json, two independent trainings pick 76% of the same strongest trades with 5 runs and 88% with 15; no gain in result was found or claimed",
+   "done": {
+    "at": "2026-12-25 14:32 UTC",
+    "used from": "the close of 16:00 UTC, 25 December 2026 (start.json model_from 29970240); positions opened before keep their sizes",
+    "kept": "model/joint_5runs_to_20261224.npz, start.json.before30",
+    "check": "numpy against torch 6e-07; on the rows since 24 November the 5-run and 30-run scores correlate 0.989, above the threshold 299 and 296, 275 the same"
+   }
   }
  ]
 }
