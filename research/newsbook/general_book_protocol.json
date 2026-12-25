@@ -59,7 +59,30 @@
   {
    "at": "2026-12-25",
    "asked": "the user: add it. and retrain now",
-   "what": "(1) status also prints where the result comes from (ETH, Korean listings, other coins, longs, shorts, posts edited later, share of posts above the threshold): reporting only. (2) the net is trained again with the rows since 24 November 2026, built by the live code (general_month.py, general_refit.py); the threshold by the same rule (90% quantile of the past-only scores of the last 360 days, the weeks since 24 November scored by the old net); used from the first close after the change, positions already open keep their size; verify scores again only the posts since the change. Nothing else changes"
+   "what": "(1) status also prints where the result comes from (ETH, Korean listings, other coins, longs, shorts, posts edited later, share of posts above the threshold): reporting only. (2) the net is trained again with the rows since 24 November 2026, built by the live code (general_month.py, general_refit.py); the threshold by the same rule (90% quantile of the past-only scores of the last 360 days, the weeks since 24 November scored by the old net); used from the first close after the change, positions already open keep their size; verify scores again only the posts since the change. Nothing else changes",
+   "done": {
+    "at": "2026-12-25 05:42 UTC",
+    "code": "72ab99c",
+    "rows": "69,880 before, 2,622 added (24 November 04:00 to 24 December 04:00 UTC), 72,502",
+    "threshold": "1.119 -> 1.139",
+    "used from": "the 08:00 UTC close of 25 December",
+    "old net kept": "model/joint_to_20261124.npz",
+    "old net on the added weeks (never seen by it), before costs, against the average coin over 24 hours": {
+     "rank correlation": [
+      0.054,
+      "t 1.5"
+     ],
+     "share above the threshold": 0.101,
+     "tradable on Hyperliquid": "103 coin-closes, +271 bps, day t 3.0, 54% winners",
+     "without Korean listings": "93, +224 bps, t 2.1",
+     "Korean listings": "10, +714 bps",
+     "ETH": "22, -14 bps",
+     "shorts": "81, +362 bps, t 3.9",
+     "longs": "22, -61 bps",
+     "below the threshold": "1,137 coin-closes, +2 bps"
+    },
+    "old against new net on the 17 posts scored live": "correlation 0.79; the one post above the old threshold (SOL, 1.15) gets 0.34 from the new net"
+   }
   }
  ]
 }
