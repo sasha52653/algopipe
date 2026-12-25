@@ -35,5 +35,24 @@
   "replay": "MATCH: 268 backtest rows of 23 closes in November 2026, none missing, none unknown, score correlation 1.0, the same 27 above the cut",
   "cut": 1.119,
   "trained on": "69,880 rows to 24 November 2026"
+ },
+ "audit, 25 December 2026": {
+  "asked": "the user: audit the news bot we've built",
+  "code": "research/sources/audit_general.py (a look, nothing judged)",
+  "holds": {
+   "live against backtest": "replay MATCH; 17 live rows scored, no input missing; posts seen a median 114 s after publication, at most 242 s; collectors without errors, CoinNess 1 id missing of 203, Market News Feed 0 of 360",
+   "entry delay": "1 / 5 / 30 / 240 minutes after the close: Sharpe 2.03 / 2.10 / 2.17 / 1.39",
+   "costs doubled": 1.53,
+   "survivorship": "56 of 235 coins in the quote store are delisted ones"
+  },
+  "findings": {
+   "concentration": "ETH 1,828 of 4,161 trades; Korean listings 5% of trades and 41% of what the trades earn before costs. Sharpe without ETH 1.84, without Korean listings 1.48, without both 1.22, without ETH, SOL, XRP, BNB and Korean listings 0.80. Longs only 0.84 (2026 -0.66), shorts only 1.79 (1.83, 1.67, 1.88)",
+   "size": "no cap: one coin up to 0.72 of the book, all news positions up to 2.96 (99%: 1.74, mean 0.41), up to 15 coins; no loss limit",
+   "edited posts": "12% of the present sources' coin posts and 14% of CoinNess's were edited later and are not in any backtest; live trades them at first sight",
+   "frozen model and cut": "the backtest refits every 90 days and resets the cut monthly (1.11 to 1.61); live keeps both; training ends 24 November 2026",
+   "wording": "8,460 pairs of posts on one coin at one close from different sources: score correlation 0.84, opposite sign 23%, one of the two above the cut 723 times, both 544",
+   "dependencies": "quotes from news_jump's recorder; Telegram's public web pages; New Listings Feed alone carries 11.5% of what is earned; stocks list fixed on 12 December; alerts go to a file only; the book code has a replay check and a daily verify but no unit tests of its own",
+   "evidence": "2024-26 only, cut chosen after looking, text against market data alone t 1.2, related checks on 2021-23 failed"
+  }
  }
 }
