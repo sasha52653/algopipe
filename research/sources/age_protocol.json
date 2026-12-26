@@ -7,5 +7,28 @@
  "measures": "posts of 2024 to 24 November 2026, no tokenised stocks. Per group: the rank correlation of the present net's past-only score with the 24-hour outcome; and, for the strongest fifth of the scores, the coin's move against Bitcoin in the score's direction (Binance minutes): the hour before publication, 0 to 5 minutes after, 5 to 60 minutes, 1 to 4 hours, the book's 24 hours, and from the story's first report to this post",
  "rule": "MATTERS for the book if the 24-hour result of the strongest fifth differs between first reports and repeats of an hour or more with a day-clustered t of 2 or more; how much = the difference in basis points a trade",
  "also": "which source is first and how far the others are behind; examples of joined posts, to see that stories are joined sensibly",
- "limits": "a description on data read many times; the score's direction uses the price inputs too; a story's first post in our sources is not the event"
+ "limits": "a description on data read many times; the score's direction uses the price inputs too; a story's first post in our sources is not the event",
+ "results, 26 December 2026": {
+  "posts": "51,390 (2024 to 24 Nov 2026), 10,278 in the strongest fifth; at 0.85: 41,483 stories; by age 80.7% first, 1.8% up to 5 min, 3.9% 5 to 60 min, 1.9% 1 to 4 h, 11.6% over 4 h",
+  "book 24 h, bps a trade in the score direction (day t), at 0.85": {
+   "first report": "+84.4 (7.1), 8,230 trades",
+   "up to 5 min": "+101.4 (1.3), 262",
+   "5 to 60 min": "+127.2 (3.0), 480",
+   "1 to 4 h": "+64.1 (0.6), 192",
+   "over 4 h": "+52.8 (2.6), 1,114"
+  },
+  "rank correlation 24 h": {
+   "first report": 0.074,
+   "up to 5 min": 0.112,
+   "5 to 60 min": 0.113,
+   "1 to 4 h": 0.092,
+   "over 4 h": 0.063
+  },
+  "rule": "first reports against repeats of an hour or more: +84.4 against +54.5 bps, t 2.4 (0.80: +82.9 against +46.8, t 2.3; 0.90: +83.7 against +61.6, t 2.3): MATTERS",
+  "but": "without posts naming Upbit or Bithumb: +56.8 first, +110.7, +133.9, +31.3, +46.7 over 4 h: first reports and old repeats are then close; without ETH and BTC: +103.7, +122.0, +144.4, +34.9, +36.9",
+  "already moved": "in posts over 4 h after the first report the coin had moved +182 bps (t 7.1) in the score's direction since the first report, and +13.9 (t 3.6) in the hour before publication; first reports: -6.9 in the hour before. The direction uses price inputs, so part of this is by construction",
+  "after publication": "first reports: +2.2 bps in 0 to 5 min, +5.3 in 5 to 60 min, +11.1 in 1 to 4 h, of +84.4 in the book's 24 h",
+  "sources, stories told by two or more (4,211)": "first most often: TreeNewsFeed 92%, binance pages 94 to 98%, NewListingsFeed 68%, binance_announcements 66%; median minutes behind when not first: EquationNews 0.1, TreeNewsFeed 0.9, marketfeed 1.5, binance_announcements 4.4, WatcherGuru 17, CoinnessGL 32, wublockchain 473, cointelegraph 652, CoinMarketCap 876, lookonchain 1,776",
+  "caution": "two of six examples joined at 0.85 to 0.88 are a later development of the same kind (another whale wallet, another pair), not a late report of the same event: the group over 4 h is partly follow-up news"
+ }
 }
