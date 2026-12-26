@@ -5,7 +5,7 @@ D0, n0 = data(); n = len(D0); bad = np.load(f"{OUT}/strong.npz")["bad"]; X_ = np
 a_ = 'Wy = np.load(f"{OUT}/why_scores.npz")'; b_ = 'NEW = ("confidence", "product", "experts", "trees")'; raw = ast.literal_eval("'''" + gsrc[gsrc.index("extra = '''") + 11:gsrc.index("'''\nif MODE_")] + "'''"); cutl = '    print("the rule running in paper: choosing", sh(A[c1]), "checking", sh(A[c2]))\n'; assert src.count(a_) == 1 and raw.count(b_) == 1 and raw.count(cutl) == 1
 body = src[src.index("def books():"):src.index("    rg = np.random.default_rng(0); bl = 10")].replace("os.path.abspath(__file__)", h_).replace(a_, 'Wy = {"base": np.load(f"{OUT}/strong.npz")["both"]}')
 extra = raw[:raw.index(cutl) + len(cutl)].replace(b_, "NEW = ()") + '''
-    assert len(D) == len(AGE) and (D["pub"].to_numpy() == pub).all(); s = Wy["base"]; RULES = (("base", np.ones(n)), ("skip 1h+", (AGE < 60) * 1.), ("half 1h+", np.where(AGE >= 60, .5, 1.)), ("skip 4h+", (AGE <= 240) * 1.), ("double fast repeat", np.where((AGE > 0) & (AGE < 60), 2., 1.)))
+    assert len(D) == len(AGE) and (D["pub"].to_numpy() == pub).all(); s = Wy["base"]; RULES = (("base", np.ones(len(AGE))), ("skip 1h+", (AGE < 60) * 1.), ("half 1h+", np.where(AGE >= 60, .5, 1.)), ("skip 4h+", (AGE <= 240) * 1.), ("double fast repeat", np.where((AGE > 0) & (AGE < 60), 2., 1.)))
     for q in (.9, .8, .95):
         c = cuts(s, q); z0 = np.where(np.abs(np.nan_to_num(s[I])) >= c[I], np.clip(np.nan_to_num(s[I]), -3, 3), 0); print(f"\\nstrongest {100 - q * 100:.0f}%: Sharpe choosing | checking | whole, by year | without Korean listings: choosing | checking")
         for nm, w in RULES:
