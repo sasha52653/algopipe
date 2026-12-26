@@ -62,7 +62,7 @@ def fits():
     b = np.load(f"{OUT}/strong.npz")["both"]; print(f"base     present posts {stat(rankprod(b, D_, late & ~new))} new posts {stat(rankprod(b, D_, late & new))} | with earlier posts {stat(rankprod(b, D_, late & has))} without {stat(rankprod(b, D_, late & ~has))}"); print("FIT DONE")
 
 
-a_ = 'Wy = np.load(f"{OUT}/why_scores.npz")'; b_ = 'NEW = ("confidence", "product", "experts", "trees")'; raw = gsrc[gsrc.index("extra = \'\'\'") + 8:gsrc.index("\'\'\'\nif MODE_")]; assert src.count(a_) == 1 and raw.count(b_) == 1 and raw.count("general_books.npz") == 1
+a_ = 'Wy = np.load(f"{OUT}/why_scores.npz")'; b_ = 'NEW = ("confidence", "product", "experts", "trees")'; raw = gsrc[gsrc.index("extra = \'\'\'") + 11:gsrc.index("\'\'\'\nif MODE_")]; assert src.count(a_) == 1 and raw.count(b_) == 1 and raw.count("general_books.npz") == 1
 body = src[src.index("def books():"):src.index("    rg = np.random.default_rng(0); bl = 10")].replace("os.path.abspath(__file__)", h_).replace(a_, 'Wy = dict(np.load(f"{OUT}/history.npz")); Wy["base"] = np.load(f"{OUT}/strong.npz")["both"]; Wy["price only"] = np.load(f"{OUT}/strong.npz")["market"]')
 extra = ast.literal_eval("'''" + raw + "'''").replace(b_, f"NEW = {NEW_!r}").replace("general_books.npz", "history_books.npz")
 if MODE_ == "book": quiet(); exec(body + extra); books()
