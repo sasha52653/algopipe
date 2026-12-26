@@ -1,0 +1,19 @@
+{
+ "name": "several news items in one feature vector: the latest post and the earlier posts about the same coin",
+ "frozen": "2026-12-26 10:15 Dubai, before any build was trained",
+ "asked": "the user, 26 December 2026: can we run a test with multiple news items in one feature vector? the latest news + a few past news items about the token",
+ "earlier posts": "posts tagged with the same coin and published strictly before this one, from all sources (present and the five channels), coin-side text as always; nothing about their outcomes is given, only their text and age",
+ "builds": {
+  "base": "the present net: the latest post (768 numbers) and the 65 market inputs (scores of strong_protocol.json)",
+  "novel": "base plus four numbers: how many posts about the coin in the last 7 days, hours since the previous one, how alike the latest is to the previous one, and the decayed amount of recent news. No earlier text",
+  "mean3": "novel plus the average text of the last 3 earlier posts of the last 7 days, through its own branch",
+  "decay": "novel plus the average text of all earlier posts, weighted by age with a half-life of 24 hours, through its own branch",
+  "slots3": "novel plus the last 3 earlier posts one by one through the same text branch as the latest, each weighted by a learned function of its age",
+  "average": "the mean of the five standardised scores"
+ },
+ "training": "as general_protocol.json: past-only refits every 90 days from 2024, 5 seeds, the same net sizes and settings, target 24 hours from the next 4-hour close against the average coin; no tokenised stocks; the data set of general_protocol.json (without the coins ending in B, so that base is the same as there)",
+ "trades": "the strongest 10% of scores (cut from the year before), Hyperliquid quotes, fees, funding, hedge; 5% and 20% reported",
+ "choose": "the build or average with the best Sharpe from April 2024 to June 2025",
+ "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; otherwise base stays",
+ "limits": "both periods have been read many times with the base; five tries; the month after 24 November is spent and not used"
+}
