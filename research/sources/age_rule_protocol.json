@@ -1,0 +1,10 @@
+{
+ "name": "a rule on the age of the news in the book: skip or halve repeats of an old story",
+ "frozen": "2026-12-26 13:40 Dubai, before the rule was run",
+ "asked": "the user, 26 December 2026: Test it",
+ "age": "as age_protocol.json: minutes since the first post of the same story (same coin, alike 0.85 or more, within 48 hours, chained); known at publication from earlier posts only",
+ "rules": {"base": "the present net, strongest 10% of scores, as general_protocol.json", "skip 1h+": "no trade on a post whose story is an hour old or more", "half 1h+": "half size on those", "skip 4h+": "no trade on a post whose story is over 4 hours old", "double fast repeat": "double size (still capped at 3) on a repeat within the hour; others unchanged"},
+ "choose": "the rule with the best Sharpe from April 2024 to June 2025",
+ "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; otherwise base stays",
+ "limits": "the thresholds of an hour and 4 hours come from age_protocol.json, which looked at both periods: the check is not clean; four tries"
+}

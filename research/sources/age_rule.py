@@ -1,0 +1,15 @@
+"""age_rule_protocol.json. Usage: age_rule.py EMBED_DIR"""
+import ast, os, sys
+here = os.path.dirname(os.path.abspath(__file__)); E_ = sys.argv[1]; src = open(f"{here}/why.py").read(); gsrc = open(f"{here}/general.py").read(); asrc = open(f"{here}/age.py").read(); sys.argv = ["x", "none", E_]; h_ = repr(f"{here}/why.py"); exec(src[:src.index("def look():")].replace("os.path.abspath(__file__)", h_))
+D0, n0 = data(); n = len(D0); bad = np.load(f"{OUT}/strong.npz")["bad"]; X_ = np.vstack([np.load(f"{E}/bge_target/e.npy"), np.load(f"{OUT}/e.npy")]).astype(np.float32); X_ /= np.linalg.norm(X_, axis=1, keepdims=True); pub = D0["pub"].to_numpy(); a = D0.asset.to_numpy(); exec(asrc[asrc.index("def stories"):asrc.index("off = [")]); first, _, _ = stories(.85); AGE = (pub - pub[first]) / (60 * 10**9); print("posts", n, "an hour or more", int((AGE >= 60).sum()), "over 4 h", int((AGE > 240).sum()), "repeat within the hour", int(((AGE > 0) & (AGE < 60)).sum()), flush=True)
+a_ = 'Wy = np.load(f"{OUT}/why_scores.npz")'; b_ = 'NEW = ("confidence", "product", "experts", "trees")'; raw = ast.literal_eval("'''" + gsrc[gsrc.index("extra = '''") + 11:gsrc.index("'''\nif MODE_")] + "'''"); cutl = '    print("the rule running in paper: choosing", sh(A[c1]), "checking", sh(A[c2]))\n'; assert src.count(a_) == 1 and raw.count(b_) == 1 and raw.count(cutl) == 1
+body = src[src.index("def books():"):src.index("    rg = np.random.default_rng(0); bl = 10")].replace("os.path.abspath(__file__)", h_).replace(a_, 'Wy = {"base": np.load(f"{OUT}/strong.npz")["both"]}')
+extra = raw[:raw.index(cutl) + len(cutl)].replace(b_, "NEW = ()") + '''
+    assert len(D) == len(AGE) and (D["pub"].to_numpy() == pub).all(); s = Wy["base"]; RULES = (("base", np.ones(n)), ("skip 1h+", (AGE < 60) * 1.), ("half 1h+", np.where(AGE >= 60, .5, 1.)), ("skip 4h+", (AGE <= 240) * 1.), ("double fast repeat", np.where((AGE > 0) & (AGE < 60), 2., 1.)))
+    for q in (.9, .8, .95):
+        c = cuts(s, q); z0 = np.where(np.abs(np.nan_to_num(s[I])) >= c[I], np.clip(np.nan_to_num(s[I]), -3, 3), 0); print(f"\\nstrongest {100 - q * 100:.0f}%: Sharpe choosing | checking | whole, by year | without Korean listings: choosing | checking")
+        for nm, w in RULES:
+            z = np.clip(z0 * w[I], -3, 3); V[q, nm] = v = bk(z); u_ = bk(np.where(kr[I], 0, z)); print(f"  {nm:19s} {sh(v[c1]):5.2f} | {sh(v[c2]):5.2f} | {sh(v):5.2f} {[sh(v[yr == y]) for y in Y3]} | {sh(u_[c1]):5.2f} | {sh(u_[c2]):5.2f} | {(z != 0).sum()} trades | mean a day, bps: {v[c1].mean() * 1e4:.1f} | {v[c2].mean() * 1e4:.1f} | t against base, checking {tt(v[c2], V[q, 'base'][c2]) if nm != 'base' else '-'}", flush=True)
+    best = max([k for k, _ in RULES[1:]], key=lambda k: sh(V[.9, k][c1])); t = tt(V[.9, best][c2], V[.9, "base"][c2]); print("\\nchosen on the first period:", best, "| in the second", sh(V[.9, best][c2]), "against base", sh(V[.9, "base"][c2]), "t", t); print("BETTER" if t >= 1.65 and sh(V[.9, best][c2]) > sh(V[.9, "base"][c2]) else "NOT BETTER: base stays"); print("RULE DONE")
+'''
+exec(body + extra); books()
