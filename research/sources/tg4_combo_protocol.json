@@ -5,5 +5,50 @@
  "candidate": "the present net trained past-only on the present sources, the five channels, the_block_crypto and solidintel (not whale_alert_io or PhoenixNewsImportant); traded on all its posts, strongest 10%; half size on a post whose story is an hour old or more (age as age_protocol.json, stories over all kept posts)",
  "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; the Sharpe of April 2024 to June 2025 must not be more than 0.10 below base",
  "also": "the parts alone: base with half size; the retrained net without the age rule; 5% and 20%",
- "limits": "both parts and the choice of the two channels were picked after looking at this same checking period (age_rule_protocol.json, tg4_protocol.json): a pass here is weaker evidence than the number says, and only the live books can settle it"
+ "limits": "both parts and the choice of the two channels were picked after looking at this same checking period (age_rule_protocol.json, tg4_protocol.json): a pass here is weaker evidence than the number says, and only the live books can settle it",
+ "results, 26 December 2026": {
+  "strongest 10%: Sharpe choosing, checking, whole | t against base, checking": {
+   "base": [
+    2.03,
+    2.14,
+    2.0,
+    null
+   ],
+   "retrained with the two channels, all posts": [
+    2.15,
+    2.22,
+    2.08,
+    0.28
+   ],
+   "base, half 1h+": [
+    2.19,
+    2.33,
+    2.16,
+    1.63
+   ],
+   "candidate (retrained, all posts, half 1h+)": [
+    2.42,
+    2.33,
+    2.24,
+    0.64
+   ]
+  },
+  "20%, checking": {
+   "base": 2.28,
+   "candidate": 1.97,
+   "base, half 1h+": 2.46
+  },
+  "5%, checking": {
+   "base": 2.56,
+   "candidate": 2.49,
+   "base, half 1h+": 2.78
+  },
+  "rank correlation, the same posts": {
+   "base": 0.071,
+   "retrained with two channels": 0.067,
+   "retrained with four (tg4)": 0.074
+  },
+  "verdict": "NOT BETTER: checking 2.33 against 2.14, t 0.64",
+  "seen": "the net retrained with two of the channels gives 2.22 in the checking period where the one retrained with all four gave 2.66: the gain of tg4_protocol.json was largely the luck of one training. The half-size rule on old stories again adds about 0.2 on the base (t 1.63)"
+ }
 }
