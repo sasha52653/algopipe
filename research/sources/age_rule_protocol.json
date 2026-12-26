@@ -3,8 +3,74 @@
  "frozen": "2026-12-26 13:40 Dubai, before the rule was run",
  "asked": "the user, 26 December 2026: Test it",
  "age": "as age_protocol.json: minutes since the first post of the same story (same coin, alike 0.85 or more, within 48 hours, chained); known at publication from earlier posts only",
- "rules": {"base": "the present net, strongest 10% of scores, as general_protocol.json", "skip 1h+": "no trade on a post whose story is an hour old or more", "half 1h+": "half size on those", "skip 4h+": "no trade on a post whose story is over 4 hours old", "double fast repeat": "double size (still capped at 3) on a repeat within the hour; others unchanged"},
+ "rules": {
+  "base": "the present net, strongest 10% of scores, as general_protocol.json",
+  "skip 1h+": "no trade on a post whose story is an hour old or more",
+  "half 1h+": "half size on those",
+  "skip 4h+": "no trade on a post whose story is over 4 hours old",
+  "double fast repeat": "double size (still capped at 3) on a repeat within the hour; others unchanged"
+ },
  "choose": "the rule with the best Sharpe from April 2024 to June 2025",
  "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; otherwise base stays",
- "limits": "the thresholds of an hour and 4 hours come from age_protocol.json, which looked at both periods: the check is not clean; four tries"
+ "limits": "the thresholds of an hour and 4 hours come from age_protocol.json, which looked at both periods: the check is not clean; four tries",
+ "results, 26 December 2026": {
+  "strongest 10%: Sharpe choosing, checking, whole | without Korean listings, checking | trades | t against base, checking": {
+   "base": [
+    2.03,
+    2.14,
+    2.0,
+    1.32,
+    3691,
+    null
+   ],
+   "skip 1h+": [
+    2.09,
+    2.42,
+    2.17,
+    1.65,
+    3120,
+    1.35
+   ],
+   "half 1h+": [
+    2.16,
+    2.31,
+    2.14,
+    1.51,
+    3691,
+    1.51
+   ],
+   "skip 4h+": [
+    2.05,
+    2.38,
+    2.13,
+    1.58,
+    3207,
+    1.19
+   ],
+   "double fast repeat": [
+    2.07,
+    2.06,
+    1.97,
+    1.26,
+    3691,
+    -0.66
+   ]
+  },
+  "20%, checking": {
+   "base": 2.28,
+   "skip 1h+": 2.58,
+   "half 1h+": 2.46,
+   "skip 4h+": 2.55,
+   "double fast repeat": 2.24
+  },
+  "5%, checking": {
+   "base": 2.56,
+   "skip 1h+": 2.92,
+   "half 1h+": 2.79,
+   "skip 4h+": 2.84,
+   "double fast repeat": 2.46
+  },
+  "chosen on the first period": "half 1h+; in the second 2.31 against base 2.14, t 1.51",
+  "verdict": "NOT BETTER by the rule (t below 1.65): base stays. The three rules that cut old repeats are above base in both periods, at all three cuts and without Korean listings"
+ }
 }
