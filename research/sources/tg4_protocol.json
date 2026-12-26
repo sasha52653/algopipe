@@ -3,10 +3,97 @@
  "frozen": "2026-12-26 15:50 Dubai, before any post of them was read by a model",
  "asked": "the user, 26 December 2026: test more tg channels for now (after the list was shown)",
  "data": "posts from 2023 to 24 November 2026, kept in text_more2 (apart from what the running books read); made into rows by the same code as the five channels (news_more.py: coin tags, no machine-made lines, no edited posts, no repeated headlines, market inputs, outcome); no tokenised stocks",
- "models": {"base": "the present net (present sources and the five channels; scores of strong_protocol.json)", "more": "the same net, same settings and seeds, trained past-only on those and the four new channels"},
- "books, strongest 10% of scores": {"base": "base on its posts", "more data, same posts": "more, traded only on the posts base has", "more data and posts": "more, traded on all posts", "new posts only": "more on the four channels' posts alone (reported, not a candidate)"},
+ "models": {
+  "base": "the present net (present sources and the five channels; scores of strong_protocol.json)",
+  "more": "the same net, same settings and seeds, trained past-only on those and the four new channels"
+ },
+ "books, strongest 10% of scores": {
+  "base": "base on its posts",
+  "more data, same posts": "more, traded only on the posts base has",
+  "more data and posts": "more, traded on all posts",
+  "new posts only": "more on the four channels' posts alone (reported, not a candidate)"
+ },
  "choose": "the better of the two candidates on April 2024 to June 2025",
  "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; otherwise base stays",
  "also": "rank correlation by channel; how many rows each channel gives; 5% and 20%",
- "limits": "both periods read many times with the base; the five channels before gave 2.03 against 1.62 with t 0.8"
+ "limits": "both periods read many times with the base; the five channels before gave 2.03 against 1.62 with t 0.8",
+ "results, 26 December 2026": {
+  "posts collected": {
+   "PhoenixNewsImportant": 961,
+   "solidintel": 6883,
+   "the_block_crypto": 21520,
+   "whale_alert_io": 38620
+  },
+  "rows (post x coin) after the filters": {
+   "the_block_crypto": 4888,
+   "whale_alert_io": 937,
+   "solidintel": 806,
+   "PhoenixNewsImportant": 673
+  },
+  "why few": "most posts name no coin or only Bitcoin; 11,173 whale_alert lines are machine-made; solidintel edits 12% of its posts",
+  "rank correlation 24 h (t)": {
+   "base, its posts": [
+    0.071,
+    6.9
+   ],
+   "more, the same posts": [
+    0.074,
+    7.2
+   ],
+   "the_block_crypto": [
+    0.076,
+    3.6
+   ],
+   "solidintel": [
+    0.073,
+    1.7
+   ],
+   "whale_alert_io": [
+    0.034,
+    0.8
+   ],
+   "PhoenixNewsImportant": [
+    0.014,
+    0.3
+   ]
+  },
+  "strongest 10%: Sharpe choosing, checking, whole | t against base, checking": {
+   "base": [
+    2.03,
+    2.14,
+    2.0,
+    null
+   ],
+   "more data, same posts": [
+    1.81,
+    2.67,
+    2.2,
+    1.7
+   ],
+   "more data and posts": [
+    1.98,
+    2.66,
+    2.26,
+    1.5
+   ],
+   "new posts only": [
+    2.92,
+    -0.72,
+    0.49,
+    -2.92
+   ]
+  },
+  "20%, checking": {
+   "base": 2.28,
+   "more data, same posts": 2.42,
+   "more data and posts": 2.4
+  },
+  "5%, checking": {
+   "base": 2.56,
+   "more data, same posts": 2.3,
+   "more data and posts": 2.24
+  },
+  "chosen on the first period": "more data and posts; in the second 2.66 against base 2.14, t 1.5",
+  "verdict": "NOT BETTER by the rule (t below 1.65): base stays"
+ }
 }
