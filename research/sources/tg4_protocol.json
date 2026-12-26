@@ -1,0 +1,12 @@
+{
+ "name": "four more Telegram channels: PhoenixNewsImportant, solidintel, the_block_crypto, whale_alert_io",
+ "frozen": "2026-12-26 15:50 Dubai, before any post of them was read by a model",
+ "asked": "the user, 26 December 2026: test more tg channels for now (after the list was shown)",
+ "data": "posts from 2023 to 24 November 2026, kept in text_more2 (apart from what the running books read); made into rows by the same code as the five channels (news_more.py: coin tags, no machine-made lines, no edited posts, no repeated headlines, market inputs, outcome); no tokenised stocks",
+ "models": {"base": "the present net (present sources and the five channels; scores of strong_protocol.json)", "more": "the same net, same settings and seeds, trained past-only on those and the four new channels"},
+ "books, strongest 10% of scores": {"base": "base on its posts", "more data, same posts": "more, traded only on the posts base has", "more data and posts": "more, traded on all posts", "new posts only": "more on the four channels' posts alone (reported, not a candidate)"},
+ "choose": "the better of the two candidates on April 2024 to June 2025",
+ "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; otherwise base stays",
+ "also": "rank correlation by channel; how many rows each channel gives; 5% and 20%",
+ "limits": "both periods read many times with the base; the five channels before gave 2.03 against 1.62 with t 0.8"
+}
