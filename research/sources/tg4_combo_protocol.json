@@ -1,0 +1,9 @@
+{
+ "name": "one candidate: the net retrained with The Block and Solid Intel, with half size on repeats of an old story",
+ "frozen": "2026-12-26 17:25 Dubai, before it was trained or run",
+ "asked": "the user, 26 December 2026: Do it",
+ "candidate": "the present net trained past-only on the present sources, the five channels, the_block_crypto and solidintel (not whale_alert_io or PhoenixNewsImportant); traded on all its posts, strongest 10%; half size on a post whose story is an hour old or more (age as age_protocol.json, stories over all kept posts)",
+ "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65; the Sharpe of April 2024 to June 2025 must not be more than 0.10 below base",
+ "also": "the parts alone: base with half size; the retrained net without the age rule; 5% and 20%",
+ "limits": "both parts and the choice of the two channels were picked after looking at this same checking period (age_rule_protocol.json, tg4_protocol.json): a pass here is weaker evidence than the number says, and only the live books can settle it"
+}
