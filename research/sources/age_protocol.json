@@ -1,0 +1,11 @@
+{
+ "name": "does the age of a news item matter, and how much",
+ "frozen": "2026-12-26 13:40 Dubai, before the first look",
+ "asked": "the user, 26 December 2026: can we test if the news age (how much time has passed since the actual event until the publication) matters; if it does, how much",
+ "what age is here": "the time of the event itself is not in the data. Two stand-ins: (1) the time since the first post of the same story: a post belongs to the story of the most alike earlier post about the same coin within 48 hours if their coin-side texts are alike at 0.85 or more (cosine; 0.80 and 0.90 reported), all sources together; (2) how much of the move was already made in the hour before publication",
+ "groups": "first report (or the same minute); up to 5 minutes later; 5 to 60 minutes; 1 to 4 hours; more than 4 hours",
+ "measures": "posts of 2024 to 24 November 2026, no tokenised stocks. Per group: the rank correlation of the present net's past-only score with the 24-hour outcome; and, for the strongest fifth of the scores, the coin's move against Bitcoin in the score's direction (Binance minutes): the hour before publication, 0 to 5 minutes after, 5 to 60 minutes, 1 to 4 hours, the book's 24 hours, and from the story's first report to this post",
+ "rule": "MATTERS for the book if the 24-hour result of the strongest fifth differs between first reports and repeats of an hour or more with a day-clustered t of 2 or more; how much = the difference in basis points a trade",
+ "also": "which source is first and how far the others are behind; examples of joined posts, to see that stories are joined sensibly",
+ "limits": "a description on data read many times; the score's direction uses the price inputs too; a story's first post in our sources is not the event"
+}
