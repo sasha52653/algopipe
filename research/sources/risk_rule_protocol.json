@@ -1,0 +1,13 @@
+{
+ "name": "size rules for the news book: a cap per coin, a loss limit, and longs against shorts",
+ "frozen": "2026-12-26 15:35 Dubai, before any rule was run",
+ "asked": "the user, 26 December 2026: let's do 1 2 3 4 (2: position limits and less concentration; 3: treat longs and shorts differently)",
+ "book": "the present net, strongest 10% of scores, as general_protocol.json (base)",
+ "2 limits": {"cap 0.30": "a coin's position is cut to 30% of the book", "cap 0.15": "to 15%", "stop 8%": "after a fall of 8% from the book's peak, no positions for 7 days, then start again (on daily results; the cost of closing is not counted)",
+  "rule": "these are for risk, not for return: KEEP if the Sharpe in July 2025 to November 2026 is not more than 0.10 below base and the worst fall of the whole period is smaller"},
+ "3 longs and shorts": {"longs half": "half size on longs", "shorts only": "no longs", "shorts half": "half size on shorts (the opposite, to see that the test can fail)",
+  "rule": "choose the better of longs half and shorts only on April 2024 to June 2025; BETTER if in July 2025 to November 2026 its Sharpe is above base and the paired equal-volatility t >= 1.65"},
+ "also": "cap 0.15 with longs half; results without Korean listings; share of the result from ETH",
+ "not tested": "a cap on the whole book's size (the book's code holds each coin by itself)",
+ "limits": "both periods read many times; that longs are weak was seen in the audit on the same data, so 3 is not a clean test"
+}
