@@ -6,5 +6,60 @@
  "candidate": "the present net retrained past-only with these rows added, traded on all posts, strongest 10%",
  "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65, and the Sharpe of April 2024 to June 2025 is not more than 0.10 below base",
  "also": "the retrained net on the old posts only; the Upbit posts alone; rank correlation of the Upbit rows; how many of them fall within an hour of a NewListingsFeed post on the same coin (the English relay we already have)",
- "limits": "about 1,100 rows; most listings are already in the data through NewListingsFeed, so this adds earlier and fuller notices, not a new kind of news; retraining alone moves the checking Sharpe by 0.2 to 0.4; a translation by a language model could in principle carry later knowledge: the notices are short fixed forms and the instruction forbids additions, and 30 translations are printed to be read"
+ "limits": "about 1,100 rows; most listings are already in the data through NewListingsFeed, so this adds earlier and fuller notices, not a new kind of news; retraining alone moves the checking Sharpe by 0.2 to 0.4; a translation by a language model could in principle carry later knowledge: the notices are short fixed forms and the instruction forbids additions, and 30 translations are printed to be read",
+ "results, 28 December 2026": {
+  "translation": "2,732 notices, no failed batch, 181,471 tokens in and 176,543 out; the 30 printed are literal",
+  "rows": {
+   "tg:upbit_news": 828,
+   "upbit:trade": 251
+  },
+  "rank correlation 24 h (t)": {
+   "upbit:trade": [
+    0.376,
+    5.6
+   ],
+   "tg:upbit_news": [
+    0.191,
+    4.7
+   ],
+   "retrained, the old posts": [
+    0.07,
+    7.0
+   ],
+   "base": [
+    0.071,
+    6.9
+   ]
+  },
+  "strongest 10%: Sharpe choosing, checking, whole | t against base, checking": {
+   "base": [
+    2.03,
+    2.14,
+    2.0,
+    null
+   ],
+   "retrained, old posts only": [
+    2.26,
+    2.36,
+    2.21,
+    0.76
+   ],
+   "candidate (retrained, all posts)": [
+    2.28,
+    2.14,
+    2.11,
+    0.0
+   ]
+  },
+  "20%, checking": {
+   "base": 2.28,
+   "candidate": 1.92
+  },
+  "5%, checking": {
+   "base": 2.56,
+   "candidate": 2.25
+  },
+  "already in the data": "of the board notices 81% have a post about the coin from another source within the hour and 54% a NewListingsFeed post, at the same minute (median 0); of the Telegram posts 43% and 10%",
+  "verdict": "NOT BETTER: checking 2.14 against 2.14 (t 0.0); only 182 of 3,434 trades are on Upbit posts"
+ }
 }
