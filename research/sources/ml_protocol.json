@@ -1,0 +1,13 @@
+{
+ "name": "Korean and Chinese sources read directly, with a multilingual text model",
+ "frozen": "2026-12-28 09:50 Dubai, before any of these posts was read by a model",
+ "asked": "the user, 28 December 2026: test 2 and 3 (2: read Korean and Chinese sources directly)",
+ "sources": "Upbit's notice board and its Telegram channel (Korean; already collected with the present sources but never used, because the text model reads English) and BlockBeats on Telegram (Chinese; collected now from July 2023). Bithumb's notice board refuses automatic reading (HTTP 403): left out",
+ "text model": "intfloat/multilingual-e5-base (768 numbers, mean of the tokens, 'query: ' before each text, 128 tokens), released before the test years; every post, old and new, is embedded again with it",
+ "rows": "the code of the five channels (news_more.py) with three changes: the title is read too (Upbit notices have only a title); Korean is no longer dropped; a space is put between Chinese characters and Latin ones and six Chinese coin names are written as tickers, so that tickers are found; Chinese price-alert lines are dropped as machine-made. Coins are found as before: $TAG, (TICKER), pairs, and the bare names of the majors",
+ "models": {"base": "the present net with the present English text model (strong_protocol.json)", "ml same": "the same net and posts, the multilingual text model", "ml more": "the multilingual model, trained also on the Korean and Chinese posts"},
+ "candidate": "ml more, traded on all posts, strongest 10%",
+ "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65, and the Sharpe of April 2024 to June 2025 is not more than 0.10 below base",
+ "also": "ml same against base (what the change of text model alone does); ml more on the old posts only; the new posts alone; rank correlation by source",
+ "limits": "retraining alone moves the checking Sharpe by 0.2 to 0.4 (tg4_combo_protocol.json): only a larger and consistent difference means anything; both periods read many times"
+}
