@@ -5,9 +5,98 @@
  "sources": "Upbit's notice board and its Telegram channel (Korean; already collected with the present sources but never used, because the text model reads English) and BlockBeats on Telegram (Chinese; collected now from July 2023). Bithumb's notice board refuses automatic reading (HTTP 403): left out",
  "text model": "intfloat/multilingual-e5-base (768 numbers, mean of the tokens, 'query: ' before each text, 128 tokens), released before the test years; every post, old and new, is embedded again with it",
  "rows": "the code of the five channels (news_more.py) with three changes: the title is read too (Upbit notices have only a title); Korean is no longer dropped; a space is put between Chinese characters and Latin ones and six Chinese coin names are written as tickers, so that tickers are found; Chinese price-alert lines are dropped as machine-made. Coins are found as before: $TAG, (TICKER), pairs, and the bare names of the majors",
- "models": {"base": "the present net with the present English text model (strong_protocol.json)", "ml same": "the same net and posts, the multilingual text model", "ml more": "the multilingual model, trained also on the Korean and Chinese posts"},
+ "models": {
+  "base": "the present net with the present English text model (strong_protocol.json)",
+  "ml same": "the same net and posts, the multilingual text model",
+  "ml more": "the multilingual model, trained also on the Korean and Chinese posts"
+ },
  "candidate": "ml more, traded on all posts, strongest 10%",
  "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65, and the Sharpe of April 2024 to June 2025 is not more than 0.10 below base",
  "also": "ml same against base (what the change of text model alone does); ml more on the old posts only; the new posts alone; rank correlation by source",
- "limits": "retraining alone moves the checking Sharpe by 0.2 to 0.4 (tg4_combo_protocol.json): only a larger and consistent difference means anything; both periods read many times"
+ "limits": "retraining alone moves the checking Sharpe by 0.2 to 0.4 (tg4_combo_protocol.json): only a larger and consistent difference means anything; both periods read many times",
+ "results, 28 December 2026": {
+  "posts and rows": {
+   "tg:theblockbeats": [
+    161762,
+    42950
+   ],
+   "tg:upbit_news": [
+    1998,
+    857
+   ],
+   "upbit:trade": [
+    823,
+    258
+   ]
+  },
+  "rank correlation 24 h (t)": {
+   "base, its posts": [
+    0.071,
+    6.9
+   ],
+   "ml same, the same posts": [
+    0.065,
+    6.5
+   ],
+   "ml more, the same posts": [
+    0.065,
+    6.3
+   ],
+   "ml more, BlockBeats": [
+    0.06,
+    5.3
+   ],
+   "ml more, Upbit Telegram": [
+    0.199,
+    4.9
+   ],
+   "ml more, Upbit board": [
+    0.33,
+    5.0
+   ]
+  },
+  "strongest 10%: Sharpe choosing, checking, whole | t against base, checking": {
+   "base": [
+    2.03,
+    2.14,
+    2.0,
+    null
+   ],
+   "ml same": [
+    0.97,
+    1.87,
+    1.37,
+    -0.71
+   ],
+   "ml more, same posts": [
+    1.54,
+    2.09,
+    1.75,
+    -0.1
+   ],
+   "ml more, all posts (candidate)": [
+    1.19,
+    1.62,
+    1.35,
+    -0.87
+   ],
+   "ml more, new posts only": [
+    1.66,
+    1.28,
+    1.4,
+    -1.09
+   ]
+  },
+  "20%, checking": {
+   "base": 2.28,
+   "candidate": 1.22
+  },
+  "5%, checking": {
+   "base": 2.56,
+   "candidate": 1.7
+  },
+  "verdict": "NOT BETTER: the candidate is below base in both periods and at all three cuts",
+  "seen": "the multilingual text model alone is worse than the English one on the English posts (0.97 and 1.87 against 2.03 and 2.14); the Upbit notices read in Korean rank outcomes far better than any other source (0.33 and 0.20 against 0.07), on 1,100 rows; BlockBeats ranks like an ordinary source (0.06) and, with 43,000 rows, takes almost half of the book's trades",
+  "note": "a first try of the training stopped on a line cut by a comment in tg4.py; rerun unchanged. The book of ml same stops at 'new posts only' (it has none)"
+ }
 }
