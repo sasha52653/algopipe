@@ -1,0 +1,11 @@
+{
+ "name": "seconds: what is left of the move after a post, 1 to 30 seconds and up to 5 minutes later",
+ "frozen": "2026-12-28 09:25 Dubai, before any trade data was read",
+ "asked": "the user, 28 December 2026: test 2 and 3",
+ "posts": "present sources, 2024 to 24 November 2026, not Bitcoin; the strongest fifth by the size of the text-only score trained past-only on the first hour (why_scores frozen_react): chosen from the text alone, never from the price after the post; at most 150 posts a coin, files over 250 MB left out",
+ "prices": "Binance futures trade by trade (data.binance.vision aggTrades): the last trade at or before each moment; moments from 60 seconds before the post's time stamp to 300 seconds after. Telegram stamps whole seconds",
+ "measures": "the move in the score's direction, basis points, with a day-clustered t: 60 to 10 s before, 10 to 1 s before, 1 s before to 1 s after, 1 to 5 s, 5 to 30 s, 30 to 60 s, 60 to 300 s; and what an entry at +1 s, +5 s, +30 s keeps until +300 s",
+ "rule": "SOMETHING LEFT if the move from +1 s to +300 s is 10 basis points or more (about a taker's cost both ways) with t >= 2, in all posts or in the fast wires (TreeNewsFeed, EquationNews, WatcherGuru, exchange announcements); otherwise NOTHING LEFT",
+ "also": "fast wires against slow sources; posts where the price had already moved 20 bps or more in the minute before",
+ "limits": "the post's time is when the channel published, not when the news first appeared; our collector sees a post 114 seconds later at the median, so anything found here needs a push feed to trade; no costs, no market adjustment over these minutes"
+}
