@@ -1,0 +1,16 @@
+{
+ "name": "the news book together with model C: as one portfolio, and the news score as a filter on model C's positions",
+ "frozen": "2026-12-28 17:45 Dubai, before the two were put side by side",
+ "asked": "the user, 28 December 2026: Ok run them",
+ "A portfolio": {
+  "series": "daily net results of model C's improved book (the stored walk-forward run of specs/strategies/hl_top5_combined_modelC.json, data/model_c_daily.csv, 1 October 2024 to 24 November 2026) and of the news book (the present net, strongest 10%, after costs, as general_protocol.json), on the days both have",
+  "measures": "Sharpe of each; correlation by day and by week; the half-and-half mix at equal volatility; halves: to 31 October 2025 and after; the worst fall and worst day of each at the same volatility; what the news book does on model C's worst tenth of days",
+  "rule": "USEFUL if the half-and-half mix has a higher Sharpe than model C alone in both halves and, over the whole period, a paired equal-volatility t of 1.65 or more against model C alone"
+ },
+ "B filter": {
+  "what": "at each 4-hour close, a coin held by model C that also has a news post of the last 24 hours with a score in the strongest 10%: AGREE if the news points the way of the position, AGAINST if not",
+  "measure": "the position's result over the next 24 hours in model C's direction, against the average coin; AGAINST against model C's other positions, day-clustered t; how much model C's yearly result changes if AGAINST positions are closed",
+  "rule": "HELPS if AGAINST positions earn less than the others with t >= 2 and closing them adds to the yearly result"
+ },
+ "limits": "the news book's history is read many times; model C's run is walk-forward but its recipe was chosen on this period; two years"
+}
