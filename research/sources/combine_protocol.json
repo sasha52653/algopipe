@@ -12,5 +12,68 @@
   "measure": "the position's result over the next 24 hours in model C's direction, against the average coin; AGAINST against model C's other positions, day-clustered t; how much model C's yearly result changes if AGAINST positions are closed",
   "rule": "HELPS if AGAINST positions earn less than the others with t >= 2 and closing them adds to the yearly result"
  },
- "limits": "the news book's history is read many times; model C's run is walk-forward but its recipe was chosen on this period; two years"
+ "limits": "the news book's history is read many times; model C's run is walk-forward but its recipe was chosen on this period; two years",
+ "results, 28 December 2026": {
+  "A portfolio": {
+   "days": "785, 1 October 2024 to 24 November 2026",
+   "correlation": {
+    "by day": 0.005,
+    "by week": 0.045,
+    "halves": [
+     0.04,
+     -0.044
+    ]
+   },
+   "Sharpe whole, first half, second half | worst fall % and worst day % at 20% volatility": {
+    "model C": [
+     2.51,
+     1.75,
+     3.36,
+     15.1,
+     -3.7
+    ],
+    "news book": [
+     2.0,
+     2.02,
+     2.02,
+     14.2,
+     -10.2
+    ],
+    "half and half": [
+     3.18,
+     2.62,
+     3.94,
+     11.6,
+     -7.2
+    ]
+   },
+   "news share of the risk 0.25, 0.75": {
+    "0.25": [
+     3.01,
+     2.31,
+     3.84
+    ],
+    "0.75": [
+     2.69,
+     2.42,
+     3.11
+    ]
+   },
+   "on model C's worst tenth of days": "model C -1.69% a day, the news book +0.16% (other days +0.10%)",
+   "rule": "NOT PROVEN by the rule: the mix is above model C in both halves, but the paired t is 1.19. That t asks whether the news book earns more than model C at equal volatility, which is not the question; what the data show is no relation between the two (0.005 on 785 days, standard error 0.036)"
+  },
+  "B filter": {
+   "how": "model C's decisions before the volatility target, kept from a rerun of the stored walk-forward run (65.04% a year, t 3.69, fall 19.94: the same); 47,090 coin-bars, 4-hour results",
+   "strongest 10%": {
+    "share of model C's coin-bars with such news": "3.1%",
+    "no news": "+6.3 bps a bar",
+    "news agrees": "+9.6 (984)",
+    "news against": "+28.2 (461)",
+    "against v all others": "t +0.5",
+    "closing those": "137.8 against 143.9 % a year before the volatility target and costs"
+   },
+   "strongest 20% and 50%": "against +18.6 and +7.5 bps a bar, others +6.3 and +6.5; closing them costs 8.4 and 7.7",
+   "verdict": "DOES NOT HELP: positions the news points against did not earn less; closing them would cost about 6 of 144"
+  }
+ }
 }
