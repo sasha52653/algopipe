@@ -1,0 +1,10 @@
+{
+ "name": "Upbit's notices added to the present model, translated to English",
+ "frozen": "2026-12-28 17:15 Dubai, before the translated notices were read by a model",
+ "asked": "the user, 28 December 2026: Yes",
+ "data": "Upbit's notice board (trade notices) and its Telegram channel, both already collected with the present sources. Each notice is translated from Korean to English by a language model told to translate literally, keep tickers and names in brackets and add nothing (anthropic/claude-haiku-5.5 through OpenRouter, under a dollar); the model sees only the notice, the translation is stored and never made again. Then the same code as for the other channels (coins, market inputs, outcome), the present English text model",
+ "candidate": "the present net retrained past-only with these rows added, traded on all posts, strongest 10%",
+ "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65, and the Sharpe of April 2024 to June 2025 is not more than 0.10 below base",
+ "also": "the retrained net on the old posts only; the Upbit posts alone; rank correlation of the Upbit rows; how many of them fall within an hour of a NewListingsFeed post on the same coin (the English relay we already have)",
+ "limits": "about 1,100 rows; most listings are already in the data through NewListingsFeed, so this adds earlier and fuller notices, not a new kind of news; retraining alone moves the checking Sharpe by 0.2 to 0.4; a translation by a language model could in principle carry later knowledge: the notices are short fixed forms and the instruction forbids additions, and 30 translations are printed to be read"
+}

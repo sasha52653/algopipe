@@ -2,7 +2,7 @@
 import os, sys
 here = os.path.dirname(os.path.abspath(__file__)); MODE_, E_ = sys.argv[1:3]; O2 = os.path.expanduser("~/algopipe-research/" + os.environ.get("DIR2", "text_more2")); EMB = os.environ.get("EMB", ""); OUT2 = f"{O2}/test"; KEEP = [k for k in os.environ.get("KEEP", "").split(",") if k]; NAME = os.environ.get("NAME", "tg4")                                 # KEEP: only these of the four channels (tg4_combo_protocol.json)
 if MODE_ in ("posts", "prep", "embed"):
-    s = open(f"{here}/news_more.py").read(); a = 'O = os.path.expanduser("~/algopipe-research/text_more")'; assert s.count(a) == 1; exec(s.replace(a, 'O = os.path.expanduser("~/algopipe-research/text_more2")').replace("os.path.abspath(__file__)", repr(f"{here}/news_more.py"))); sys.exit()
+    s = open(f"{here}/news_more.py").read(); a = 'O = os.path.expanduser("~/algopipe-research/text_more")'; assert s.count(a) == 1; exec(s.replace(a, f'O = {O2!r}').replace("os.path.abspath(__file__)", repr(f"{here}/news_more.py"))); sys.exit()
 src = open(f"{here}/why.py").read(); gsrc = open(f"{here}/general.py").read(); sys.argv = ["x", "none", E_]; h_ = repr(f"{here}/why.py"); exec(src[:src.index("def look():")].replace("os.path.abspath(__file__)", h_)); data0 = data
 
 
