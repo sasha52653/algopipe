@@ -7,5 +7,13 @@
  "book": "as news_general: position = 0.12 x mean size of the coin's posts of the last 48 hours (a closed trade counts as zero) x min(1% / 4-hour volatility, 2); hedge spread over the 20 most traded coins; fills at Hyperliquid's impact bid and ask in the minute after the decision, 4.5 bps fee, funding",
  "judged": "against news_general over the same days: ADOPT the exit if after 60 days this book's net result is above news_general's with a paired t of daily differences of 1.65 or more; DROP it if after 30 days the t is -1.5 or less. Until then news_general stays as it is",
  "known differences from the backtest": "the hedge group is the 20 most traded coins on Hyperliquid at the hour, not Binance's ranking of the day before; decisions come about 8 minutes after the hour; a coin without a Binance contract cannot be measured and is held 48 hours",
- "depends on": "news_general's posts file, news_jump's quote recorder, Binance's public hourly bars"
+ "depends on": "news_general's posts file, news_jump's quote recorder, Binance's public hourly bars",
+ "started": {
+  "at": "2026-12-29 04:28 UTC",
+  "code": "2dada04",
+  "dir": "~/algopipe-news5",
+  "first entry": "the close of 08:00 UTC, 29 December 2026",
+  "cron": "tick at minute 8 of every hour, status at minute 52 every 4 hours",
+  "check before the start": "live bars and the measure on one coin (ZEC: +0.47 units, flow -0.55); four unit tests of the measure"
+ }
 }
