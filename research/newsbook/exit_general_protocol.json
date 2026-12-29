@@ -4,12 +4,104 @@
  "asked": "the user, 29 December 2026: lets find a better exit strategy for the news bot",
  "why a short list": "exits were searched three times on the older books (stops and targets; a learned exit; 1,936 combinations): the fixed 24 hours stayed, with two leading candidates never judged on other trades. The present book trades a different set (the strongest 10% of the present net, with the five channels). A new wide search on it would only find luck; a short list set beforehand can be judged",
  "trades": "the present net's strongest 10% (cut from the year before), April 2024 to 24 November 2026, coins on Hyperliquid; the hourly engine of exit_combo.py (Binance hours, Hyperliquid half-spreads, fees, hedge, the same sizes)",
- "rules": {"base": "24 hours", "hold 12h": "", "hold 48h": "", "hold 72h": "", "stop 2": "out when 2 units down against the hedge, limit 24 h (the best stop of exits_protocol.json)",
+ "rules": {
+  "base": "24 hours",
+  "hold 12h": "",
+  "hold 48h": "",
+  "hold 72h": "",
+  "stop 2": "out when 2 units down against the hedge, limit 24 h (the best stop of exits_protocol.json)",
   "flow exit": "out when the 12-hour taker flow is against the trade and it is 0.5 units down or 1 unit up, limit 48 h (the best of exit_combo_protocol.json for news_market)",
   "giveback": "after 24 hours stay until the whole move since the post is given back, limit 72 h (the best of exit_combo_protocol.json for news_jump)",
-  "shorts 48h": "shorts 48 hours, longs 24"},
+  "shorts 48h": "shorts 48 hours, longs 24"
+ },
  "choose": "the rule with the best Sharpe from April 2024 to June 2025",
  "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65",
  "also": "where the result of a trade comes, hour by hour, for longs and shorts; what trades do after being 1 unit down or up at 6 hours",
- "limits": "about half of these posts were also in the older books' trades of 2024-26, on which the two candidates were found: not a clean second sample; seven tries"
+ "limits": "about half of these posts were also in the older books' trades of 2024-26, on which the two candidates were found: not a clean second sample; seven tries",
+ "results, 29 December 2026": {
+  "trades": "3,370 (1,454 longs, 1,916 shorts), 968 days; the hourly engine gives the base 1.49 where the 4-hour book of general_protocol.json gives 2.00 (other prices and costs; the comparison of exits is within this engine)",
+  "Sharpe choosing, checking, whole | hours held | t against base, checking": {
+   "base 24h": [
+    1.32,
+    1.67,
+    1.49,
+    24.0,
+    null
+   ],
+   "hold 12h": [
+    0.25,
+    1.31,
+    0.72,
+    12.0,
+    -0.63
+   ],
+   "hold 48h": [
+    0.73,
+    1.26,
+    0.99,
+    48.0,
+    -0.85
+   ],
+   "hold 72h": [
+    0.65,
+    1.14,
+    0.87,
+    72.0,
+    -0.88
+   ],
+   "stop 2": [
+    1.46,
+    1.88,
+    1.67,
+    23.4,
+    0.94
+   ],
+   "flow exit": [
+    1.22,
+    2.49,
+    1.8,
+    31.8,
+    1.49
+   ],
+   "giveback": [
+    1.23,
+    1.43,
+    1.33,
+    45.5,
+    -0.42
+   ],
+   "shorts 48h": [
+    0.64,
+    1.43,
+    1.02,
+    37.6,
+    -0.55
+   ]
+  },
+  "chosen on the first period": "stop 2; in the second 1.88 against 1.67, t 0.94",
+  "verdict": "NOT BETTER: 24 hours stays",
+  "where the result comes, units of the daily move": {
+   "all": {
+    "6h": 0.096,
+    "12h": 0.144,
+    "24h": 0.25,
+    "36h": 0.25,
+    "48h": 0.279,
+    "72h": 0.291
+   },
+   "longs 24h, 72h": [
+    0.245,
+    0.358
+   ],
+   "shorts 24h, 72h": [
+    0.253,
+    0.24
+   ]
+  },
+  "after 6 hours": {
+   "1 unit or more down (92 trades)": "6 to 24 h -0.003, 24 to 48 h -0.031",
+   "between (3,093)": "+0.130, +0.042",
+   "1 unit or more up (185)": "+0.626, then -0.149"
+  }
+ }
 }
