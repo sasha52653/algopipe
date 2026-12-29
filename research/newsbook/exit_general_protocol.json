@@ -1,0 +1,15 @@
+{
+ "name": "exits for the present news book (news_general): the earlier candidates on its own trades",
+ "frozen": "2026-12-29 08:40 Dubai, before any exit was run on these trades",
+ "asked": "the user, 29 December 2026: lets find a better exit strategy for the news bot",
+ "why a short list": "exits were searched three times on the older books (stops and targets; a learned exit; 1,936 combinations): the fixed 24 hours stayed, with two leading candidates never judged on other trades. The present book trades a different set (the strongest 10% of the present net, with the five channels). A new wide search on it would only find luck; a short list set beforehand can be judged",
+ "trades": "the present net's strongest 10% (cut from the year before), April 2024 to 24 November 2026, coins on Hyperliquid; the hourly engine of exit_combo.py (Binance hours, Hyperliquid half-spreads, fees, hedge, the same sizes)",
+ "rules": {"base": "24 hours", "hold 12h": "", "hold 48h": "", "hold 72h": "", "stop 2": "out when 2 units down against the hedge, limit 24 h (the best stop of exits_protocol.json)",
+  "flow exit": "out when the 12-hour taker flow is against the trade and it is 0.5 units down or 1 unit up, limit 48 h (the best of exit_combo_protocol.json for news_market)",
+  "giveback": "after 24 hours stay until the whole move since the post is given back, limit 72 h (the best of exit_combo_protocol.json for news_jump)",
+  "shorts 48h": "shorts 48 hours, longs 24"},
+ "choose": "the rule with the best Sharpe from April 2024 to June 2025",
+ "check": "July 2025 to 24 November 2026: BETTER if its Sharpe is above base and the paired equal-volatility t >= 1.65",
+ "also": "where the result of a trade comes, hour by hour, for longs and shorts; what trades do after being 1 unit down or up at 6 hours",
+ "limits": "about half of these posts were also in the older books' trades of 2024-26, on which the two candidates were found: not a clean second sample; seven tries"
+}
