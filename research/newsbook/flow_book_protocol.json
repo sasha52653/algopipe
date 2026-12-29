@@ -1,0 +1,11 @@
+{
+ "name": "news_general_flow: the news_general paper book with the flow exit",
+ "frozen": "2026-12-29 09:10 Dubai, before the book started",
+ "asked": "the user, 29 December 2026: ok test flow exit",
+ "entries": "exactly news_general's: every post it trades (its posts.jsonl, the same score and size), from the first 4-hour close after this book's start",
+ "exit": "checked at every full hour from the first hour after entry: out when the 12-hour taker flow on Binance is against the trade (its z-score over the last 168 hours, in the trade's direction, below -0.5) and the trade is 0.5 units or more down or 1 unit or more up; otherwise out after 48 hours. Unit: the coin's hourly move over the last 720 hours at entry, times root 24; the trade's result is the coin's move on Binance since the entry hour less the move of the 20 most traded Hyperliquid coins. As exit_general_protocol.json (flow exit), on live data",
+ "book": "as news_general: position = 0.12 x mean size of the coin's posts of the last 48 hours (a closed trade counts as zero) x min(1% / 4-hour volatility, 2); hedge spread over the 20 most traded coins; fills at Hyperliquid's impact bid and ask in the minute after the decision, 4.5 bps fee, funding",
+ "judged": "against news_general over the same days: ADOPT the exit if after 60 days this book's net result is above news_general's with a paired t of daily differences of 1.65 or more; DROP it if after 30 days the t is -1.5 or less. Until then news_general stays as it is",
+ "known differences from the backtest": "the hedge group is the 20 most traded coins on Hyperliquid at the hour, not Binance's ranking of the day before; decisions come about 8 minutes after the hour; a coin without a Binance contract cannot be measured and is held 48 hours",
+ "depends on": "news_general's posts file, news_jump's quote recorder, Binance's public hourly bars"
+}
