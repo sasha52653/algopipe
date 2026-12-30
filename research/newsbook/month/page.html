@@ -1,0 +1,229 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+.nb{color:var(--color-fg);font-family:var(--font-anthropic-sans);display:flex;flex-direction:column;gap:var(--cds-gap-xl)}
+.nb-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:clamp(26px,4vw,36px);line-height:1.15;margin:0 0 var(--cds-gap-sm);text-wrap:balance}
+.nb-lede{margin:0;max-width:72ch;line-height:1.55;font-size:var(--cds-font-size-body)}
+.nb-lede + .nb-lede{margin-top:var(--cds-gap-sm)}
+.nb-lede b{font-weight:var(--cds-font-weight-medium);font-variant-numeric:tabular-nums}
+.nb-muted{color:var(--color-fg-muted)}
+.nb-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-block:1px solid var(--color-border-line)}
+.nb-fact{padding:var(--cds-pad-md) var(--cds-pad-md) var(--cds-pad-md) 0}
+.nb-fact dt{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin:0 0 4px}
+.nb-fact dd{margin:0;font-size:var(--cds-font-size-title);font-variant-numeric:tabular-nums;white-space:nowrap}
+.nb-fact p{margin:4px 0 0;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);line-height:1.4}
+.nb-h{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:0 0 4px;text-wrap:balance}
+.nb-sub{margin:0 0 var(--cds-gap-md);font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);line-height:1.5;max-width:80ch}
+.nb-work{display:flex;flex-wrap:wrap;gap:var(--cds-gap-lg);align-items:flex-start}
+.nb-list{flex:1 1 300px;min-width:0}
+.nb-detail{flex:3 1 480px;min-width:0;background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg)}
+.nb-tools{display:flex;gap:var(--cds-gap-sm);flex-wrap:wrap;margin-bottom:var(--cds-gap-sm)}
+.nb-scroll{max-height:720px;overflow:auto;border:1px solid var(--color-border-line);border-radius:var(--cds-radius)}
+@media (max-width:760px){.nb-scroll{max-height:300px}}
+.nb-table{border-collapse:collapse;width:100%;font-size:var(--cds-font-size-caption);font-variant-numeric:tabular-nums}
+.nb-table th{position:sticky;top:0;background:var(--color-panel);text-align:left;font-weight:var(--cds-font-weight-medium);color:var(--color-fg-muted);padding:8px;border-bottom:1px solid var(--color-border-line);z-index:1}
+.nb-table td{padding:8px;border-bottom:1px solid var(--color-border-line);white-space:nowrap}
+.nb-table .nb-num{text-align:right}
+.nb-table tbody tr{cursor:pointer}
+.nb-table tbody tr:hover{background:color-mix(in srgb,var(--color-fg) 5%,transparent)}
+.nb-table tbody tr.nb-on{background:color-mix(in srgb,var(--color-fg) 10%,transparent)}
+.nb-table tbody tr:focus-visible{outline:2px solid var(--color-fg);outline-offset:-2px}
+.nb-good{color:var(--color-ok)}.nb-bad{color:var(--color-bad)}
+.nb-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--cds-gap-sm);align-items:center;margin-bottom:var(--cds-gap-sm)}
+.nb-btn{font:inherit;font-size:var(--cds-font-size-caption);color:var(--color-fg);background:transparent;border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:6px 12px;cursor:pointer}
+.nb-btn[aria-pressed="true"]{background:var(--color-fg);color:var(--color-bg);border-color:var(--color-fg)}
+.nb-btn:focus-visible{outline:2px solid var(--color-fg);outline-offset:2px}
+.nb-group{display:flex;gap:6px;flex-wrap:wrap}
+.nb-chart{position:relative;min-height:340px}
+.nb-eq{position:relative;min-height:240px}
+.nb-chart text,.nb-eq text{fill:var(--cds-text-secondary);font-size:var(--cds-font-size-caption);font-family:var(--font-anthropic-sans)}
+.nb-tip{position:absolute;pointer-events:none;background:var(--cds-surface-popover);border:1px solid var(--cds-border);box-shadow:var(--cds-shadow-popover);border-radius:var(--cds-radius);padding:8px 10px;font-size:var(--cds-font-size-caption);line-height:1.45;max-width:250px;color:var(--color-fg);z-index:3}
+.nb-tip span{color:var(--cds-text-secondary)}
+.nb-key{display:flex;flex-wrap:wrap;gap:6px var(--cds-gap-lg);font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin:var(--cds-gap-sm) 0 0}
+.nb-key svg{vertical-align:-2px;margin-right:5px}
+.nb-posts{list-style:none;margin:var(--cds-gap-lg) 0 0;padding:0}
+.nb-posts li{border-top:1px solid var(--color-border-line);padding:var(--cds-pad-md) 0}
+.nb-posts h4{margin:0 0 4px;font-size:var(--cds-font-size-body);font-weight:var(--cds-font-weight-medium);line-height:1.4;overflow-wrap:anywhere}
+.nb-posts p{margin:0 0 4px;font-size:var(--cds-font-size-caption);line-height:1.5;color:var(--color-fg-muted);overflow-wrap:anywhere}
+.nb-posts a{color:inherit}
+.nb-notes summary{cursor:pointer;font-weight:var(--cds-font-weight-medium)}
+.nb-notes li{margin:6px 0;line-height:1.55;max-width:80ch}
+</style>
+<div class="nb">
+  <header id="top">
+    <h1 class="nb-title">The news bot, replayed on December's news</h1>
+    <p class="nb-lede">From 30 November to 30 December 2026 the bot's rules would have changed the account by <b data-draw="s-net" data-source="totals" data-field="net" data-row="0">—</b> after costs. It made <b data-draw="s-trades" data-source="totals" data-field="trades" data-row="0">—</b> trades and <b data-draw="s-wins" data-source="totals" data-field="wins" data-row="0">—</b> of them made money.</p>
+    <p class="nb-lede nb-muted">A few trades carry the month: the best five add up to <b data-draw="s-top" data-source="totals" data-field="top5" data-row="0">—</b>. The model was trained on data up to 24 November, so it had not seen any of this. One month is still a small sample.</p>
+  </header>
+
+  <dl class="nb-facts" id="facts">
+    <div class="nb-fact" id="fact-short"><dt>Shorts</dt><dd data-draw="f-short" data-source="totals" data-field="shorts" data-row="0">—</dd><p><span data-draw="n-short" data-source="totals" data-field="n_shorts" data-row="0">—</span> trades</p></div>
+    <div class="nb-fact" id="fact-long"><dt>Longs</dt><dd data-draw="f-long" data-source="totals" data-field="longs" data-row="0">—</dd><p><span data-draw="n-long" data-source="totals" data-field="n_longs" data-row="0">—</span> trades</p></div>
+    <div class="nb-fact" id="fact-korea"><dt>Trades on Upbit or Bithumb news</dt><dd data-draw="f-korea" data-source="totals" data-field="korean" data-row="0">—</dd><p><span data-draw="n-korea" data-source="totals" data-field="n_korean" data-row="0">—</span> trades</p></div>
+    <div class="nb-fact" id="fact-fall"><dt>Worst fall on the way</dt><dd data-draw="f-fall" data-source="totals" data-field="fall" data-row="0">—</dd><p>from a peak, measured every 4 hours</p></div>
+  </dl>
+
+  <section id="trades-section">
+    <h2 class="nb-h" id="trades-title">Every trade, with the news behind it</h2>
+    <p class="nb-sub">Pick a trade to see the coin's price and the posts that triggered it. Results are in percent of the account, after fees, spread and funding, before the hedge. All times are Dubai time.</p>
+    <div class="nb-work">
+      <div class="nb-list" id="trade-list">
+        <div class="nb-tools">
+          <select class="dash-select" id="nb-sort" aria-label="Order of the trades"><option value="time">By date</option><option value="best">Best first</option><option value="worst">Worst first</option></select>
+          <select class="dash-select" data-draw="coins" data-source="trades" aria-label="Coin"></select>
+        </div>
+        <div class="nb-scroll">
+          <table class="nb-table" id="trade-table" data-source="trades" data-row-key="id">
+            <thead><tr><th data-field="id">#</th><th>Opened</th><th data-field="coin">Coin</th><th data-field="side">Side</th><th class="nb-num" data-field="result">Result</th></tr></thead>
+            <tbody data-draw="rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="nb-detail" id="trade-detail">
+        <div class="nb-bar">
+          <h3 class="nb-h" id="trade-name" data-draw="name" data-source="trades">—</h3>
+          <div class="nb-group">
+            <button type="button" class="nb-btn nb-step" data-step="-1">Previous</button>
+            <button type="button" class="nb-btn nb-step" data-step="1">Next</button>
+          </div>
+        </div>
+        <p class="nb-sub" data-draw="facts" data-source="trades">—</p>
+        <div class="nb-group" role="group" aria-label="Period shown">
+          <button type="button" class="nb-btn nb-span" data-span="trade" aria-pressed="true">This trade</button>
+          <button type="button" class="nb-btn nb-span" data-span="month" aria-pressed="false">Whole month</button>
+        </div>
+        <div class="nb-chart" id="price-chart" data-draw="price" data-source="prices trades posts"></div>
+        <div class="nb-key" aria-hidden="true">
+          <span><svg width="12" height="12"><circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>news post</span>
+          <span><svg width="12" height="12"><path d="M6 1L11 11H1Z" fill="currentColor"/></svg>trade opened (up: long, down: short)</span>
+          <span><svg width="12" height="12"><rect x="2" y="2" width="8" height="8" fill="currentColor"/></svg>trade closed</span>
+          <span>shaded: time in the trade</span>
+        </div>
+        <ul class="nb-posts" id="post-list" data-draw="posts" data-source="posts"></ul>
+        <button type="button" class="nb-btn" id="nb-more" hidden>Show all posts of this trade</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="equity" data-embeddable>
+    <h2 class="nb-h">The account over the month</h2>
+    <p class="nb-sub">Running result in percent of the account, after costs and with the hedge.</p>
+    <div class="nb-eq" data-draw="equity" data-source="ledger"></div>
+  </section>
+
+  <details class="nb-notes" id="method">
+    <summary>How the replay works and what it leaves out</summary>
+    <ul>
+      <li>Every 4 hours the model scores the new posts that name a coin. It trades only when the score is 1.12 or stronger in either direction. A positive score means it expects the coin to beat the market over the next 24 hours.</li>
+      <li>Each signal is held for 24 hours. More signals on the same coin extend or resize the position, so one trade can last longer and have many posts behind it.</li>
+      <li>Trades open and close about 5 minutes after a 4-hour close, at Hyperliquid prices. Costs are a 0.045% fee, each coin's own typical spread, and the actual hourly funding.</li>
+      <li>The spread was measured in the last week of December and applied to the whole month. Large moves right after news may have cost more.</li>
+      <li>The net long or short amount is hedged across the 20 most traded coins. The hedge is in the account's line, not in the single trades.</li>
+      <li>Signals on coins that do not trade on Hyperliquid were skipped: 72 of 238.</li>
+      <li>Posts that their channel had edited by the time they were collected are left out.</li>
+      <li>The live paper book uses a model retrained on 24 December, so its trades since then differ from these.</li>
+    </ul>
+  </details>
+</div>
+<script>
+const num = (v) => +v, pct = (v, d = 2) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%', DU = 4 * 3600e3;
+const when = (s) => new Date(s), fmt = (f) => { const g = d3.utcFormat(f); return (d) => g(new Date(+d + DU)); }, dm = fmt('%-d %b'), dmh = fmt('%-d %b %H:%M'), hm = fmt('%H:%M');
+const price = (v) => v >= 1000 ? d3.format(',.0f')(v) : (+v.toPrecision(4)).toLocaleString('en-US', {maximumSignificantDigits: 4, maximumFractionDigits: 12});
+const col = (s) => s === 'long' ? dash.colors[0] : dash.colors[1];
+const S = {id: null, sort: 'time', coin: '', span: 'trade', all: false};
+
+dash.calc('totals', {title: 'Totals of the month', description: 'Sums over the 4-hourly ledger and the trades, in percent of the account', inputs: ['ledger', 'trades'], fn: (ledger, trades) => {
+  const sum = (a) => +a.reduce((s, x) => s + x.result, 0).toFixed(2); let peak = 0, fall = 0;
+  ledger.forEach((x) => { peak = Math.max(peak, x.total); fall = Math.max(fall, peak - x.total); });
+  const L = trades.filter((t) => t.side === 'long'), H = trades.filter((t) => t.side === 'short'), K = trades.filter((t) => t.korean === 'yes');
+  const best = trades.slice().sort((a, b) => b.result - a.result).slice(0, 5);
+  return [{net: ledger.length ? +ledger[ledger.length - 1].total.toFixed(2) : null, trades: trades.length, wins: trades.filter((t) => t.result > 0).length, top5: sum(best), longs: sum(L), n_longs: L.length, shorts: sum(H), n_shorts: H.length, korean: sum(K), n_korean: K.length, fall: +(-fall).toFixed(2)}];
+}});
+const one = (name, key, f) => dash.draw(name, (el) => { const g = dash.data('totals'), v = g.status === 'ok' && g.data ? g.data[0][key] : null; el.textContent = v == null ? '—' : f(v); });
+const p1 = (v) => pct(v, 1), n0 = (v) => String(v);
+[['s-net', 'net', p1], ['s-trades', 'trades', n0], ['s-wins', 'wins', n0], ['s-top', 'top5', p1], ['f-short', 'shorts', p1], ['n-short', 'n_shorts', n0], ['f-long', 'longs', p1], ['n-long', 'n_longs', n0], ['f-korea', 'korean', p1], ['n-korea', 'n_korean', n0], ['f-fall', 'fall', p1]].forEach((a) => one(...a));
+
+const trades = () => { const g = dash.data('trades'); return g.status === 'ok' ? g.data : []; };
+const shown = () => { let r = trades().filter((t) => !S.coin || t.coin === S.coin); if (S.sort !== 'time') r = r.slice().sort((a, b) => S.sort === 'best' ? b.result - a.result : a.result - b.result); return r; };
+const picked = () => { const T = trades(); return T.find((t) => t.id === S.id) || T.slice().sort((a, b) => b.result - a.result)[0]; };
+const redraw = () => { ['rows', 'name', 'facts', 'price', 'posts'].forEach((n) => dash.draw(n)); more(); };
+const choose = (id) => { S.id = id; S.all = false; redraw(); };
+
+dash.draw('coins', (sel) => {
+  const by = d3.rollups(trades(), (v) => v.length, (t) => t.coin).sort((a, b) => d3.ascending(a[0], b[0]));
+  sel.replaceChildren(new Option('All coins', ''), ...by.map(([c, n]) => new Option(`${c} (${n})`, c))); sel.value = S.coin;
+  sel.onchange = () => { S.coin = sel.value; const r = shown(); if (r.length && !r.some((t) => t.id === (picked() || {}).id)) S.id = r[0].id; S.all = false; redraw(); };
+});
+dash.draw('rows', (tb) => {
+  const now = picked();
+  tb.replaceChildren(...shown().map((t) => {
+    const tr = document.createElement('tr'); tr.dataset.key = t.id; tr.tabIndex = 0; if (now && t.id === now.id) { tr.className = 'nb-on'; tr.setAttribute('aria-current', 'true'); }
+    [[t.id], [dm(when(t.opened))], [t.coin], [t.side], [pct(t.result), 'nb-num ' + (t.result > 0 ? 'nb-good' : 'nb-bad')]].forEach(([v, c]) => { const td = document.createElement('td'); td.textContent = v; if (c) td.className = c; tr.append(td); });
+    tr.onclick = () => choose(t.id); tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(t.id); } }; return tr;
+  }));
+});
+dash.draw('name', (el) => { const t = picked(); if (!t) { el.textContent = '—'; return; } const r = document.createElement('span'); r.textContent = pct(t.result); r.className = t.result > 0 ? 'nb-good' : 'nb-bad'; el.replaceChildren(`${t.coin} ${t.side}, `, r); });
+dash.draw('facts', (el) => { const t = picked(); if (!t) { el.textContent = '—'; return; }
+  el.textContent = `Opened ${dmh(when(t.opened))} at $${price(t.entry)}, closed ${dmh(when(t.closed))} at $${price(t.exit)} (${t.hours} hours). The price moved ${Math.abs(t.move).toFixed(1)}% ${t.move >= 0 ? 'in the trade’s favour' : 'against the trade'}. Largest size ${t.size.toFixed(1)}% of the account.`; });
+
+dash.draw('price', (box) => {
+  const g = dash.data('prices'), t = picked(), W = box.clientWidth; box.replaceChildren();
+  if (g.status === 'error') { box.textContent = 'The prices did not load.'; return; } if (g.status !== 'ok' || !t || !W) return;
+  const all = g.data.filter((r) => r.coin === t.coin).map((r) => ({t: when(num(r.time) * 1000), o: num(r.open), h: num(r.high), l: num(r.low), c: num(r.close)})); if (!all.length) return;
+  const H = 340, m = {t: 14, b: 26, l: 8, r: 60}, month = S.span === 'month', o = when(t.opened), c = when(t.closed), lo = +when('2026-11-30T00:00Z'), hi = +when('2026-12-30T05:00Z');
+  const x0 = month ? lo : Math.max(+all[0].t, +o - 24 * 3600e3), x1 = month ? hi : Math.min(hi, +c + 24 * 3600e3), D = all.filter((d) => +d.t >= x0 && +d.t <= x1);
+  const mine = trades().filter((q) => q.coin === t.coin && +when(q.closed) >= x0 && +when(q.opened) <= x1), pg = dash.data('posts'), ids = new Set(mine.map((q) => q.id)), P = (pg.status === 'ok' ? pg.data : []).filter((p) => (month ? ids.has(p.trade) : p.trade === t.id) && +when(p.published) >= x0);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', `${t.coin} price with the ${t.side} opened ${dmh(o)} at ${price(t.entry)} and closed ${dmh(c)} at ${price(t.exit)}`); box.append(svg.node());
+  const y = d3.scaleLinear([d3.min(D, (d) => d.l), d3.max(D, (d) => d.h)], [H - m.b, m.t]).nice(5), yt = y.ticks(5);
+  const probe = svg.append('text').style('opacity', 0); m.r = 14 + d3.max(yt, (v) => { probe.text(price(v)); return probe.node().getComputedTextLength(); }); probe.remove();
+  const x = d3.scaleUtc([x0, x1], [m.l, W - m.r]), days = d3.utcDay.range(new Date(x0), new Date(x1 + DU)).map((d) => new Date(+d - DU)).filter((d) => +d >= x0), step = Math.max(1, Math.ceil(days.length * 56 / (W - m.l - m.r)));
+  svg.append('g').selectAll('line').data(yt).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).style('stroke', 'var(--cds-chart-grid)');
+  svg.append('g').selectAll('text').data(yt).join('text').attr('x', W - m.r + 8).attr('y', y).attr('dy', '.32em').text(price);
+  svg.append('g').selectAll('text').data(days.filter((d, i) => i % step === 0 && x(d) > 20 && x(d) < W - m.r - 16)).join('text').attr('x', (d) => x(d)).attr('y', H - 6).attr('text-anchor', 'middle').text(dm);
+  mine.forEach((q) => { const a = Math.max(x0, +when(q.opened)), b = Math.min(x1, +when(q.closed)); svg.append('rect').attr('x', x(a)).attr('width', Math.max(1, x(b) - x(a))).attr('y', m.t).attr('height', H - m.b - m.t).style('fill', col(q.side)).style('opacity', q.id === t.id ? .16 : .06); });
+  if (month) svg.append('path').attr('d', d3.line((d) => x(d.t), (d) => y(d.c))(D)).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.25);
+  else { const w = Math.max(1, (x(3600e3 + x0) - x(x0)) * .62), k = svg.append('g').selectAll('g').data(D).join('g').attr('transform', (d) => `translate(${x(+d.t + 1800e3)},0)`);
+    k.append('line').attr('y1', (d) => y(d.h)).attr('y2', (d) => y(d.l)).style('stroke', 'var(--cds-text-secondary)');
+    k.append('rect').attr('x', -w / 2).attr('width', w).attr('y', (d) => y(Math.max(d.o, d.c))).attr('height', (d) => Math.max(1, Math.abs(y(d.o) - y(d.c)))).style('fill', (d) => d.c >= d.o ? 'var(--color-panel)' : 'var(--cds-text-secondary)').style('stroke', 'var(--cds-text-secondary)'); }
+  const at = (d) => { const i = Math.max(0, d3.bisector((q) => q.t).right(all, d) - 1); return all[i].c; };
+  svg.append('g').selectAll('circle').data(P).join('circle').attr('cx', (p) => x(when(p.published))).attr('cy', (p) => y(at(when(p.published)))).attr('r', 4.5).style('fill', 'var(--color-panel)').style('stroke', (p) => p.score > 0 ? dash.colors[0] : dash.colors[1]).style('stroke-width', 2);
+  mine.forEach((q) => { const a = when(q.opened), b = when(q.closed), big = q.id === t.id ? 1 : .7;
+    if (q.id === t.id) svg.append('line').attr('x1', x(a)).attr('y1', y(q.entry)).attr('x2', x(b)).attr('y2', y(q.exit)).style('stroke', col(q.side)).style('stroke-width', 1.5).style('stroke-dasharray', '4 3');
+    if (+a >= x0) svg.append('path').attr('d', d3.symbol(d3.symbolTriangle, 110 * big)()).attr('transform', `translate(${x(a)},${y(q.entry)}) rotate(${q.side === 'long' ? 0 : 180})`).style('fill', col(q.side)).style('stroke', 'var(--color-panel)').style('stroke-width', 1.5);
+    svg.append('path').attr('d', d3.symbol(d3.symbolSquare, 80 * big)()).attr('transform', `translate(${x(b)},${y(q.exit)})`).style('fill', col(q.side)).style('stroke', 'var(--color-panel)').style('stroke-width', 1.5); });
+  const cross = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-reference)').style('display', 'none'), tip = document.createElement('div'); tip.className = 'nb-tip'; tip.hidden = true; box.append(tip);
+  const line = (s, soft) => { const d = document.createElement(soft ? 'span' : 'div'); d.textContent = s; if (!soft) return d; const w = document.createElement('div'); w.append(d); return w; };
+  svg.on('pointermove', (e) => { const [px, py] = d3.pointer(e), tm = +x.invert(Math.min(Math.max(px, m.l), W - m.r)); let near = null, nd = 14; P.forEach((p) => { const d = Math.hypot(x(when(p.published)) - px, y(at(when(p.published))) - py); if (d < nd) { nd = d; near = p; } });
+    const d = D[Math.max(0, d3.bisector((q) => +q.t).right(D, tm) - 1)]; if (!d) return; cross.style('display', null).attr('x1', px).attr('x2', px);
+    tip.replaceChildren(...(near ? [line(`${dmh(when(near.published))}, ${near.source}`, true), line(near.headline), line(`score ${near.score > 0 ? '+' : '−'}${Math.abs(near.score).toFixed(2)}`, true)] : [line(dmh(d.t), true), line(`$${price(d.c)}`)])); tip.hidden = false;
+    const w = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(W - w, px + 14 + w > W ? px - w - 14 : px + 14)) + 'px'; tip.style.top = Math.max(0, Math.min(H - tip.offsetHeight, py + 12)) + 'px'; }).on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); });
+});
+
+dash.draw('posts', (ul) => {
+  const g = dash.data('posts'), t = picked(); ul.replaceChildren(); if (g.status === 'error') { ul.textContent = 'The news items did not load.'; return; } if (g.status !== 'ok' || !t) return;
+  const all = g.data.filter((p) => p.trade === t.id);
+  (S.all ? all : all.slice(0, 5)).forEach((p) => { const li = document.createElement('li'), h = document.createElement('h4'), a = document.createElement('a');
+    if (/^https?:\/\//.test(p.url)) { a.href = p.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = p.headline; h.append(a); } else h.textContent = p.headline;
+    const b = document.createElement('p'); b.textContent = p.excerpt; const q = document.createElement('p'); q.textContent = `${p.source}, ${dmh(when(p.published))}. Model’s score ${p.score > 0 ? '+' : '−'}${Math.abs(p.score).toFixed(2)}: expects the coin to ${p.score > 0 ? 'beat' : 'lag'} the market. Traded at the ${hm(when(p.decided))} close.`;
+    li.append(h); if (p.excerpt) li.append(b); li.append(q); ul.append(li); });
+});
+const more = () => { const g = dash.data('posts'), t = picked(), n = g.status === 'ok' && t ? g.data.filter((p) => p.trade === t.id).length : 0; document.querySelectorAll('#nb-more').forEach((b) => { b.hidden = S.all || n <= 5; }); };
+dash.onData(more);
+document.querySelectorAll('#nb-more').forEach((b) => b.addEventListener('click', () => { S.all = true; dash.draw('posts'); more(); }));
+document.querySelectorAll('#nb-sort').forEach((s) => s.addEventListener('change', () => { S.sort = s.value; dash.draw('rows'); }));
+document.querySelectorAll('.nb-step').forEach((b) => b.addEventListener('click', () => { const r = shown(), t = picked(); if (!r.length || !t) return; const i = r.findIndex((q) => q.id === t.id); choose(r[(i + +b.dataset.step + r.length) % r.length].id); }));
+document.querySelectorAll('.nb-span').forEach((b) => b.addEventListener('click', () => { S.span = b.dataset.span; document.querySelectorAll('.nb-span').forEach((q) => q.setAttribute('aria-pressed', String(q === b))); dash.draw('price'); }));
+
+dash.draw('equity', (box) => {
+  const g = dash.data('ledger'), W = box.clientWidth; box.replaceChildren(); if (g.status === 'error') { box.textContent = 'The account data did not load.'; return; } if (g.status !== 'ok' || !W) return;
+  const D = g.data.map((d) => ({t: when(d.time), v: d.total, size: d.size})), H = 240, m = {t: 12, b: 26, l: 8, r: 56}, x = d3.scaleUtc(d3.extent(D, (d) => d.t), [m.l, W - m.r]), y = d3.scaleLinear([Math.min(0, d3.min(D, (d) => d.v)), d3.max(D, (d) => d.v)], [H - m.b, m.t]).nice(5), yt = y.ticks(5);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', `Running result, ending at ${pct(D[D.length - 1].v, 1)}`); box.append(svg.node());
+  svg.append('g').selectAll('line').data(yt).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).style('stroke', (v) => v === 0 ? 'var(--cds-chart-axis)' : 'var(--cds-chart-grid)');
+  svg.append('g').selectAll('text').data(yt).join('text').attr('x', W - m.r + 8).attr('y', y).attr('dy', '.32em').text((v) => v === 0 ? '0%' : pct(v, 0));
+  const days = d3.utcDay.range(new Date(+D[0].t), new Date(+D[D.length - 1].t + DU)).map((d) => new Date(+d - DU)).filter((d) => +d >= +D[0].t), step = Math.ceil(days.length * 60 / (W - m.l - m.r));
+  svg.append('g').selectAll('text').data(days.filter((d, i) => i % step === 0 && x(d) > 20 && x(d) < W - m.r - 10)).join('text').attr('x', (d) => x(d)).attr('y', H - 6).attr('text-anchor', 'middle').text(dm);
+  svg.append('path').attr('d', d3.line((d) => x(d.t), (d) => y(d.v))(D)).style('fill', 'none').style('stroke', dash.colors[0]).style('stroke-width', 2);
+  const dot = svg.append('circle').attr('r', 4).style('fill', dash.colors[0]).style('display', 'none'), tip = document.createElement('div'); tip.className = 'nb-tip'; tip.hidden = true; box.append(tip);
+  svg.on('pointermove', (e) => { const [px] = d3.pointer(e), d = D[d3.bisector((q) => +q.t).center(D, +x.invert(px))]; dot.style('display', null).attr('cx', x(d.t)).attr('cy', y(d.v)); const a = document.createElement('span'), b = document.createElement('div'), c = document.createElement('span'); a.textContent = dmh(d.t); b.textContent = pct(d.v); c.textContent = `in trades ${d.size.toFixed(0)}% of the account`; tip.replaceChildren(a, b, c); tip.hidden = false; const w = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(W - w, x(d.t) + 12 + w > W ? x(d.t) - w - 12 : x(d.t) + 12)) + 'px'; tip.style.top = '8px'; }).on('pointerleave', () => { tip.hidden = true; dot.style('display', 'none'); });
+});
+</script>
