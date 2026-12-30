@@ -53,7 +53,7 @@
   <header id="top">
     <h1 class="nb-title">The news bot, replayed on December's news</h1>
     <p class="nb-lede">From 30 November to 30 December 2026 the bot's rules would have changed the account by <b data-draw="s-net" data-source="totals" data-field="net" data-row="0">—</b> after costs. It made <b data-draw="s-trades" data-source="totals" data-field="trades" data-row="0">—</b> trades and <b data-draw="s-wins" data-source="totals" data-field="wins" data-row="0">—</b> of them made money.</p>
-    <p class="nb-lede nb-muted">A few trades carry the month: the best five add up to <b data-draw="s-top" data-source="totals" data-field="top5" data-row="0">—</b>. The model was trained on data up to 24 November, so it had not seen any of this. One month is still a small sample.</p>
+    <p class="nb-lede nb-muted">All of the gain came early: the account peaked at <b data-draw="s-peak" data-source="totals" data-field="peak" data-row="0">—</b> on 9 December and has slipped since. A few trades carry the month: the best five add up to <b data-draw="s-top" data-source="totals" data-field="top5" data-row="0">—</b>. The model was trained on data up to 24 November, so it had not seen any of this. One month is still a small sample.</p>
   </header>
 
   <dl class="nb-facts" id="facts">
@@ -137,11 +137,11 @@ dash.calc('totals', {title: 'Totals of the month', description: 'Sums over the 4
   ledger.forEach((x) => { peak = Math.max(peak, x.total); fall = Math.max(fall, peak - x.total); });
   const L = trades.filter((t) => t.side === 'long'), H = trades.filter((t) => t.side === 'short'), K = trades.filter((t) => t.korean === 'yes');
   const best = trades.slice().sort((a, b) => b.result - a.result).slice(0, 5);
-  return [{net: ledger.length ? +ledger[ledger.length - 1].total.toFixed(2) : null, trades: trades.length, wins: trades.filter((t) => t.result > 0).length, top5: sum(best), longs: sum(L), n_longs: L.length, shorts: sum(H), n_shorts: H.length, korean: sum(K), n_korean: K.length, fall: +(-fall).toFixed(2)}];
+  return [{net: ledger.length ? +ledger[ledger.length - 1].total.toFixed(2) : null, trades: trades.length, wins: trades.filter((t) => t.result > 0).length, top5: sum(best), longs: sum(L), n_longs: L.length, shorts: sum(H), n_shorts: H.length, korean: sum(K), n_korean: K.length, fall: +(-fall).toFixed(2), peak: +peak.toFixed(2)}];
 }});
 const one = (name, key, f) => dash.draw(name, (el) => { const g = dash.data('totals'), v = g.status === 'ok' && g.data ? g.data[0][key] : null; el.textContent = v == null ? '—' : f(v); });
 const p1 = (v) => pct(v, 1), n0 = (v) => String(v);
-[['s-net', 'net', p1], ['s-trades', 'trades', n0], ['s-wins', 'wins', n0], ['s-top', 'top5', p1], ['f-short', 'shorts', p1], ['n-short', 'n_shorts', n0], ['f-long', 'longs', p1], ['n-long', 'n_longs', n0], ['f-korea', 'korean', p1], ['n-korea', 'n_korean', n0], ['f-fall', 'fall', p1]].forEach((a) => one(...a));
+[['s-net', 'net', p1], ['s-trades', 'trades', n0], ['s-wins', 'wins', n0], ['s-top', 'top5', p1], ['s-peak', 'peak', p1], ['f-short', 'shorts', p1], ['n-short', 'n_shorts', n0], ['f-long', 'longs', p1], ['n-long', 'n_longs', n0], ['f-korea', 'korean', p1], ['n-korea', 'n_korean', n0], ['f-fall', 'fall', p1]].forEach((a) => one(...a));
 
 const trades = () => { const g = dash.data('trades'); return g.status === 'ok' ? g.data : []; };
 const shown = () => { let r = trades().filter((t) => !S.coin || t.coin === S.coin); if (S.sort !== 'time') r = r.slice().sort((a, b) => S.sort === 'best' ? b.result - a.result : a.result - b.result); return r; };

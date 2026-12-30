@@ -2,7 +2,7 @@
 import json, re, pandas as pd
 R = json.load(open("result.json")); M = json.load(open("m15.json")); iso = lambda m: pd.Timestamp(int(m) * 60, unit="s").strftime("%Y-%m-%dT%H:%MZ"); K = re.compile("upbit|bithumb", re.I)
 def head(p):
-    s = (p["title"].strip() or p["text"].strip()).split("\n")[0]; m = re.match(r"\[(.{15,}?)\]", s); s = m.group(1) if m else re.sub(r"^(EquationNews AI \(No Accuracy Guaranteed\): )", "", s); return re.sub(r"\s+", " ", s)[:170]
+    s = next((x for x in (p["title"].strip() or p["text"].strip()).split("\n") if len(re.sub(r"\W", "", x)) > 8), p["text"][:80]); m = re.match(r"\[(.{15,}?)\]", s); s = m.group(1) if m else re.sub(r"^(EquationNews AI \(No Accuracy Guaranteed\): )", "", s); s = re.sub(r"\s+", " ", s).strip(); return s if len(s) <= 170 else s[:170].rsplit(" ", 1)[0]
 def body(p):
     s = re.sub(r"https?://\S+", "", p["text"]); s = re.sub(r"\s+", " ", s).strip(); h = head(p); s = s[s.find(h) + len(h):].lstrip("] .:") if h in s else s; return s[:200] + ("…" if len(s) > 200 else "")
 nm = lambda s: s.replace("tg:", "").replace("binance:161", "Binance notices").replace("binance:48", "Binance notices").replace("okx:announcements-trading-updates", "OKX notices")
