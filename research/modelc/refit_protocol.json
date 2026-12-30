@@ -1,0 +1,11 @@
+{
+ "name": "retraining of the paper and live model C books",
+ "frozen": "2026-12-30, before any retrained model existed",
+ "asked": "the user, 30 December 2026: yes (retrain the live book about every 90 days from about 20 February 2027; start a retrained copy of the LLM variant beside the old one)",
+ "script check": "refit.py must rebuild the running models tree for tree from the same data and end date: council-tf-11#16 (through 2026-01-01) and top5_combined (through 2026-11-22 08:00). No model it makes is used otherwise",
+ "1 council-tf-11#16-refit": {"what": "the same strategy, inputs, label, settings and 3 seeds as council-tf-11#16; training rows to 2026-11-22 08:00, the end date of the other paper models, instead of 2026-01-01", "the old book": "unchanged",
+  "judged": "old against new over the same bars: retraining HELPS if after 60 days the new book is ahead with a t of daily differences of 1.65 or more, HURTS at -1.65 or less; otherwise not settled. No book is dropped or switched by this"},
+ "2 top5_combined": {"what": "a refit about every 90 days as in its backtest, first about 2027-02-20 (2026-11-22 plus 90 days), the same recipe and 16 seeds, on a fresh data snapshot",
+  "before any switch": ["the script check above still passes", "the new snapshot agrees with the old one on the overlap", "old and new model scored on the same latest bars: correlation and overlap of the picks reported", "the user is shown the comparison and says yes; the live bot follows this book, so the switch changes real positions", "the change is noted as an amendment, the old model is kept"],
+  "not before": "the 30-day reading of top5_combined about 20 January is finished on the unchanged model"}
+}
