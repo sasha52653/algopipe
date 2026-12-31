@@ -1,0 +1,6 @@
+{"name": "hedge", "frozen": "2026-12-31", "question": "Why does the news book hedge, and is one-for-one the right size?",
+ "scores": "the news_general backtest scores (strong.npz both), strongest 10%, unchanged; only the hedge leg differs",
+ "rules": {"base": "short/long the 20 most traded coins one for one against the net news position (as in paper)", "none": "no hedge", "half": "half of it",
+  "beta": "each coin's position hedged by its own beta to that basket: last 180 4-hour bars known at the time, at least 90 (else 1), clipped to 0..2", "gold none": "one for one, but nothing against PAXG and XAUT"},
+ "periods": "choose Apr 2024 - Jun 2025, check Jul 2025 - 24 Nov 2026",
+ "bar": "beta or gold none BETTER than base only if checking Sharpe is higher and the paired equal-vol t is >= 1.65; none and half are there to answer the question", "runs": 5}
