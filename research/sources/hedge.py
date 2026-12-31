@@ -31,5 +31,8 @@ extra = raw[:raw.index(cutl) + len(cutl)].replace(b_, "NEW = ()") + '''
             else: HP[t] = 0; hf[t] = 0
         v = .12 * bk(z0); print(f"  hedge with {nm:17s} Sharpe {sh(v[c1]):5.2f} | {sh(v[c2]):5.2f} | {sh(v):5.2f} {[sh(v[yr == y]) for y in Y3]} | {v.mean() * 36500:5.1f} % a year, vol {v.std() * 365 ** .5 * 100:4.1f}, worst fall {fall(v)} | that basket {HP[on, 240].sum() / yrs * 100:+.0f} % a year", flush=True)
     HP[:] = HP0; hf[:] = hf0; lp = .12 * bk(np.where(z0 > 0, z0, 0)); sp_ = .12 * bk(np.where(z0 < 0, z0, 0)); print("longs alone", round(lp.mean() * 36500, 1), "shorts alone", round(sp_.mean() * 36500, 1), "% a year"); print("LOOK DONE")
+    A_ = D.asset.to_numpy()[I]; GR = {"BTC and ETH": np.isin(A_, ["BTC", "ETH"]), "all other coins": ~np.isin(A_, ["BTC", "ETH"])}; print("by the coin traded, % a year: coin leg | hedge leg | both | Sharpe | trades")
+    for nm, m in GR.items(): BET[0] = 0 * one; a_ = .12 * bk(np.where(m, z0, 0)); BET[0] = one; b2 = .12 * bk(np.where(m, z0, 0)); print(f"  {nm:16s} {a_.mean() * 36500:+6.1f} | {(b2 - a_).mean() * 36500:+6.1f} | {b2.mean() * 36500:+6.1f} | {sh(b2)} {[sh(b2[yr == y]) for y in Y3]} | {int((m & (z0 != 0)).sum())}, short {(z0[m & (z0 != 0)] < 0).mean():.2f}")
+    h_l = res["base"] - res["none"]; o_ = np.sort(h_l)[::-1]; print("hedge leg, share of its total from its best 5 and best 20 days:", round(float(o_[:5].sum() / o_.sum()), 2), round(float(o_[:20].sum() / o_.sum()), 2), "| t of its daily mean", round(N.I4.nwt(h_l, 3), 2), "| coin leg", round(N.I4.nwt(res["none"], 3), 2), "both", round(N.I4.nwt(res["base"], 3), 2)); print("GROUPS DONE")
 '''
 exec(body + extra); books()
