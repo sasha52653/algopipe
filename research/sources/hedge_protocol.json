@@ -1,6 +1,87 @@
-{"name": "hedge", "frozen": "2026-12-31", "question": "Why does the news book hedge, and is one-for-one the right size?",
+{
+ "name": "hedge",
+ "frozen": "2026-12-31",
+ "question": "Why does the news book hedge, and is one-for-one the right size?",
  "scores": "the news_general backtest scores (strong.npz both), strongest 10%, unchanged; only the hedge leg differs",
- "rules": {"base": "short/long the 20 most traded coins one for one against the net news position (as in paper)", "none": "no hedge", "half": "half of it",
-  "beta": "each coin's position hedged by its own beta to that basket: last 180 4-hour bars known at the time, at least 90 (else 1), clipped to 0..2", "gold none": "one for one, but nothing against PAXG and XAUT"},
+ "rules": {
+  "base": "short/long the 20 most traded coins one for one against the net news position (as in paper)",
+  "none": "no hedge",
+  "half": "half of it",
+  "beta": "each coin's position hedged by its own beta to that basket: last 180 4-hour bars known at the time, at least 90 (else 1), clipped to 0..2",
+  "gold none": "one for one, but nothing against PAXG and XAUT"
+ },
  "periods": "choose Apr 2024 - Jun 2025, check Jul 2025 - 24 Nov 2026",
- "bar": "beta or gold none BETTER than base only if checking Sharpe is higher and the paired equal-vol t is >= 1.65; none and half are there to answer the question", "runs": 5}
+ "bar": "beta or gold none BETTER than base only if checking Sharpe is higher and the paired equal-vol t is >= 1.65; none and half are there to answer the question",
+ "runs": 5,
+ "results": {
+  "sharpe choosing | checking | whole, % a year, worst fall": {
+   "base": [
+    2.03,
+    2.14,
+    2.0,
+    43.8,
+    17.4
+   ],
+   "none": [
+    -2.21,
+    0.9,
+    -0.61,
+    -15.0,
+    83.4
+   ],
+   "half": [
+    -0.34,
+    1.79,
+    0.74,
+    14.4,
+    25.5
+   ],
+   "beta": [
+    0.19,
+    1.74,
+    0.96,
+    17.4,
+    19.5
+   ],
+   "gold none": [
+    1.96,
+    2.23,
+    2.01,
+    43.2,
+    17.4
+   ]
+  },
+  "t against base, checking": {
+   "beta": -0.92,
+   "gold none": 0.7
+  },
+  "verdict": "beta NOT BETTER (worse), gold none NOT BETTER (14 gold trades)",
+  "look, not judged": {
+   "hedge with BTC only": [
+    -1.48,
+    0.72,
+    -0.37,
+    -7.2,
+    46.4
+   ],
+   "BTC and ETH": [
+    -1.28,
+    0.82,
+    -0.2,
+    -3.6,
+    37.3
+   ],
+   "all liquid coins": [
+    1.44,
+    2.42,
+    1.91,
+    37.9,
+    17.4
+   ],
+   "hedge leg": "+58.8 % a year (t 3.6), from timing not drift; coin leg alone -15.0 (t -1.2)",
+   "reading": "scores are trained on the coin against the average coin, so the basket leg is half of the predicted trade",
+   "omitted cost": "keeping the basket equal: about 4.5 % a year, not in the backtest, charged in the paper books"
+  }
+ },
+ "runs of the script": "first two attempts stopped with errors before the results (default hedge missing; reused name T_)"
+}
